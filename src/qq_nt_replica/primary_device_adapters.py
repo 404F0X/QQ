@@ -272,11 +272,17 @@ def copy_records(runtime, destination, begin, end, _operations=None):
 def _cache_node(runtime, flags, _operations=None):
     memory, head = runtime.memory, runtime.image_base + 0x677BF68
     tree = _Tree(runtime, head)
+    region, offset = memory._span(head, 24)
+    header, count, created = (region, offset, region.data), memory.load(head + 16, 8), []
     def initialize(node):
         memory.store(node + 32, flags, 4, source='1BE8B44.adapter_cache_flags')
         memory.store(node + 40, 0, 1, source='1BE8B48.adapter_cache_result')
         memory.write(node + 44, bytes(28), source='1BE8B4F.empty_adapter_cache_value')
-    return tree.insert(flags, 72, initialize)
+        created.append(node)
+    node = tree.insert(flags, 72, initialize)
+    if flags == 3 and created == [node]:
+        runtime._custom_allocator_backend.publish_adapter_cache_node(node)
+    return node
 
 
 def filter_records(runtime, owner, _operations=None):

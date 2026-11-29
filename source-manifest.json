@@ -940,7 +940,7 @@
     {
       "path": "src/qq_nt_replica/primary_custom_allocator.py",
       "source_sha256": "8697c9f10af1f0708a6d5dc88e35237cda33feb5d7153e6ff30acddd0e83e408",
-      "sha256": "134a5a2fb48bccad41f3be7ca36f6768ceed1d2739f7775c619b08573b2ee82f",
+      "sha256": "1177b39f34680c464d14b70e69a4d2e3c5ce2acc75f6308e641d0019e6ab2404",
       "classification": "project_source"
     },
     {
@@ -958,7 +958,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_adapters.py",
       "source_sha256": "19b18ef84d7851cc69511c1da8fd6e4c35b119ff20ca58cd8c48fcd3ea0a2806",
-      "sha256": "ba23dc986d362ac8ead6f3471b4868683b0333159d83e43f476a21aabb5e2bf3",
+      "sha256": "94510c5fb93de4e71f5f65dcfaee35b55d5858fe2490b1592399fd045bb083b9",
       "classification": "project_source"
     },
     {
