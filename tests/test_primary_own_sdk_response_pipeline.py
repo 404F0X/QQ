@@ -74,8 +74,7 @@ class OwnPipeline(unittest.TestCase):
                     settings=b'\x08\x00\x10\x00'+(b'' if setting is None else b'\x20'+bytes([setting]))
                     body=b'\x0a\x40'+bytes(64)+b'\x10\x01\x18\x02\x22\x01p'+b'\x2a'+bytes([len(settings)])+settings
                     if setting in (0,1):
-                        with self.assertRaisesRegex(InputError if setting==0 else PrimarySemanticUnavailable,
-                                'public completion operation' if setting==0 else 'feature4=1'):
+                        with self.assertRaisesRegex(InputError, 'public completion operation'):
                             _decode(owner,request,self.wire(request,body))
                         self.assertTrue(r._logger_locks[logger+112])
                     else:

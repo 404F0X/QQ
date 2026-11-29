@@ -804,7 +804,7 @@
     {
       "path": "src/qq_nt_replica/primary_client_configuration.py",
       "source_sha256": "fb47942e1f77ef6e9f7b6314e45e95812db9762d38a0158461880874f34f28bb",
-      "sha256": "fb47942e1f77ef6e9f7b6314e45e95812db9762d38a0158461880874f34f28bb",
+      "sha256": "d07fbc7fced1f21dc060644276372061ae1661e7da8a8dab899b86721d4b2e0d",
       "classification": "project_source"
     },
     {
@@ -817,7 +817,7 @@
     {
       "path": "src/qq_nt_replica/primary_client_configuration_startup.py",
       "source_sha256": "72465d36616865472a7bdb4fe80e3a997146b3ee1078908a4651077a8e3a4edf",
-      "sha256": "72465d36616865472a7bdb4fe80e3a997146b3ee1078908a4651077a8e3a4edf",
+      "sha256": "ae7d4b17d078bd86946ab56d4662024dd262a954373f7de913c112dd1d48b3cc",
       "classification": "project_source",
       "origin": "MAT-SIGN-CLIENT-CONFIG-REQUEST-PREFIX/a1 first retained authored snapshot: client-config-request-prefix-a1/first-retained-source/primary_client_configuration_startup.py"
     },
@@ -1154,7 +1154,7 @@
     {
       "path": "src/qq_nt_replica/primary_direct_scopes.py",
       "source_sha256": "bb7887e8f38c3051e8a47a6576bf02e0ef09461084f8a5791b1cdb149d06c1f5",
-      "sha256": "bb7887e8f38c3051e8a47a6576bf02e0ef09461084f8a5791b1cdb149d06c1f5",
+      "sha256": "f4c07c2f3d540fcc45507c40b3aad80f7b9e03930be25518f571647b8bca3b44",
       "classification": "project_source"
     },
     {
@@ -1702,7 +1702,7 @@
     {
       "path": "src/qq_nt_replica/primary_notification_handoff_audit.py",
       "source_sha256": "e3cd2491d6789e1ed895ab19fbc8c7df27c81445b907d43cff99d3102495c537",
-      "sha256": "fd956cefc8f0dbf008dbb1ce3964e9fd8bc7b33f61027d2c2d3e755781c132fa",
+      "sha256": "b037835233217fc0c54096a45fa96279440ee0f291fce01c901c6cf2f86cd613",
       "classification": "project_source"
     },
     {
@@ -2225,7 +2225,7 @@
     {
       "path": "src/qq_nt_replica/primary_request_audit_scope.py",
       "source_sha256": "c5432207e407a19240050b7840be69317809c0e268d8a1dc3641b5da94537e68",
-      "sha256": "fbfb2d0ff853fcee2ad4fa79a7ead736752f04f00f58ffd22abc2d0e518d1be9",
+      "sha256": "fef8ddff6fa8f29e8a4505ff8b93cc5e7252886b96396aeb124a91484ddadec4",
       "classification": "project_source"
     },
     {
@@ -2303,7 +2303,7 @@
     {
       "path": "src/qq_nt_replica/primary_request_transport.py",
       "source_sha256": "8a3c73f980810dffe073238b59ab911618cf6d6a6258dc06c841c944183875b2",
-      "sha256": "a7752631a79c435673dee3e0c5cfe5bc62bceafce64df71a6ba5f3f1308e965c",
+      "sha256": "19e19c722479a4b95cc8f34e7ce543518a7f3191f1f9d8d5b9e3075249d3c7b1",
       "classification": "project_source"
     },
     {
@@ -2424,7 +2424,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign.py",
       "source_sha256": "87df23dd8d9565cc3ef4c2715e50f37b0440a9a3994d0dda071f60306ed37b9b",
-      "sha256": "87df23dd8d9565cc3ef4c2715e50f37b0440a9a3994d0dda071f60306ed37b9b",
+      "sha256": "139fdd5987cff1dca438464d31b2366366a791b4299d213156707724c462cf5f",
       "classification": "project_source"
     },
     {
@@ -2436,7 +2436,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign_lifecycle.py",
       "source_sha256": "c2f03038ba010c6b951fa09720f862a09d47ebcff412c1973bfd41c133b2123d",
-      "sha256": "42dd773bf6cae671a51f64e90b7673019bb5293a1ecec343a0deb60606f0728b",
+      "sha256": "2d9f669858ef5916e4554cf34c82f061521263985817a7aae76fd53916861f7a",
       "classification": "project_source"
     },
     {
@@ -3038,14 +3038,14 @@
     {
       "path": "src/qq_nt_replica/primary_windows_request_capi.py",
       "source_sha256": "b0463c5b983185030429df765b2901714f4bba15c7a41e6d88667c885858b339",
-      "sha256": "b0463c5b983185030429df765b2901714f4bba15c7a41e6d88667c885858b339",
+      "sha256": "cc28dd8dba5042d8ff05ef3709015194064ad2ace054452379d12f9a09b67fa0",
       "classification": "project_source",
       "origin": "MAT-SIGN-OWNED-REQUEST-CAPI/a1 first retained authored snapshot: owned-request-capi-a1/first-retained-source/primary_windows_request_capi.py"
     },
     {
       "path": "src/qq_nt_replica/primary_windows_signer.py",
       "source_sha256": "52611c0393a64bb0e2d45421dbe691af03533f1d804f1cbb05a4e7691fd26753",
-      "sha256": "d59f7066677d8d80fa7f9e81df2c49477898a12038ead9ab29d61a586c830cf9",
+      "sha256": "e5cd13e1abc09dcd8333df22904f28edae38b79db5d81ece3d190e957e0df769",
       "classification": "project_source"
     },
     {
@@ -3063,7 +3063,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
+      "sha256": "198d68fa4f32c74d4d9aa74ef6f9f30f200e72c554095ac8e5baa1b1d2a9e333",
       "classification": "project_source"
     },
     {
@@ -3124,7 +3124,7 @@
     {
       "path": "src/qq_nt_replica/primary_worker_handoff.py",
       "source_sha256": "341b138b0410f6228b48d5613b79b70e11a1e4f3f6505ebccbe31f8cdd848d31",
-      "sha256": "91cd25ee8b9b7bf32a825f763573b7dd4f6990ace2f2f7d96b090a7d4612a402",
+      "sha256": "506587ed08d027b429615eff5a87e02bf0edf94b8e6ce76c43aea7b3ca880a6a",
       "classification": "project_source"
     },
     {
@@ -3331,6 +3331,27 @@
       "sha256": "6c7e989f803188a67ad0c0f1b1aa0ed3aac3ace811f547df48d506d164e16928",
       "classification": "project_source",
       "origin": "FRESH-NONA2-SESSION-IMPLEMENT/a1 Source-derived authored snapshot: fresh-nona2-session-impl/first-authored-source/primary_fresh_sdk_session.py"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_feature4_worker.py",
+      "source_sha256": "e04328b5a90874b9922632548f84ca2dc9405c63ed244a7ad9d119f0c6e67a89",
+      "sha256": "4de468e254d45c4af2d5141ad5bee605327cf29cc8604ba6d6668b6f3b7c202d",
+      "classification": "project_source",
+      "origin": "MW heartbeat authored projection; no LIVE qualification"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_heartbeat_codec.py",
+      "source_sha256": "ba66f161403e74e2c2c3790223b9cb807b71fb713019974c16da593fbd08c95b",
+      "sha256": "bd3854a0deebdf6daadc0094d125d08480acbae72b7129d1d399f15835f67550",
+      "classification": "project_source",
+      "origin": "MW heartbeat authored projection; no LIVE qualification"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
+      "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
+      "sha256": "887711e4a80aa4d1f96bef3875d5a2c935856e27e0ce436950a2b8029d779c59",
+      "classification": "project_source",
+      "origin": "MW heartbeat authored projection; no LIVE qualification"
     }
   ],
   "excluded_pending_assets": [

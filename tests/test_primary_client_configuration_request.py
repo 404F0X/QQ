@@ -308,7 +308,7 @@ def controlled_cached_apis(kernel, metadata):
 
 
 @contextmanager
-def client_factory(*,registration_failure=None,outer=False):
+def client_factory(*,registration_failure=None,outer=False,request_transport=None,construction_setup=None):
     """Actual factory/issuer/selected ctor with explicit physical CLI/CRT ports."""
     from test_primary_creator_domain import PhysicalKernel
     from qq_nt_replica import primary_windows_signer as windows
@@ -361,6 +361,7 @@ def client_factory(*,registration_failure=None,outer=False):
         windows.WindowsDeviceFileObservations.return_value.cleanup_records=[]
         owner=windows.open_windows_signer(bridge_path='controlled.dll',storage_root='controlled',
             host_profile_string=b'explicit-model-profile',primary_backend='direct',
+            request_transport=request_transport,construction_setup=construction_setup,
             **(dict(outer_login_config={},outer_sync_permit=lambda actual,operation:True) if outer else {}))
         physical.runtime=owner.signer.runtime
         try:
@@ -370,9 +371,9 @@ def client_factory(*,registration_failure=None,outer=False):
 
 
 @contextmanager
-def source_threads(*, observation=None, filetime=None, core_output=None):
+def source_threads(*, observation=None, filetime=None, core_output=None,request_transport=None,construction_setup=None):
     from qq_nt_replica import primary_windows_signer as windows
-    with client_factory() as (owner, kernel, physical):
+    with client_factory(request_transport=request_transport,construction_setup=construction_setup) as (owner, kernel, physical):
         service, runtime = owner._threads, owner.signer.runtime
         # This controlled physical core provides no registered dynamic exports.
         windows.WindowsCoreObservations.return_value._typed_exports={}

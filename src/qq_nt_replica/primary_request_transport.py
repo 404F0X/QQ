@@ -15,6 +15,118 @@ _COMMANDS = (b'trpc.o3.ecdh_access.EcdhAccess.SsoSecureAccess',
              b'trpc.o3.ecdh_access.EcdhAccess.SsoSecureA2Establish')
 
 
+@dataclass(frozen=True, repr=False, eq=False)
+class PendingRequestSnapshot:
+    command: bytes
+    body: bytes
+    sdk_sequence: int
+    tag: bytes
+    request_selector: bytes
+    _owner: object
+    _runtime: object
+    _epoch: object
+    _binding: object
+    _receiver: int
+    _control: int
+    _node: int
+    _record: int
+    _callback: int
+    _regions: tuple
+
+    def __post_init__(self):
+        import sys
+        if sys._getframe(2).f_code is not capture_pending_request.__code__:
+            raise InputError('normal request snapshot requires its actual pending Source sender')
+
+    def __reduce_ex__(self, protocol):
+        raise TypeError('normal pending request snapshots are RAM-only')
+
+    def validate(self, owner):
+        """Recheck live ownership; the sender's outgoing buffer may be gone."""
+        from .primary_feature4_worker import HeartbeatScheduler
+        runtime = self._runtime
+        scheduler = getattr(runtime, '_feature4_scheduler', None)
+        if (owner is not self._owner or type(scheduler) is not HeartbeatScheduler or scheduler.owner is not owner or
+                owner._signer.runtime is not runtime or runtime._shared_locale_source_epoch is not self._epoch or
+                runtime.request_transport is not self._binding):
+            raise InputError('normal pending request original owner/runtime/epoch changed')
+        owner._check_owner()
+        scheduler.validate()
+        memory, base = runtime.memory, runtime.image_base
+        if (memory.load(base + 0x6751AB8 + 8, 8) != self._receiver or
+                memory.load(base + 0x6751AB8 + 16, 8) != self._control or self._receiver != self._control + 24):
+            raise InputError('normal pending request Source receiver changed')
+        signed = self.sdk_sequence - (1 << 64) if self.sdk_sequence >> 63 else self.sdk_sequence
+        node = _Map(runtime, base + 0x6751AB8 + 24).find(signed)
+        if node != self._node or not node:
+            raise InputError('normal pending request is no longer outstanding')
+        for address, region, size in self._regions:
+            actual, offset = memory._span(address, size)
+            if actual is not region or offset or region.address != address or len(region.data) != size:
+                raise InputError('normal pending request original allocation backing changed')
+        if (memory.load(node + 40, 8) != self._record + 24 or memory.load(node + 48, 8) != self._record or
+                memory.load(self._record + 128, 8) != self.sdk_sequence or
+                memory.load(self._record + 168, 8) != self._callback or
+                memory.load(self._callback, 8) != base + 0x414A078 or
+                memory.load(base + 0x414A078 + 40, 8) != base + 0x1C40940 or
+                self._callback not in scheduler.callbacks or
+                _String.read(runtime, self._record + 24).value() != self.tag or
+                _String.read(runtime, self._record + 48).value() != self.command or
+                _String.read(runtime, self._record + 72).value() != self.request_selector):
+            raise InputError('normal pending request record/callback/selector changed')
+        return self
+
+
+def capture_pending_request(runtime, receiver, command, body, sdk_sequence):
+    """Snapshot the actual M/W pending request inside its normal send call."""
+    from .primary_client_configuration_scope import _frame
+    from .primary_feature4_worker import current_owner, HeartbeatScheduler, submit_task
+    from .primary_worker_handoff import _configured
+    if (type(command) is not bytes or type(body) is not bytes or type(sdk_sequence) is not int or
+            not 0 <= sdk_sequence <= _U64):
+        raise InputError('normal pending request requires actual bytes and SDK sequence')
+    owner = current_owner(runtime)
+    scheduler = getattr(runtime, '_feature4_scheduler', None)
+    sending, dispatching = _frame(RequestTransportBinding.send.__code__, runtime), _frame(dispatch.__code__, runtime)
+    configured = _frame(_configured.__code__, runtime)
+    producer = owner.producer
+    if (type(scheduler) is not HeartbeatScheduler or scheduler.service is not owner.service or
+            sending is None or dispatching is None or configured is None or producer is None or
+            not producer.get('audit_completed') or _frame(submit_task.__code__, runtime) is not producer['source'] or
+            sending.f_locals.get('self') is not runtime.request_transport or
+            dispatching.f_locals.get('binding') is not runtime.request_transport or
+            sending.f_locals.get('receiver') != receiver or sending.f_locals.get('sequence') != sdk_sequence or
+            sending.f_locals['value'].value() != command):
+        raise InputError('normal request snapshot lacks its actual W producer/pending/send chain')
+    scheduler.validate()
+    memory, base = runtime.memory, runtime.image_base
+    if memory.read(sending.f_locals['pointer'], sending.f_locals['count']) != body:
+        raise InputError('normal request snapshot body differs from the actual send bytes')
+    if memory.load(base + 0x6751AB8 + 8, 8) != receiver:
+        raise InputError('normal request snapshot differs from its Source receiver')
+    signed = sdk_sequence - (1 << 64) if sdk_sequence >> 63 else sdk_sequence
+    node = _Map(runtime, base + 0x6751AB8 + 24).find(signed)
+    record = configured.f_locals.get('record')
+    if (not node or dispatching.f_locals.get('record') != record or memory.load(node + 48, 8) != record or
+            memory.load(node + 40, 8) != record + 24 or memory.load(record + 128, 8) != sdk_sequence):
+        raise InputError('normal request snapshot is not its inserted actual pending record')
+    callback = memory.load(record + 168, 8)
+    if (not callback or callback not in scheduler.callbacks or memory.load(callback, 8) != base + 0x414A078 or
+            memory.load(base + 0x414A078 + 40, 8) != base + 0x1C40940):
+        raise InputError('normal request snapshot callback is not its retained Source box')
+    selector = _String.read(runtime, record + 72).value()
+    if len(selector) != 32:
+        raise PrimarySemanticUnavailable('normal pending request requires its actual 32-byte request selector')
+    control = memory.load(base + 0x6751AB8 + 16, 8)
+    if not control or receiver != control + 24:
+        raise InputError('normal request snapshot Source receiver/control alias changed')
+    regions = tuple((address, memory._span(address, size)[0], size) for address, size in
+                    ((control, 0x28), (node, 0x38), (record, 0xB8), (callback, 0x50)))
+    return PendingRequestSnapshot(command, body, sdk_sequence, _String.read(runtime, record + 24).value(), selector,
+        scheduler.owner, runtime, runtime._shared_locale_source_epoch, runtime.request_transport, receiver, control,
+        node, record, callback, regions)
+
+
 @dataclass(frozen=True)
 class RequestTransportBinding:
     type_address: int
@@ -211,6 +323,9 @@ def _destroy_function(runtime, function):
         return
     inline = active == function
     target = memory.load(memory.load(active, 8) + (24 if inline else 32), 8)
+    if memory.load(active, 8) == base + 0x414A078 and target == base + (0x1C408A0 if inline else 0x1C408F0):
+        _invoke(runtime, target - base, active)
+        return
     if memory.load(active, 8) in (base + 0x436EC18, base + 0x414ABD8, base + 0x414BB08) and target == base + (0x28F0 if inline else 0x1FE0):
         _invoke(runtime, target - base, active)
         return
@@ -244,6 +359,15 @@ def release_record(runtime, record):
 def _clone_function(runtime, source, destination, *, temporary=None):
     active = runtime.memory.load(source + 32, 8)
     if not active:
+        return
+    if runtime.memory.load(active, 8) == runtime.image_base + 0x414A078:
+        if active == source + 8:
+            raise InputError('heartbeat 0x50 callback box cannot occupy the small inline callable buffer')
+        target = runtime.memory.load(runtime.memory.load(active, 8) + 16, 8)
+        if target != runtime.image_base + 0x1C40790:
+            raise InputError('heartbeat callback heap clone target differs from Source')
+        copied = _invoke(runtime, 0x1C40790, active)
+        runtime.memory.store(destination + 24, copied, 8, source='request.heartbeat_callback_owner')
         return
     if runtime.memory.load(active, 8) in (runtime.image_base + 0x436EC18, runtime.image_base + 0x414ABD8, runtime.image_base + 0x414BB08) and active == source + 8:
         memory, base = runtime.memory, runtime.image_base
@@ -698,7 +822,8 @@ def _complete(runtime, receiver, command, pointer, count, success, sequence, err
     active = memory.load(record + 168, 8)
     target = memory.load(memory.load(active, 8) + 40, 8) if active else 0
     if target not in (base + 0xBDCA30, base + 0x1BF44D0, base + 0x2DF14A0, base + 0x2DE0C10, base + 0x1C51410) and not (
-                memory.load(active, 8) == base + 0x414BB08 and target == base + 0x1D27530):
+                memory.load(active, 8) == base + 0x414BB08 and target == base + 0x1D27530) and not (
+                memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940):
         raise PrimarySemanticUnavailable('request completion business callback is not bound')
     memory.store(rbp + 592, result_pointer, 8, source='request.business_pointer')
     memory.store(rbp + 416, result_count & 0xFFFFFFFF, 4, source='request.business_count')
@@ -936,7 +1061,8 @@ def _business_callback(runtime, active, pointer, count, success, error):
         return
     memory, base = runtime.memory, runtime.image_base
     target = memory.load(memory.load(active, 8) + 40, 8)
-    if target not in (base + 0xBDCA30, base + 0x1BF44D0, base + 0x2DF14A0, base + 0x2DE0C10, base + 0x1C51410):
+    if target not in (base + 0xBDCA30, base + 0x1BF44D0, base + 0x2DF14A0, base + 0x2DE0C10, base + 0x1C51410) and not (
+            memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940):
         raise PrimarySemanticUnavailable('enhanced request business callback is not bound')
     frame, rbp = _frame(runtime, 64, 'enhanced.request_business_arguments')
     try:

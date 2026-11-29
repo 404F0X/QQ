@@ -2,7 +2,7 @@
 
 唯一权威标识：`SIGNATURE-STATE`；更新日期：2026-11-29。
 
-本文件是签名业务状态、进度和验收的唯一现行入口。完整 Goal **NOT_COMPLETE（用户指示下继续本方工程推进，未完成）**。最新 fresh nonA2 已完成数据接口 CODE 增量及 Host appid 实测对照；仅纠正此配置后的真实请求仍为匹配 SSO status0／SDK status1003。无新材料安装或后续消费，完整正例仍为0。
+本文件是签名业务状态、进度和验收的唯一现行入口。完整 Goal **NOT_COMPLETE（用户指示下继续本方工程推进，未完成）**。最新 fresh nonA2 已完成数据接口 CODE 增量及 Host appid 实测对照；仅纠正此配置后的真实请求仍为匹配 SSO status0／SDK status1003。feature4=1 M／W、heartbeat codec 与 normal SDK transport 已有部分候选实现，完整通知→实际 W pending→离线 carrier→原 completion 仍 NOT_RUN，线程交接 P1 已修复并获限定增量独审批准。无新材料安装或后续消费，完整正例仍为0。
 旧 HANDOFF、报告、输入快照及 Git 历史只作历史证据，不是现行状态入口。
 COORDINATION 只记录调度和操作，不另立业务状态机。
 原长篇过程记录已由 Git 历史及既有 before/input-versions 快照保留，不再复制归档。
@@ -36,7 +36,7 @@ COORDINATION 只记录调度和操作，不另立业务状态机。
 
 [1003 独立 Source 溯源](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/SDK1003-STATUS-PROVENANCE-20261129.md) 已确认：真实 reply SDK field2 为1003（外层 SSO 仍0），固定 Source 原标签是“下游服务失败”；现有 decoder／状态映射与该分支一致，1003 保留原材料、不清空 current 的行为也一致，本轮未发现需修补的 decoder／保留逻辑。具体下游、服务端触发条件和完整 SIGN 正确性仍 UNKNOWN，不能把标签当作本次根因。[业务阶段对照](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/SDK-BUSINESS-STAGE-COMPARE-20261129.md) 证明冷 getToken→Establish 是编码器允许分支，没有据此识别出阶段修补；该有限链不等于整个 Native 启动顺序已全部证明。
 
-本方 feature4=1 的 1C41C20 仍未实现。[M／W Source 契约](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/MW-SOURCE-CONTRACTS-20261129.md) 已核定七个注册 factory 为 heartbeat::Est／KeyExchange／AntiIsolate／DeviceToken／DeviceCheck／LightSignTail／DeviceModuleCheck typed tasks，七个 execute 仍未绑定；它们不是七个现成 device137 采集回调。Source 线程／队列及 [heartbeat codec／释放规则](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/MW-HEARTBEAT-CODEC-20261129.md) 已查事实只是实施输入，不是完整 M／W 实现；本轮大包C仅接口准备、产品修改0，完整七 task 缺口保留。现有实现会在 cache 安装前到达精确 Boundary，这是**本方算法工作缺失**；只存 factory 或置 once 不能代替线程、业务续段及生命周期。Qimei prefix STOP7／未合并 WIP565d、fault8／9、SDK／Token／Qimei 发行与全部通知、protocolTokenHex 异步及空值、UIN/config、刷新失败、取消关闭、full SIGN 数学及真实消费均保留未完成。完整完成标准仍为第7节五项连续证据与第6节全部适用验收。
+本方 feature4=1 的 `1C41C20` 已由硬断点推进为部分候选：`primary_feature4_worker.py` 接入通知、七 factory 注册、M／W 启动、队列及 Source clone／release，七 typed tasks 为 Est／KeyExchange／AntiIsolate／DeviceToken／DeviceCheck／LightSignTail／DeviceModuleCheck；仅 Est execute 已实现，其余六个仍显式 `UnsupportedTaskExecute`，不是七个 device137 采集回调。`primary_heartbeat_codec.py` 与 `primary_normal_sdk_transport.py` 已加入，具体接线、局部检查和未完成边界见第5节 M／W 候选状态及 [MW]。初版独审发现的线程 MaterialStateScope 交接 P1 已修复并获限定增量独审批准；完整通知／实际 pending／原 completion 尚未验证，不能据此称已越过 cache 安装或完整生命周期门禁。Qimei prefix STOP7／未合并 WIP565d、fault8／9、SDK／Token／Qimei 发行与全部通知、protocolTokenHex 异步及空值、UIN/config、刷新失败、取消关闭、full SIGN 数学及真实消费均保留未完成；完整 Goal 各分支仍 **ACTIVE／NOT_COMPLETE**，完成标准仍为第7节五项连续证据与第6节全部适用验收。
 
 [Est／KeyExchange Source 澄清](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/SDK-EST-PREREQUISITE-SOURCE-20261129.md)：Est 的9B执行只返回空任务 String，后续报告仍可携 descriptor metadata；KeyExchange 从 BMP-LSB 数据更新 interval-state6751D60，不发送 SDK，也不建立 SDK key，不能凭名称补网络 bootstrap。所有间接消费者未全部追完，未绝对排除全局间接依赖；这不是 SDK1003 修复或新运行依据。
 
@@ -439,6 +439,7 @@ SDK、Token、Qimei、通知回调、protocolTokenHex 异步消费者和空值�
 
 PASS 只适用于报告绑定的输入、分支和环境；源码变化后按影响判断能否复用。
 旧内部 A2 等里程碑、组件 receipt、输出非空或长度改变均不等于完整 SIGN 完成。
+分析工具已补齐 Ghidra12.2／固定52230 Program 的六个只读 MCP 工具与 codebase graph v0.8.1 的五个只读工具，CLI MCP 桥已实测可用；未观察到当前会话原生 namespace 自动重载。图谱仅绑定旧98261c9／547 inputs，当前 Source 修改使其 stale，不自动刷新；见 `A/overall-signing-service/tooling-setup-20261129/`。工具可用性不计签名业务进度。
 下图与安全不变量是**逻辑目标契约**，未证明的边不得理解为已实现或已实测。
 
 ## 3. Runtime 生命周期（目标契约）
@@ -559,6 +560,19 @@ SIGN 既是 SDK 交易的前置依赖，也是新材料的后续消费者；不�
   当前仅fixture集成通过，实际同epoch getter消费未验收，见上文纵向候选 [Q]。
 - 全新 SDK metadata cache pair24 由真实源 ctor 清空；成功解析且 token 非空才更新。
   失败或 empty 不清 warm metadata；它不等同 Qimei、17B 或 protocolTokenHex [S]。
+- normal SDK status0 可能更新 channel raw168；SIGN cache6751858 则由 getToken 的 BDCAD0／worker_response 安装。heartbeat 成功、completion DTO 或离线注入均不能证明该 cache 安装及同 runtime 后续正常 SIGN 消费。
+
+### M／W、heartbeat 与 normal transport（部分候选，整链 NOT_RUN）
+
+当前基于 HEAD `98261c9` 的生产 WIP 已有 feature4 通知／Source once、七 factory、M／W 线程启动与队列、task／callback clone-release；只实现 Est 的9B空任务 String 与 descriptor record 投影，另六 execute 显式 unsupported。heartbeat／taskReport／taskAck codec 已按 Source String **APPEND** 语义接入，report records 为 field10；这些是代码候选，不证明完整 Native CRT／scheduler birth 或完整业务执行；Source 输入见 [M／W 契约](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/MW-SOURCE-CONTRACTS-20261129.md) 与 [codec／释放规则](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/MW-HEARTBEAT-CODEC-20261129.md)。[MW]
+
+normal transport 已接真实 `construct_receiver`、原 normal pending 的不可变快照排队、串行 prepare→同 owner `sign_result`→SourceCold12 signed frame→显式 carrier→reply decoder→原 `owner.complete_request` 主体。只有显式 step 才交换数据；本轮未执行该 step。当前 snapshot admission 刻意只接受 heartbeat worker／VT414A078，尚不支持 device owner／VT3FD7188 witness。getToken 的既有正常路线依赖 startup mode2 原队列，经 BD6170→BDCA30→BDCAD0；该 admission 缺口未实现，不能把独立 cold137 owner 的 provenance 或 direct-inner `own_business` 准备当作 Source outer 接线。[MW]
+
+检查按各自输入范围保留：codec22 MODEL 及本段其余原行为检查／独审按六文件规范化内容、AST 与含行表编译 code 等价证据复用（仅物理 EOL／授权 EOF 修整，原检查 hash 属原字节）；线程16项（原14＋新增2）MODEL／Host Python 线程检查通过，kernel ports／scheduler birth 仍为 MODEL；adapter4项局部真实 receiver／线程 guard／close 检查通过，但未构造 actual pending。core 自有12项 component MODEL、2项 image birth 检查通过；最终 EOL 绑定后的 manifest54模块隔离 import-only load 通过，没有创建业务 owner。它们均不证明完整 public notify→实际 W pending→离线 carrier→原 completion；该链及其 SDK／wire sequence、status failure、late／duplicate／pending-close 仍 **NOT_RUN**。初版独审 `changes_requested` 的 P1 历史保留：resident `MaterialStateScope` 方法未随 wait 执行域交接，会用 M 的旧 closure 拒绝 W／Main。修复已在 `primary_windows_threads.py` 的 save／enter／restore 保真交接实例 hook／ABSENT，新增真实 scope 检查覆盖 M wait→W scope→Main scope→恢复 M 原 closure／close，获限定增量独审批准；Main 调用只到既有未授权 guard，未证明正常 SIGN。最终 manifest SHA256 为 `977969739560603f76dc33ce4ab35f89b9638f55e5669c5972d0dab19f5f0c28`，当前15生产模块／6测试物理字节绑定见 [MW] 的 `mechanical-eol-20261129/PRODUCTION-PINS-EOL.json`；初版 pins／原 `changes_requested` 仍保留历史，不资格化本次修复。[MW]
+
+失败不抹除：旧 CAPI 7个 test methods 中1个 method 的2个 client subcases **FAIL**，停在 sdk-table-init admission；与 HEAD 静态 whitelist 相同不等于旧版本已证失败，baseline **NOT_RUN**。1个更新 feature4 预期的旧 pipeline test 在更早 fingerprint／pre-Main provider caller guard **ERROR**，未达新断言。完整 fixture 两次尝试分别停于该 pre-Main guard，以及 shared fixture 整体 Mock 真实 `DeviceFactory` 所致 source-binding guard；生产 `DeviceFactory.windows`／`bind_source` 已实现，有界只读查找未发现完整离线正常 Owner fixture。未删 guard、伪造 owner 或借 cold137 provenance。[MW]
+
+按 [fixture 止损决定](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/FIXTURE-STOP-OPUS-20261129.md)，本轮先交经审 WIP；下一步先界定真实 DeviceFactory 原始输入、可得性与成本，避免扩展 Windows／CRT 仿真。direct-inner getToken 安装→SIGN 消费仅是去风险建议，尚未证可行，即使离线注入成功也只属诊断，不降低真实回包／合法通知的 Goal 条件。线程 P1 已关闭，但限定批准不代表整链或业务验收；SDK1003 最新实际失败保持，无新网络试验、无真实新材料同 runtime SIGN 消费正例，完整 Goal **ACTIVE／NOT_COMPLETE**。
 
 ### 完整137与 Windows composition（正常域源码及受控集成已通过独立 review）
 
@@ -711,7 +725,7 @@ SIGN 既是 SDK 交易的前置依赖，也是新材料的后续消费者；不�
 | SDK请求 | 完整载荷、所需 SIGN、真实发送 | 历史 SDK1003、Own184B／CURRENT profile 的 SSO -10003及 NativeEnvelope API1200／PMHQ -2分别保留。历史 natural nonA2 public original seq1／8187B已生成并原样交一次 send_pb，历史5732／a6ed为API1200／PMHQ -2。当前 mapped code 已证 body>4096／cmd>160→共享-2；producer 保留8187B，但 Root+120→consumer Ctx+10 queue instance 未证，不能无条件归因该次失败。Proxy／DLL 本地可表达完整8187B，但 proxy 外部 signer、DLL parent公开选择／Native cmd-sign-callback 仍缺契约；两HTTP入口同后端，Direct独立session，mode=pure已证为health硬编码标签，非后端选择状态。Native网络副作用／服务器接受仍 UNKNOWN。 此后独立 fresh nonA2 full-frame Source／CODE 路线已解锁，无需先等外部 API／A2；23 focused＋OWN 9004B loopback 不证明服务器。旧 fresh a1 240.1288s超时、实发UNKNOWN保持；新a2真实body7950B／完整frame8426B经正常SIGN发送，解密逐bytes匹配original与field24三字段，收到匹配143B回包，非外部packet总数证明。 |
 | SDK回包 / Token | 真实关联回包、校验、解析、安装 | optional extension修复后184B离线为SSO -10003／空payload，历史143B SDK1003仅限原交易。历史 natural nonA2为API failed／data=null／`pb=<empty>`错误标记，无SDK completion；安装／publication／新材料SIGN NOT_RUN，实际cache值NOT_CAPTURED，不能填空作证。 旧fresh a1无reply捕获保持；新a2 version12／encryption2／SSO0、wire/cmd匹配，正常completion失败sdk_status1003；数据接口已CODE完成／独审。cache前后实际b''、installed/pub/followup=None、consumeUNKNOWN，无材料闭环，1003源标签为“下游服务失败”，具体下游／原因仍未知；本轮Source澄清与history无候选／认证NOT_RUN见对应段落。 |
 | Qimei | cold / initialized / restored 各自真实契约 | e846启动identity changed/main跳过；6ec有限Native Own I/O通过但record1仍空。831027 Own hardware GUID实际raw16／hex32配置、持久化／无硬件重采样恢复通过，9项MODEL证据复用；非Native恢复或服务材料，磁盘SPACE具体分支UNKNOWN；fulla2/getter/AUX及发行未证。 |
-| 通知与回调 | 来源合法、注册、分发、生命周期、安装 | 完整真实通知路径未证明。feature4=1 在 cache 安装前的1C41C20 M／W完整算法仍缺失，七个heartbeat typed task factory／execute及线程不能由只存槽／once替代；Qimei注册组件批准不等于真实通知全链。 |
+| 通知与回调 | 来源合法、注册、分发、生命周期、安装 | feature4=1 七 factory／M／W／队列及 clone-release、heartbeat codec／normal transport 已有部分候选；仅 Est execute，其余六个显式 unsupported。线程 MaterialStateScope 交接 P1 已修复／限定增量独审批准，16项局部检查通过但不含正常 SIGN；完整 notify→actual W pending→离线 carrier→原 completion NOT_RUN。DeviceFactory 真实输入／完整离线 Owner fixture 仍待界定；Qimei注册组件批准不等于真实通知全链。 |
 | protocolTokenHex | 异步真实消费者及绑定、空/非法语义 | 存在替代公开异步API参考；fixed52230映射未证，Native12未定义；Auth-free／12B／服务器TTL未证 |
 | UIN与配置 | 显式配置到实际消费者，身份一致 | freshOptions源投影及本次已安装machine identity进frame逐bytes匹配；历史 OneBot actual 的正 UIN 身份门仅在 factory 前通过；后续health身份匹配／QQ52230是元数据；mode=pure已证为硬编码标签，不表示配置／当前后端或SDK能力；UIN config／warm／完整消费者运行仍不足，不输出原值 [BR1]。fresh route0与业务UIN分开；appid None／0 fallback0x20067C69／非零同owner配置已具契约与MODEL，fresh a2实际appid0x20067C69与Source fallback一致、route空、SDKseq1／wire4872058分开关联，保留为历史负例；当前Host ordinary parsed／Source effective有界实测537379411，本方仅纠正该配置后实际wire同值仍SDK1003。Host最终wire／完整lease／未来值及Native index生成仍UNKNOWN，证据见文首。 |
 | 刷新 | 真实触发、更新、失败保旧语义 | 仅局部源/受控证据 |
@@ -731,7 +745,7 @@ SIGN 既是 SDK 交易的前置依赖，也是新材料的后续消费者；不�
 
 **已被 supersede 的路线前置，仅存历史**：当前 SDK 推进的前置（二择一，非全 Goal 成功保证）是：具备 provenance／profile／ownership 和可用生命周期的合格 current52230 session／transport export，含 peer／A2 selection／reply keys；或受支持的 current-QQ 调用入口，能携带原样完整 cmd＋8187B body，明确 signing 责任、当前实例及 response／callback ownership 与生命周期。原始秘密只留私有 G，不进入公开文档；Root GO 是授权，不能代替缺失接口或材料。合法 same-owner Qimei update／notification 输入若取得，可独立推进该分支，但当前已查材料尚无此输入。SDK／Token／Qimei／通知／protocolTokenHex／UIN-config／refresh／fail／cancel／close／SIGN 全部原验收分支与完整 Goal 保持 OPEN／ACTIVE／NOT_COMPLETE。 上述二择一不再是 fresh nonA2 的全局前置；新 Source 证明无 override class2 可跳过 peer lookup，按原生显式零 TEA key 正常处理，旧 type1／authenticated guard 继续保留。
 
-正常 exchange 纯数据／失败 partial／解码前reply保全与实际 SIGN 输入 metadata/hash 已CODE完成、独审批准；a2 默认 appid 负例、Host ordinary 有界实测及纠正后一次 SDK1003 结果分别见文首。原 [下一方向](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/SDK1003-NEXT-OPUS-20261129.md) 的有限输入对照已取得上述差异，随后 [Host 差异决定及止损](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/HOST-APPID-DIFFERENCE-OPUS-20261129.md) 授权的一次配置纠正已实测仍1003。**当前停止逐项换输入的 SDK 探测；下一次 SDK 须先取得可靠1003业务语义，或等价的已知成功参考交易。** 本轮只核定了状态标签，未解释具体下游／触发条件；当前保留窗口无四SDK命令候选，读key／认证未运行，均不足以重开SDK额度。不因新猜测、单纯重算或输入轮试自动重开额度；当前额度已关闭，无自动重试。顾问意见不是行为证据，此次输入纠正未解决失败也不排除 appid 原因，不把“瓶颈不是算法”或完整 SIGN 正确写成事实。该止损只限定下一次 SDK，不是全局 externally blocked；离线分析与有界被动观察仍可按各自授权推进，feature4=1 M／W仍是本方算法缺口，需完整恢复真实回调／线程及生命周期。成功仍须真实匹配回包经正常Source completion、认证／安装／publication及同owner后续正常SIGN消费；SSO0、SDK返回、MODEL、loopback或bare owner close均不能代替全链验收。
+正常 exchange 纯数据／失败 partial／解码前reply保全与实际 SIGN 输入 metadata/hash 已CODE完成、独审批准；a2 默认 appid 负例、Host ordinary 有界实测及纠正后一次 SDK1003 结果分别见文首。原 [下一方向](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/SDK1003-NEXT-OPUS-20261129.md) 的有限输入对照已取得上述差异，随后 [Host 差异决定及止损](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/HOST-APPID-DIFFERENCE-OPUS-20261129.md) 授权的一次配置纠正已实测仍1003。**当前停止逐项换输入的 SDK 探测；下一次 SDK 须先取得可靠1003业务语义，或等价的已知成功参考交易。** 本轮只核定了状态标签，未解释具体下游／触发条件；当前保留窗口无四SDK命令候选，读key／认证未运行，均不足以重开SDK额度。不因新猜测、单纯重算或输入轮试自动重开额度；当前额度已关闭，无自动重试。顾问意见不是行为证据，此次输入纠正未解决失败也不排除 appid 原因，不把“瓶颈不是算法”或完整 SIGN 正确写成事实。该止损只限定下一次 SDK，不是全局 externally blocked；离线分析与有界被动观察仍可按各自授权推进，feature4=1 M／W现已有部分候选，线程 P1 已修复并获限定增量独审批准、最终 manifest 已绑定；下一步按第5节先界定真实 DeviceFactory 输入／成本，再决定离线正常 Owner fixture，完整回调／pending／completion与生命周期仍未验证。getToken 原 mode2 队列及 device callback witness 的 normal transport admission 缺口另须实现，不能把心跳或 channel raw168 更新当作 SIGN cache6751858 安装。成功仍须真实匹配回包经正常Source completion、认证／安装／publication及同owner后续正常SIGN消费；SSO0、SDK返回、MODEL、loopback或bare owner close均不能代替全链验收。
 
 当前同owner本地SIGN结构返回＋正常close的局部里程碑已在a7达成 [L7]，范围NO_NETWORK。
 **历史阶段汇总（不作为 fresh nonA2 当前工程停工结论）**：`c7226cf` 引入有限 reply complete/cancel 入口，后续 fresh binder 已完成一次真实同 owner request→prepare wirecounter→原正常 SIGN 一次→frame→一次发送并收到首个响应 [BR1]。独立读取保存数据确认 command/body、wire32／SDK64、SIGN三字段及sourcefresh配置 bytes 全部匹配，不是长度比较。**当前状态以文首结论为准**：历史SDK1003、Own184B离线／CURRENT profile实际SSO -10003、旧NativeEnvelope及最新natural nonA2的API1200／PMHQ -2分别保留，不混用命名或因果。真实材料链未闭合，完整SIGN独立真值／seq alias仍unknown。后续 mapped code 已证 scratch body>4096／cmd>160 的共享-2入口，pb producer保留8187B；Root+120 queue→consumer Ctx+10实例接线仍未证。Proxy／DLL本地完整8187B容量已有证据，但proxy外部signer、parent公开选择／实例及Native cmd-sign-callback边界未闭；两HTTP入口同后端、Direct独立session、mode=pure已证为health硬编码标签，非配置／后端状态，见文首。历史调用的唯一失败原因／网络副作用仍UNKNOWN，无已证的完整载荷容量路径契约，实际额度CLOSED，不继续新探针；Qimei有限材料因果盘点及本轮type1／issuer来源图均是静态结果，下一实施合同未定，不自动进入a2组装、issuer adapter或任何新请求。根因未证，不归因于特定凭据、登录owner、KDF、cipher或参数。
@@ -845,11 +859,13 @@ GCM 失败不使用 primitive 可能附带的 plaintext，status3 不安装；�
 
 fresh成功主干的当前缺口是缺少真实认证成功的非空token／cache更新，以及真实feature／expiry／bound条件下同一有效owner下一SIGN选中消费的证据，不是“安装后必撞provider”或“所有下游函数未实现”。非空token先在锁内写timestamp／token／bound，再执行可选持久化；空token保留旧cache。root／setter／expire入口均已有，旧MODEL只返回root不证明全部分支。下一SIGN从同一cache clone；feature1!=1走fallback而不消费new token，valid且无refresh时token可作为_sign_body的d／digest输入；条件refresh中device VT+40非BEE3C0且无匹配binding才是具体Boundary，并非所有fresh必经 [PERSIST]。
 
-有限边界：mode0 缺少源未初始化 stack 字段显式停止；真实 features 已写 map/provider/persist 后通知命中 `1C41B10` 时，feature4的所有非0／1值现按固定117B的RET分支返回真实getter EAX；缺／非法settings4按源归2，可正常销毁callable副本、解锁并回原验签。feature4=0现已实现Source whole truecold getter／ctor／M、Wslot8及精确日志后重读，feature4=1仍在1C41C20精确Boundary，保留已写deadline／features／可选persist副作用；非冷D45A00与feature4=1 continuation仍未实现。纯 PrimarySigner 模型在业务 root 返回后的 registrar.close 仍因缺少正式 direct close scope 而 cleanup_failed，组合 publication+close **未通过**；没有伪造 WindowsOwner／切 backend。MODEL语义断言通过不等于该 teardown 成功，部分虚拟资源债务仍保留。
+有限边界：mode0 缺少源未初始化 stack 字段显式停止；真实 features 已写 map/provider/persist 后通知命中 `1C41B10` 时，feature4的所有非0／1值现按固定117B的RET分支返回真实getter EAX；缺／非法settings4按源归2，可正常销毁callable副本、解锁并回原验签。feature4=0现已实现Source whole truecold getter／ctor／M、Wslot8及精确日志后重读，feature4=1原1C41C20精确Boundary现已替换为第5节部分 M／W 候选，保留已写deadline／features／可选persist副作用；非冷D45A00仍未实现，feature4=1整链、另六execute及完整生命周期仍未完成。纯 PrimarySigner 模型在业务 root 返回后的 registrar.close 仍因缺少正式 direct close scope 而 cleanup_failed，组合 publication+close **未通过**；没有伪造 WindowsOwner／切 backend。MODEL语义断言通过不等于该 teardown 成功，部分虚拟资源债务仍保留。
 
 证据 `A/own-reply-pipeline-a1/`。固定服务器有效 mode0 材料签名、完整源接受资格、真实通知分支、下游材料消费与后续 SIGN 均未证明；该 MODEL 报告未执行网络或native，本次后续实际raw响应证据另见 [BR1]。完整 Goal 保持 ACTIVE。
 
 ## 8. 安全证据索引
+
+- [MW] 本地私有证据（不随 Git 发布）：`A/overall-signing-service/mw-heartbeat-core-20261129/{RESULT.md,REVIEW-ADDENDUM.md,FINAL-BINDING-P1.md,PRODUCTION-PINS-P1.json}`、`A/overall-signing-service/mw-heartbeat-core-20261129/mechanical-eol-20261129/{RESULT.md,PRODUCTION-PINS-EOL.json}`；同证据根下 `mw-heartbeat-threads-20261129/{RESULT.md,checks.json,RESULT-p1.md,checks-p1.json}`、`mw-normal-transport-20261129/interim.md`、`mw-spine-review-20261129/RESULT.md`。线程 P1 已修复／限定增量独审批准，最终 manifest 绑定已完成；初版 pins 不资格化该修复，原失败与 `changes_requested` 保留。实际 pending／整链 NOT_RUN；fixture止损及下一步按正文边界保留。
 
 - [M] `A/own-device-mix-producer-a1/independent-live-a1/RESULT.json`：本地17B实际与重算、资源0。
 - [D] `A/own-device-value-producer-a1/rev2/independent-live-a2/RESULT.json` 及 `DATAFLOW.json`：
@@ -889,9 +905,9 @@ fresh成功主干的当前缺口是缺少真实认证成功的非空token／cach
 
 - [LOGIN] `A/overall-signing-service/request-independent-points/login-sign-integration-new-evidence.md`：R7／R10公开摘要及有界入口核对，非raw独立复验或SDK正材料／52230资格证明。
 
-本轮settings notify修复先以受控feature4=2在旧代码复现无条件Boundary；不是历史1003的已知case。修后12项pipeline MODEL通过，新增缺／非法4归2后继续真实零签名验签并拒绝auth3，0／1仍失败；不证明有效材料安装／消费，也不改变真实1003根因。证据：`A/overall-signing-service/settings-notify-implementation/`。
+本轮settings notify修复先以受控feature4=2在旧代码复现无条件Boundary；不是历史1003的已知case。当时修后12项pipeline MODEL通过，新增缺／非法4归2后继续真实零签名验签并拒绝auth3，0／1在该历史输入仍失败；feature4=1当前部分候选及旧test的新ERROR见第5节，不能把旧12项重标为本轮全绿；不证明有效材料安装／消费，也不改变真实1003根因。证据：`A/overall-signing-service/settings-notify-implementation/`。
 
-feature4=0有限cold closure的源控制流及四锁operation适配现已实现，受控MODEL输入下真实public owner／lease／SRW两操作已获限定PASS；异常／dirty与完整EH／close域仍未全验收。这不是整scheduler已证必需或材料闭环。feature4=1七注册未展开。未授权扩大算法／scheduler或新增网络执行。
+feature4=0有限cold closure的源控制流及四锁operation适配现已实现，受控MODEL输入下真实public owner／lease／SRW两操作已获限定PASS；异常／dirty与完整EH／close域仍未全验收。这不是整scheduler已证必需或材料闭环。feature4=1七注册已进入第5节候选，Est之外六execute仍未完成；原此处未展开的历史状态不再作为当前硬断点。没有新增网络执行。
 
 - [OFF] `A/overall-signing-service/offline-request-crypto-a1/execution-a1/{RESULT.md,verify.json,preflight.json,actual-provenance.json,process-terminal.json}`：单次新离线actual完整采集／28项独立比较／版本与生命周期事实，仅按该新样本范围复用。
 
@@ -899,7 +915,7 @@ feature4=0有限cold closure的源控制流及四锁operation适配现已实现�
 
 本轮13项pipeline MODEL＋2项旧BBB730 SRW＋1项clean-detach MODEL检查通过，按各自原范围复用；日志没有完整历史逐输入hash／时间，不能将这些OK泛称最终全部路径证明。新增wholecold的MODEL SRW边界检查证明字段／顺序／日志effects重读及真实auth3拒绝。随后Native a1首CREATE因feature46=1且缺state17_owner而FAIL，SRW观察0，原失败冻结；a2仅改分析child传显式deterministic MODEL17B，通过现有空records条件cipher路径，不改featureflag、不证明producer或cipher truth [COLD0]。
 
-a2限定actual PASS：真实Own factory／public owner／lease／SRW，MODEL carrier／CAPI／clock／random／17B／空records／零签名response；两次公开CREATE→complete都返回failed/auth/3 DTO，owner保持open，singleton outer数值复用、观察port数增加、旧引用identity()调用抛出任意Exception（未保存类型，不作动态exact-registry归因）、registry清空、owner.close返回。14条原srw_import return观察对应4地址，计数排序2／4／4／4，acquire7／release7、failure计数和0；这不是逐API／native backing／M/W记录／knownmask的全量观测。parent／child均0并reaped，匹配alive0，无逐native handle全关闭证明。public cancel、实际异常／dirty路径未执行；旧Pure PrimarySigner MODEL close FAIL不被覆盖。非冷D45A00及feature4=1仍未实现，真实材料安装／同owner下一SIGN消费均0，完整Goal各分支未完成。下一业务优先真实carrier／source，不据本次PASS启动新的内部proof或网络 [COLD0]。
+a2限定actual PASS：真实Own factory／public owner／lease／SRW，MODEL carrier／CAPI／clock／random／17B／空records／零签名response；两次公开CREATE→complete都返回failed/auth/3 DTO，owner保持open，singleton outer数值复用、观察port数增加、旧引用identity()调用抛出任意Exception（未保存类型，不作动态exact-registry归因）、registry清空、owner.close返回。14条原srw_import return观察对应4地址，计数排序2／4／4／4，acquire7／release7、failure计数和0；这不是逐API／native backing／M/W记录／knownmask的全量观测。parent／child均0并reaped，匹配alive0，无逐native handle全关闭证明。public cancel、实际异常／dirty路径未执行；旧Pure PrimarySigner MODEL close FAIL不被覆盖。非冷D45A00仍未实现；feature4=1已进入第5节部分候选、整链尚NOT_RUN，不回填本历史实测。真实材料安装／同owner下一SIGN消费均0，完整Goal各分支未完成。下一业务优先真实carrier／source，不据本次PASS启动新的内部proof或网络 [COLD0]。
 
 R33旧域参考两次有限方向均STOP：四参直接投影未导出state17；aggregate现成reference初始化在缺allocator selector issuer处Boundary，cipher未达。这些是当前投影／契约缺口，不是Original expected失效或已证cipher差异；未为迎合expected修改生产实现。
 

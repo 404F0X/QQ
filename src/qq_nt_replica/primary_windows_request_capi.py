@@ -75,6 +75,35 @@ def completed_audit(claim):
     _HISTORY[id(claim.producer)]=history
 
 
+def completed_heartbeat_audit(claim):
+    from .primary_request_audit_scope import heartbeat_handoff_audit, _HeartbeatHandoffAuditClaim
+    source = sys._getframe(1)
+    if (source.f_code is not heartbeat_handoff_audit.__wrapped__.__code__ or
+            source.f_locals.get('claim') is not claim or type(claim) is not _HeartbeatHandoffAuditClaim):
+        raise InputError('heartbeat request CAPI history requires actual Source audit completion')
+    provider = _RUNTIMES.get(claim.runtime)
+    if provider is None:
+        return
+    provider.validate()
+    claim.require()
+    if (claim.stage != 'complete' or not claim.status_completed or not claim.status_wrapper_seen or
+            not claim.material_wrapper_completed or claim.material_wrapper is not None or
+            id(claim.producer) in _HISTORY):
+        raise InputError('heartbeat request CAPI history is incomplete or repeated')
+    _HISTORY[id(claim.producer)] = _History(provider, claim, claim.producer, claim.owner, claim.source,
+        claim.owner.lease, get_native_id(), claim.runtime._main_generation,
+        ((claim.producer['frame'], claim.producer['region'], 0x100),
+         (claim.source.f_locals['frame'], claim.handoff_region, 0x178)))
+
+
+def _current_request_owner(runtime):
+    if runtime.__dict__.get('_primary_heartbeat_worker_owner') is not None:
+        from .primary_feature4_worker import current_owner
+        return current_owner(runtime)
+    from .primary_client_configuration_scope import require_owner
+    return require_owner(runtime, 'client_loop')
+
+
 def begin(capi):
     provider=_RUNTIMES.get(capi.runtime)
     if provider is None:return None  # Existing non-factory engineering domains are unchanged.
@@ -147,7 +176,7 @@ class _Ticket:
                 _HISTORY.get(id(h.producer)) is not h or h.provider is not p or h.claim.active or
                 get_native_id()!=h.thread or r._main_generation!=h.generation or
                 h.owner.serial is not h.claim.serial or
-                require_owner(r,'client_loop') is not h.owner or h.owner.producer is not h.producer or
+                _current_request_owner(r) is not h.owner or h.owner.producer is not h.producer or
                 h.owner.lease is not h.lease or not h.lease.active or h.lease.suspended or
                 _frame(produce.__code__) is not self.source or _frame(encode.__code__) is not self.encoder or
                 _frame(_MaterialState.produce.__code__) is not self.state or
@@ -225,7 +254,7 @@ class _Provider:
     def begin(self,capi):
         from .primary_client_configuration_scope import require_owner
         from .primary_request_entry import _Capi,produce,encode,_MaterialState
-        self.validate();owner=require_owner(self.runtime,'client_loop');producer=owner.producer
+        self.validate();owner=_current_request_owner(self.runtime);producer=owner.producer
         history=_HISTORY.get(id(producer));source=_frame(produce.__code__)
         encoder=_frame(encode.__code__);state=_frame(_MaterialState.produce.__code__)
         if (type(capi) is not _Capi or source is None or sys._getframe(2).f_code is not _Capi.__init__.__code__ or

@@ -12,6 +12,7 @@ _PROVIDER_INITIALIZATION_FACTORY = object()
 _SDK_WORKER_FACTORY = object()
 _SECONDARY_POSTFETCH_FACTORY = object()
 _NOTIFICATION_WORKER_FACTORY = object()
+_HEARTBEAT_WORKER_FACTORY = object()
 
 
 class _SignContinuation:
@@ -531,6 +532,109 @@ def secondary_postfetch_call(service, row, domain):
         if failure is not None:
             if primary is not None:
                 primary.add_note('secondary postfetch cleanup failed: ' + type(failure).__name__)
+            else:
+                raise failure
+
+
+class _HeartbeatWorkerOwner:
+    def __init__(self, service, row, domain, source, lease, serial, factory):
+        if factory is not _HEARTBEAT_WORKER_FACTORY:
+            raise InputError('heartbeat owner requires its actual native entry factory')
+        self.service, self.runtime, self.row = service, service._runtime, row
+        self.domain, self.source, self.lease, self.serial = domain, source, lease, serial
+        self.thread, self.native_thread = get_ident(), get_native_id()
+        self.generation, self.active, self.producer = self.runtime._main_generation, True, None
+
+    def valid(self):
+        import os
+        from .primary_windows_threads import WindowsSDKThreadService, _LIVE_SERVICES
+        from .primary_host_services import _ExecutionLease
+        runtime, service, row = self.runtime, self.service, self.row
+        if not self.active or self.thread != get_ident() or self.native_thread != get_native_id():
+            return False
+        source = sys._getframe(1)
+        while source is not None and source is not self.source:
+            source = source.f_back
+        leases = service._registrar._leases.get(self.native_thread, ())
+        generator = self.domain.gen
+        context = generator.gi_frame
+        scheduler = getattr(runtime, '_feature4_scheduler', None)
+        return (type(service) is WindowsSDKThreadService and service._runtime is runtime and
+            service._owner[0] == os.getpid() and service._owner[1] != self.native_thread and
+            service in _LIVE_SERVICES and source is self.source and source is not None and
+            source.f_code is WindowsSDKThreadService._secondary_entry.__code__ and
+            source.f_locals.get('self') is service and source.f_locals.get('row') is row and
+            source.f_locals.get('domain') is self.domain and generator.gi_suspended and
+            generator.gi_code is WindowsSDKThreadService._context.__wrapped__.__code__ and
+            context is not None and context.f_locals.get('self') is service and
+            service._execution.locked() and service._execution_tid == self.native_thread and
+            not service._closed and service._failure is None and
+            any(item is row for item in service._threads) and any(item is row for item in service._secondary) and
+            row.get('_kind') == 'heartbeat' and row.get('state') == 'running' and
+            row.get('thread_id') == row.get('callback_thread_id') == self.native_thread and
+            type(row.get('handle')) is int and row['handle'] > 0 and not row.get('joined') and
+            not row.get('handle_closed') and not row.get('source_completed') and row.get('host_failure') is None and
+            scheduler is not None and scheduler.service is service and
+            row.get('_heartbeat_object') in (scheduler.manager, scheduler.worker) and
+            row.get('_heartbeat_serial') == self.serial and
+            0 < self.serial <= service._heartbeat_direct_serial and
+            self.generation == runtime._main_generation and
+            runtime.__dict__.get('_primary_heartbeat_worker_owner') is self and
+            type(self.lease) is _ExecutionLease and self.lease.registrar is service._registrar and
+            self.lease.thread_id == self.native_thread and self.lease.token is service._close_token and
+            self.lease.active and not self.lease.suspended and not self.lease.closing and
+            bool(leases) and leases[-1] is self.lease and
+            not any(runtime.__dict__.get(key) is not None for key in ('_primary_public_direct_owner',
+                '_primary_close_direct_owner', '_primary_provider_initialization_owner', '_primary_sdk_worker_owner',
+                '_primary_secondary_postfetch_owner', '_primary_notification_worker_owner',
+                '_primary_device_request_owner', '_primary_client_configuration_owner')))
+
+
+@contextmanager
+def heartbeat_worker_call(service, row, domain):
+    from .primary_windows_threads import WindowsSDKThreadService
+    from .primary_sign import PrimaryRuntime
+    from types import GeneratorType
+    runtime, source = service._runtime, sys._getframe(2)
+    if (type(service) is not WindowsSDKThreadService or type(runtime) is not PrimaryRuntime or
+            type(getattr(domain, 'gen', None)) is not GeneratorType or
+            source.f_code is not WindowsSDKThreadService._secondary_entry.__code__ or
+            runtime._execute_depth or runtime._program_calls or runtime._active_main is not None or
+            runtime.__dict__.get('_primary_direct_scope') is not None or
+            runtime.__dict__.get('_primary_heartbeat_worker_owner') is not None or row.get('_heartbeat_serial') is not None):
+        raise InputError('heartbeat scope requires its original inactive native entry')
+    service._heartbeat_direct_serial = getattr(service, '_heartbeat_direct_serial', 0) + 1
+    serial = service._heartbeat_direct_serial
+    row['_heartbeat_serial'] = serial
+    owner = _HeartbeatWorkerOwner(service, row, domain, source, service._registrar.current_lease(), serial,
+                                  _HEARTBEAT_WORKER_FACTORY)
+    runtime._primary_heartbeat_worker_owner = owner
+    scope = None
+    try:
+        if not owner.valid():
+            raise InputError('heartbeat owner lost its actual native execution domain')
+        from .primary_direct_scopes import PrimaryDirectScope
+        scope = PrimaryDirectScope(runtime, heartbeat_owner=owner, execution_report=row.setdefault('direct_scope', {}))
+        scope.install()
+        yield
+        if not owner.valid() or owner.producer is not None:
+            raise InputError('heartbeat owner retains a producer or lost its execution lease')
+    finally:
+        primary, failure = sys.exception(), None
+        if scope is not None:
+            try:
+                scope.close()
+            except BaseException as error:
+                failure = error
+        owner.active = False
+        owner.source = owner.domain = None
+        if runtime.__dict__.get('_primary_heartbeat_worker_owner') is owner:
+            runtime.__dict__.pop('_primary_heartbeat_worker_owner')
+        elif failure is None:
+            failure = InputError('heartbeat execution owner changed before completion')
+        if failure is not None:
+            if primary is not None:
+                primary.add_note('heartbeat scope cleanup failed: ' + type(failure).__name__)
             else:
                 raise failure
 

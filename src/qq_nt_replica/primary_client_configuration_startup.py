@@ -603,6 +603,7 @@ def _public_cold_owner(runtime, operation=None):
 
 def _srw_context(runtime,address,acquire):
     from . import primary_client_configuration as client
+    from .primary_feature4_worker import feature_action
     from .primary_feature_notifications import notify,_virtual
     from .primary_client_configuration_scope import _frame as frame
     source=frame(client._cold_srw.__code__,runtime)
@@ -617,9 +618,13 @@ def _srw_context(runtime,address,acquire):
     function,direction=expected.get(context.get('stage'),(None,None))
     body=None if function is None else frame(function.__code__,runtime)
     dispatch=frame(client.invoke.__code__,runtime)
+    action = frame(client._cold_action.__code__,runtime)
+    heartbeat_action = frame(feature_action.__code__,runtime)
+    source_action = action is not None or (heartbeat_action is not None and
+        function in (client._cold_get, client._cold_ctor) and dispatch is not None and dispatch.f_locals.get('result') == 1)
     if (body is None or body.f_locals.get('context') is not context or direction is not acquire or
             dispatch is None or dispatch.f_locals.get('rva')!=0x1C41B10 or
-            frame(client._cold_action.__code__,runtime) is None or frame(notify.__code__,runtime) is None or
+            not source_action or frame(notify.__code__,runtime) is None or
             frame(_virtual.__code__,runtime) is None):
         raise InputError('cold SRW requires its actual notification/source stage')
     if function is client._cold_get:

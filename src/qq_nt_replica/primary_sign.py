@@ -2315,6 +2315,18 @@ class PrimaryRuntime:
         if rva == 0x1CE6920:
             from .primary_worker_handoff import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
+        if rva == 0x1C413E0 and len(cells) == 1:
+            from .primary_feature4_worker import thread_entry
+            return thread_entry(self, arg(0))
+        if rva in {0x1C333F0, 0x1C33440, 0x1C334A0, 0x1C33540, 0x1C33570, 0x1C335B0,
+                   0x1C39A50, 0x1C39A70, 0x1C39AA0, 0x1C40650, 0x1C406C0, 0x1C40790,
+                   0x1C408A0, 0x1C408F0, 0x1C40940, 0xBCD9A0,
+                   0x1C41E40, 0x1C41E50, 0x1C41E70, 0x1C42240, 0x1C42250, 0x1C42270,
+                   0x1C42C00, 0x1C42C10, 0x1C42C30, 0x1C47050, 0x1C47060, 0x1C47080,
+                   0x1C4C8F0, 0x1C4C900, 0x1C4C920, 0x1C4F210, 0x1C4F220, 0x1C4F240,
+                   0x1C4F710, 0x1C4F720, 0x1C4F740}:
+            from .primary_feature4_worker import invoke
+            return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
         if rva in (0xBDCAD0, 0xBDCA30, 0xBE0840, 0x1BE5680, 0x1BE59D0):
             from .primary_worker_response import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
@@ -2490,6 +2502,8 @@ class PrimaryRuntime:
             if len(cells) != 4:
                 raise InputError("SDK material-control wrapper requires value, bit, operation and byte selector")
             direct_scope = self.__dict__.get('_primary_direct_scope')
+            if direct_scope is not None and getattr(direct_scope, 'heartbeat_owner', None) is not None:
+                direct_scope.heartbeat_handoff_setting(vm, rva, cells, completed=False)
             if direct_scope is not None and direct_scope.client_owner is not None:
                 direct_scope.client_handoff_setting(vm, rva, cells, completed=False)
             if direct_scope is not None and direct_scope.notification_owner is not None and not direct_scope.notification_handoff_setting(vm, rva, cells, completed=False):
@@ -2518,6 +2532,8 @@ class PrimaryRuntime:
                 result = self.invoke(vm, target - self.image_base, cells)
             else:
                 result = None
+            if direct_scope is not None and getattr(direct_scope, 'heartbeat_owner', None) is not None:
+                direct_scope.heartbeat_handoff_setting(vm, rva, cells, completed=True)
             if direct_scope is not None and direct_scope.client_owner is not None:
                 direct_scope.client_handoff_setting(vm, rva, cells, completed=True)
             if direct_scope is not None and direct_scope.notification_owner is not None and not direct_scope.notification_handoff_setting(vm, rva, cells, completed=True):

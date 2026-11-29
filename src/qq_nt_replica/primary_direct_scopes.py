@@ -422,7 +422,7 @@ class StartupPolicyDirectScope:
 
 
 class PrimaryDirectScope:
-    def __init__(self, runtime, *, public_owner=None, close_owner=None, initialization_owner=None, worker_owner=None, secondary_owner=None, notification_owner=None, device_owner=None, client_owner=None, execution_report=None):
+    def __init__(self, runtime, *, public_owner=None, close_owner=None, initialization_owner=None, worker_owner=None, secondary_owner=None, notification_owner=None, device_owner=None, client_owner=None, heartbeat_owner=None, execution_report=None):
         self.runtime, self.public_owner, self.thread = runtime, public_owner, get_ident()
         self.close_owner = close_owner
         self.initialization_owner = initialization_owner
@@ -431,6 +431,7 @@ class PrimaryDirectScope:
         self.notification_owner = notification_owner
         self.device_owner = device_owner
         self.client_owner = client_owner
+        self.heartbeat_owner = heartbeat_owner
         self._request_audit = None
         self._client_ctor = None
         self.installed = self.closed = self.had = False
@@ -494,6 +495,27 @@ class PrimaryDirectScope:
         owner = self.client_owner
         return (type(owner) is _ClientOwner and owner.runtime is self.runtime and
                 owner.thread == self.thread == get_ident() and owner.valid())
+
+    def _valid_heartbeat(self):
+        from .primary_sign_lifecycle import _HeartbeatWorkerOwner
+        owner = self.heartbeat_owner
+        return (type(owner) is _HeartbeatWorkerOwner and owner.runtime is self.runtime and
+                owner.thread == self.thread == get_ident() and owner.valid())
+
+    def heartbeat_handoff_setting(self, carrier, rva, cells, *, completed):
+        from .primary_request_audit_scope import _HeartbeatHandoffAuditClaim
+        claim = self._request_audit
+        if not self._valid_heartbeat() or type(claim) is not _HeartbeatHandoffAuditClaim:
+            raise PrimarySemanticUnavailable('heartbeat setting requires its actual W handoff claim')
+        claim.setting(carrier, rva, cells, completed=completed)
+
+    def _heartbeat_audit(self):
+        from .primary_request_audit_scope import _HeartbeatHandoffAuditClaim
+        claim = self._request_audit
+        if (not self._valid_heartbeat() or type(claim) is not _HeartbeatHandoffAuditClaim or
+                claim.scope is not self or claim.owner is not self.heartbeat_owner or not claim.valid()):
+            raise PrimarySemanticUnavailable('heartbeat status/material requires its exact live W producer claim')
+        return claim
 
     def client_handoff_setting(self, carrier, rva, cells, *, completed):
         from .primary_request_audit_scope import _ClientHandoffAuditClaim
@@ -824,6 +846,8 @@ class PrimaryDirectScope:
         return self.public_owner if self._valid_public() else None
 
     def _status_owner(self):
+        if self.heartbeat_owner is not None:
+            return self._heartbeat_audit().require()
         if self._request_audit is not None:
             return self._request_audit.require()
         if self.notification_owner is not None:
@@ -1027,7 +1051,8 @@ class PrimaryDirectScope:
                 self.secondary_owner is not None and not self._valid_secondary() or
                 self.notification_owner is not None and not self._valid_notification() or
                 self.device_owner is not None and not self._valid_device() or
-                self.client_owner is not None and not self._valid_client()):
+                self.client_owner is not None and not self._valid_client() or
+                self.heartbeat_owner is not None and not self._valid_heartbeat()):
             raise PrimarySemanticUnavailable('direct scope lost its actual instance, thread or public owner')
 
     def install(self):
@@ -1052,13 +1077,27 @@ class PrimaryDirectScope:
                     not self._valid_device()) or
                 self.client_owner is not None and (any(owner is not None for owner in (self.public_owner, self.close_owner,
                     self.initialization_owner, self.worker_owner, self.secondary_owner, self.notification_owner, self.device_owner)) or
-                    not self._valid_client())):
+                    not self._valid_client()) or
+                self.heartbeat_owner is not None and (any(owner is not None for owner in (self.public_owner,
+                    self.close_owner, self.initialization_owner, self.worker_owner, self.secondary_owner,
+                    self.notification_owner, self.device_owner, self.client_owner)) or not self._valid_heartbeat())):
             raise PrimarySemanticUnavailable('direct scope rejects replay, a competing scope or invalid public owner')
         self.had = '_primary_direct_scope' in runtime.__dict__
         self.prior = runtime.__dict__.get('_primary_direct_scope')
         runtime._primary_direct_scope = self
         self.installed = True
         self.report['scopeRestored'] = False
+        if self.heartbeat_owner is not None:
+            self.report['heartbeatWorker'] = dict(serial=self.heartbeat_owner.serial, materialOnly=True)
+            try:
+                material = MaterialStateScope(runtime, public_scope=self)
+                self.children.append(material)
+                self.report['materialState'] = material.report
+                material.install()
+            except BaseException:
+                self.close()
+                raise
+            return self
         if self.client_owner is not None:
             self.report['clientConfiguration'] = dict(serial=id(self.client_owner.serial), sourceProgramsOnly=True)
             return self
@@ -1201,6 +1240,10 @@ class PrimaryDirectScope:
 
     @contextmanager
     def status_host(self, carrier, cells):
+        if self.heartbeat_owner is not None:
+            with self._heartbeat_audit().status_host(carrier, cells):
+                yield
+            return
         if self._request_audit is not None:
             with self._request_audit.status_host(carrier, cells):
                 yield
@@ -1393,6 +1436,9 @@ class PrimaryDirectScope:
         self.report['sdkWorker']['materialReused'] = True
 
     def _authorize_material_state(self, vm, claim):
+        if self.heartbeat_owner is not None:
+            self._heartbeat_audit().authorize_material(vm, claim)
+            return
         if self._request_audit is not None:
             self._request_audit.authorize_material(vm, claim)
             return
@@ -1456,6 +1502,13 @@ class PrimaryDirectScope:
         source = _source_locals(PrimaryRuntime._execute_program.__code__, runtime, name=name)
         if source is None or source.get('vm') is not vm:
             raise PrimarySemanticUnavailable('direct dispatch requires the actual initialized runtime reader')
+        if self.heartbeat_owner is not None:
+            from .primary_request_audit_scope import _HeartbeatHandoffAuditClaim
+            claim = self._request_audit
+            if (name not in ('status-audit', 'material-state') or
+                    type(claim) is not _HeartbeatHandoffAuditClaim or not claim.valid()):
+                raise PrimarySemanticUnavailable('heartbeat worker lacks its exact Source handoff claim: ' + name)
+            claim.program(name)
         if self.notification_owner is not None and not self._notification_handoff_program(name):
             self._notification_claim()
             if name not in ('status-audit', 'material-state'):

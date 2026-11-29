@@ -66,7 +66,8 @@ def handoff(runtime, receiver, tag, pointer, count, function, metadata, mode):
     if active:
         target = memory.load(memory.load(active, 8) + 40, 8)
         if target not in (base + 0xBDCA30, base + 0x1BF44D0, base + 0x2DF14A0, base + 0x2DE0C10, base + 0x1C51410) and not (
-                memory.load(active, 8) == base + 0x414BB08 and target == base + 0x1D27530):
+                memory.load(active, 8) == base + 0x414BB08 and target == base + 0x1D27530) and not (
+                memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940):
             raise PrimarySemanticUnavailable('1CE6F84 current device response callback target is not bound')
         memory.write(rbp + 0x80, bytes(24), source='1CE6F39.empty_device_transport_reply')
         memory.store(rbp + 0x10, 907, 4, source='1CE6F52.missing_device_transport_error')
@@ -80,6 +81,8 @@ def handoff(runtime, receiver, tag, pointer, count, function, metadata, mode):
         inline = active == function + 8
         target = memory.load(memory.load(active, 8) + (24 if inline else 32), 8)
         if memory.load(active, 8) in (base + 0x436EC18, base + 0x414ABD8, base + 0x414BB08) and target == base + (0x28F0 if inline else 0x1FE0):
+            _invoke(runtime, target - base, active)
+        elif memory.load(active, 8) == base + 0x414A078 and target == base + (0x1C408A0 if inline else 0x1C408F0):
             _invoke(runtime, target - base, active)
         elif memory.load(active, 8) == base + 0x433C478 and target == base + (0xB95880 if inline else 0xBED000):
             _invoke(runtime, target - base, active)

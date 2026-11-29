@@ -20,6 +20,7 @@ _LIMIT = 1 << 20
 
 def install_image(signer):
     from .primary_client_configuration_scope import premap
+    from .primary_feature4_worker import source_image
     base = signer.image_base
     table = b''.join((base + rva).to_bytes(8, 'little') for rva in
                      (0x142A0, 0x1C513C0, 0x1C513E0, 0x28F0, 0x1FE0, 0x1C51410))
@@ -27,10 +28,10 @@ def install_image(signer):
                                 (0x142A0, 0x1C41AE0, 0x1C41AF0, 0x28F0, 0x1FE0, 0x1C41B10))
     return premap(signer, ((_VTABLE, table, True), (0x414A2C8, constructor_table, True),
         (0x677CEE8, bytes(16), False),
-        (0x4149C90, (base+0x1C35A80).to_bytes(8,'little'), True),
-        (0x4149D10, (base+0xBCD620).to_bytes(8,'little'), True),
+        (0x4149C88, b''.join((base+rva).to_bytes(8,'little') for rva in (0x1C35A30,0x1C35A80,0x1C35AD0)), True),
+        (0x4149D08, b''.join((base+rva).to_bytes(8,'little') for rva in (0x1C361E0,0xBCD620,0x1C36210)), True),
         (0x677DDB0, bytes(0x78), False), (0x6751690, bytes(8), False),
-        (0x6751DC0, bytes(8), False), (0x677CE90, bytes(8), False), (0x677CEA8, bytes(8), False)))
+        (0x6751DC0, bytes(8), False), (0x677CE90, bytes(8), False), (0x677CEA8, bytes(8), False)) + source_image(signer))
 
 
 def _fixed_globals():
@@ -445,6 +446,10 @@ def _cold_get(runtime):
 
 
 def _cold_slot(runtime, obj, worker=False):
+    from .primary_feature4_worker import HeartbeatScheduler, stop_object
+    scheduler = getattr(runtime, '_feature4_scheduler', None)
+    if type(scheduler) is HeartbeatScheduler and obj in (scheduler.manager, scheduler.worker):
+        return stop_object(runtime, obj)
     m=runtime.memory
     context=dict(kind='public-cold',function=_cold_slot,allocation=obj,worker=worker)
     _cold_srw(runtime,context,'BCD630' if worker else '1C35A90',obj+0x10,True)
@@ -491,7 +496,8 @@ def invoke(runtime, rva, values):
         if result == 0:
             return _cold_action(runtime)
         if result == 1:
-            raise PrimarySemanticUnavailable('1C41B10 feature4=1 requires 1C41C20')
+            from .primary_feature4_worker import feature_action
+            return feature_action(runtime)
         return result  # RET retains the feature getter EAX; receiver is unused.
     if rva == 0x1C50FE0 and len(values) == 1:
         return produce(runtime, values[0])

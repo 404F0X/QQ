@@ -602,6 +602,12 @@ class WindowsSigner:
         return self._operation('complete_request', command, response, success=success, sequence=sequence, error=error)
 
     def _release_resources(self):
+        if self._threads is not None:
+            try:
+                self._threads.prepare_heartbeat_close()
+            except BaseException as error:
+                self._cleanup_outcomes.append(dict(_error_summary(error), stage='heartbeat_stop_early_debt', status='failed'))
+                return [error]
         from .primary_windows_request_capi import preflight as preflight_request_capi
         try:preflight_request_capi(self)
         except BaseException as error:
@@ -654,6 +660,9 @@ class WindowsSigner:
             attempt('worker_process_records', retained_process_records)
             return errors
         if self._registrar is not None:
+            if self._threads is not None:
+                if not attempt('heartbeat_joined_cleanup', self._threads.finish_heartbeat_close):
+                    return errors
             def release_guest():
                 snapshot = self._registrar.snapshot()
                 if snapshot['bound']:

@@ -17,6 +17,7 @@ _EXECUTION_DOMAIN = ('_primary_direct_scope', '_primary_public_direct_owner',
     '_primary_close_direct_owner', '_primary_provider_initialization_owner',
     '_primary_sdk_worker_owner', '_primary_secondary_postfetch_owner',
     '_primary_notification_worker_owner', '_primary_device_request_owner', '_primary_client_configuration_owner',
+    '_primary_heartbeat_worker_owner',
     '_execute_thread', '_execute_depth', '_program_calls')
 
 
@@ -68,6 +69,7 @@ class WindowsSDKThreadService(WorkerObservations):
         self._ticket_sequence = 0
         self._wake_records = []
         self._kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        self._heartbeat_kernel = self._kernel
         self._callback_type = ctypes.WINFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)
         for name, result, arguments in (
                 ('CreateThread', ctypes.c_void_p, (ctypes.c_void_p, ctypes.c_size_t, self._callback_type,
@@ -140,7 +142,7 @@ class WindowsSDKThreadService(WorkerObservations):
             return True
         if name == 'CloseHandle':
             return len(arguments) == 1 and any(
-                row.get('_kind') in ('notification', 'client_startup') and not row['source_handle_closed'] and
+                row.get('_kind') in ('notification', 'client_startup', 'heartbeat') and not row['source_handle_closed'] and
                 row['source_handle'] == arguments[0] for row in self._threads)
         if name == 'GetThreadId':
             return any(row['handle'] == arguments[0] for row in self._secondary) if len(arguments) == 1 else False
@@ -355,13 +357,17 @@ class WindowsSDKThreadService(WorkerObservations):
         if name == 'CreateThread':
             return self._create_secondary(arguments)
         if name == 'CloseHandle' and self.handles(runtime, name, arguments):
+            heartbeat = any(row.get('_kind') == 'heartbeat' and row.get('source_handle') == arguments[0]
+                            for row in self._threads)
             client = any(row.get('_kind') == 'client_startup' and row.get('source_handle') == arguments[0] for row in self._threads)
-            if client:
+            if heartbeat:
+                self._heartbeat_context(runtime)
+            elif client:
                 from .primary_client_configuration_scope import require_creator
                 require_creator(self)
             else:
                 self._check_owner()
-            row = next(row for row in self._threads if row.get('_kind') in ('notification', 'client_startup') and
+            row = next(row for row in self._threads if row.get('_kind') in ('notification', 'client_startup', 'heartbeat') and
                        not row['source_handle_closed'] and row['source_handle'] == arguments[0])
             result = int(self._kernel.CloseHandle(arguments[0]))
             row['source_close_result'] = result
@@ -423,14 +429,19 @@ class WindowsSDKThreadService(WorkerObservations):
         raise PrimarySemanticUnavailable('SDK thread source observation is unavailable: ' + name)
 
     def _save_domain(self):
-        return {name: getattr(self._runtime, name, _ABSENT) for name in (
+        state = {name: getattr(self._runtime, name, _ABSENT) for name in (
             'worker_observations', 'tls_epoch_address', 'tls_base_address',
             'crt_thread_address', '_crt_dispatch_active', '_filetimes', *_EXECUTION_DOMAIN)}
+        # MaterialStateScope installs an owner-specific closure. Preserve an
+        # absent instance hook rather than saving the inherited bound method.
+        state['_run_primary_material_state'] = self._runtime.__dict__.get('_run_primary_material_state', _ABSENT)
+        return state
 
     def _enter_worker_domain(self):
         runtime = self._runtime
         for name in _EXECUTION_DOMAIN:
             runtime.__dict__.pop(name, None)
+        runtime.__dict__.pop('_run_primary_material_state', None)
         runtime._execute_thread, runtime._execute_depth, runtime._program_calls = None, 0, []
 
     def _validate_execution_domain(self):
@@ -441,7 +452,7 @@ class WindowsSDKThreadService(WorkerObservations):
                 runtime._active_main is not None):
             raise InputError('resident execution stack differs from its current native domain')
         scope = runtime.__dict__.get('_primary_direct_scope')
-        owners = tuple(runtime.__dict__.get(name) for name in _EXECUTION_DOMAIN[1:9])
+        owners = tuple(runtime.__dict__.get(name) for name in _EXECUTION_DOMAIN[1:10])
         if scope is None:
             if any(owner is not None for owner in owners):
                 raise InputError('resident lifecycle owner has no paired direct scope')
@@ -450,10 +461,254 @@ class WindowsSDKThreadService(WorkerObservations):
         if type(scope) is not PrimaryDirectScope or scope.runtime is not runtime:
             raise InputError('resident execution requires its exact direct scope')
         paired = (scope.public_owner, scope.close_owner, scope.initialization_owner,
-                  scope.worker_owner, scope.secondary_owner, scope.notification_owner, scope.device_owner, scope.client_owner)
+                  scope.worker_owner, scope.secondary_owner, scope.notification_owner, scope.device_owner, scope.client_owner,
+                  scope.heartbeat_owner)
         if any(owner is not expected for owner, expected in zip(owners, paired)) or sum(owner is not None for owner in owners) != 1:
             raise InputError('resident direct scope and lifecycle owner differ')
         scope._require_live()
+
+    def _heartbeat_context(self, runtime):
+        from .primary_feature4_worker import HeartbeatScheduler
+        scheduler = getattr(runtime, '_feature4_scheduler', None)
+        if (type(scheduler) is not HeartbeatScheduler or scheduler.service is not self or self._runtime is not runtime or
+                self._kernel is not self._heartbeat_kernel):
+            raise InputError('heartbeat requires its original bound scheduler')
+        scheduler.validate()
+        tid = threading.get_native_id()
+        lease = self._registrar.current_lease()
+        if (self._closed or self._execution_tid != tid or not self._execution.locked() or
+                lease.registrar is not self._registrar or lease.thread_id != tid or not lease.active or lease.suspended):
+            raise InputError('heartbeat requires its current serialized native execution lease')
+        return scheduler, lease
+
+    def _heartbeat_import(self, runtime, name):
+        slots = {'AcquireSRWLockExclusive': 0x490FBC0, 'ReleaseSRWLockExclusive': 0x4910298,
+                 'SleepConditionVariableSRW': 0x4910370, 'WakeConditionVariable': 0x4910458,
+                 'WakeAllConditionVariable': 0x4910450}
+        target = runtime.worker_imports.get(name)
+        if type(target) is not int or runtime.memory.load(runtime.image_base + slots[name], 8) != target:
+            raise InputError('heartbeat current native import differs: ' + name)
+        function = getattr(self._kernel, name)
+        function.restype = ctypes.c_int32 if name == 'SleepConditionVariableSRW' else None
+        function.argtypes = ((ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32)
+                             if name == 'SleepConditionVariableSRW' else (ctypes.c_void_p,))
+        return function
+
+    def _heartbeat_api(self, runtime, name, *arguments):
+        return self._heartbeat_import(runtime, name)(*arguments)
+
+    @contextmanager
+    def heartbeat_lock(self, runtime, address):
+        scheduler, lease = self._heartbeat_context(runtime)
+        allowed = {runtime.image_base + 0x677CEE0}
+        for obj in (scheduler.manager, scheduler.worker):
+            allowed.update(obj + offset for offset in (0x10, 0x30, 0x50))
+        allowed.update((scheduler.worker + 0x78, scheduler.worker + 0xA0))
+        configuration = runtime.memory.load(runtime.image_base + 0x677CED8, 8)
+        if configuration:
+            allowed.add(configuration + 0xA0)
+        states = getattr(self, '_heartbeat_shared_states', {})
+        allowed.update(state + 0x20 for state in states)
+        if address not in allowed:
+            raise InputError('heartbeat SRW is outside its Source M/W/shared/configuration locks')
+        runtime.memory.read(address, 8)
+        ports = self.__dict__.setdefault('_heartbeat_locks', {})
+        if address in ports:
+            raise PrimarySemanticUnavailable('heartbeat SRW retains a held or failed native operation')
+        port = SimpleNamespace(address=address, lease=lease, state='pinning', thread=threading.get_native_id())
+        ports[address] = port
+        token, view = runtime.memory._pin_native_span(address, 8, port)
+        native = (ctypes.c_ubyte * 8).from_buffer(view)
+        port.pin, port.native = (token, view), native
+        try:
+            port.state = 'acquire_unknown'
+            result = self._heartbeat_api(runtime, 'AcquireSRWLockExclusive', ctypes.addressof(native))
+            if result is not None:
+                raise InputError('heartbeat SRW acquire must return void')
+            runtime.memory._record_native_write(token, port, source='heartbeat.SRW.acquire')
+            port.state = 'held'
+            try:
+                yield port
+            finally:
+                if port.state != 'held':
+                    primary = sys.exception()
+                    if primary is None:
+                        raise PrimarySemanticUnavailable('heartbeat SRW ownership is unknown after native wait')
+                    primary.add_note('heartbeat SRW pin retained: native wait ownership is unknown')
+                else:
+                    self._heartbeat_context(runtime)
+                    runtime.memory._validate_native_pin(token, port)
+                    port.state = 'release_unknown'
+                    result = self._heartbeat_api(runtime, 'ReleaseSRWLockExclusive', ctypes.addressof(native))
+                    if result is not None:
+                        raise InputError('heartbeat SRW release must return void')
+                    runtime.memory._record_native_write(token, port, source='heartbeat.SRW.release')
+                    port.state = 'released'
+        except BaseException as error:
+            if port.state != 'released':
+                scheduler.failures.append(('SRW', address, port.state, error, port))
+            raise
+        finally:
+            if port.state == 'released':
+                del port.native
+                del native
+                runtime.memory._unpin_native_span(token, port)
+                del ports[address]
+
+    def heartbeat_start(self, runtime, obj):
+        from .primary_feature_notifications import construct_thread, _detach
+        from .primary_worker_response import _frame
+        scheduler, lease = self._heartbeat_context(runtime)
+        if obj not in (scheduler.manager, scheduler.worker) or self._closing or scheduler.closing:
+            raise InputError('heartbeat start requires its live Source M/W object')
+        memory, base = runtime.memory, runtime.image_base
+        with self.heartbeat_lock(runtime, obj + 0x10):
+            if memory.load(obj + 8, 1):
+                return
+            memory.store(obj + 8, 1, 1, source='1C411C0.heartbeat_started_claim')
+            frame, _ = _frame(runtime, 0x48, '1C412A0.heartbeat_shared_constructor_frame')
+            state = runtime._operator_new(0x40)
+            self.__dict__.setdefault('_heartbeat_shared_states', {})[state] = obj
+            memory.store(state + 8, 0, 4, source='1C412A0.heartbeat_shared_reference')
+            memory.write(state + 0x10, bytes(0x20), source='1C412A0.heartbeat_shared_exception_sync_zero')
+            memory.store(state + 0x30, 0, 4, source='1C412A0.heartbeat_shared_flags')
+            memory.store(state, base + 0x414A1B8, 8, source='1C412A0.heartbeat_shared_vtable')
+            memory.store(state + 0x38, obj, 8, source='1C412A0.heartbeat_shared_object')
+            memory.store(frame + 0x20, state, 8, source='1C412A0.heartbeat_thread_argument')
+            memory.store(frame + 0x28, base + 0x36E0, 8, source='1C412A0.heartbeat_virtual_entry')
+            try:
+                construct_thread(runtime, frame + 0x30, frame + 0x28, frame + 0x20)
+                _detach(runtime, frame + 0x30)
+                with self.heartbeat_lock(runtime, state + 0x20):
+                    flags = memory.load(state + 0x30, 4)
+                    if flags & 2:
+                        raise PrimarySemanticUnavailable('heartbeat shared future already retrieved')
+                    memory.store(state + 8, memory.load(state + 8, 4) + 1, 4, source='D46B71.heartbeat_future_acquire')
+                    memory.store(state + 0x30, flags | 2, 4, source='D46B78.heartbeat_future_retrieved')
+                previous = memory.load(obj + 0x20, 8)
+                memory.store(obj + 0x20, state, 8, source='1C411C0.heartbeat_shared_owner_publish')
+                self._heartbeat_release(runtime, state)
+                if previous:
+                    self._heartbeat_release(runtime, previous)
+                rows = [row for row in self._secondary if row.get('_kind') == 'heartbeat' and row['task'] == state]
+                if len(rows) != 1 or not rows[0].get('handle') or not rows[0].get('thread_id'):
+                    raise InputError('heartbeat publication lost its personally created native thread')
+                rows[0]['_start_gate'].set()
+            except BaseException as error:
+                scheduler.failures.append(('start', obj, state, frame, error))
+                raise
+            memory.unmap(frame)
+
+    def _heartbeat_release(self, runtime, state):
+        memory = runtime.memory
+        count = memory.load(state + 8, 4)
+        memory.store(state + 8, (count - 1) & 0xffffffff, 4, source='D46BD0.heartbeat_shared_release')
+        if not count:
+            # Source deleting destructor waits for readiness. At thread completion
+            # or post-join close it is already ready; an earlier drop retains debt.
+            if not memory.load(state + 0x30, 1) & 4 or memory.load(state + 0x18, 8):
+                raise PrimarySemanticUnavailable('heartbeat shared state retains completion/exception ownership')
+            memory.store(state, runtime.image_base + 0x3FF03A8, 8, source='D46CD2.heartbeat_base_shared_vtable')
+            runtime._free_allocation(state)
+            del self._heartbeat_shared_states[state]
+
+    def heartbeat_complete(self, runtime, state):
+        scheduler, lease = self._heartbeat_context(runtime)
+        owner = runtime.__dict__.get('_primary_heartbeat_worker_owner')
+        if (owner is None or not owner.valid() or owner.row['task'] != state or
+                state not in getattr(self, '_heartbeat_shared_states', {})):
+            raise InputError('heartbeat completion requires its actual constructed shared state')
+        with self.heartbeat_lock(runtime, state + 0x20):
+            flags = runtime.memory.load(state + 0x30, 1)
+            if flags & 1 or runtime.memory.load(state + 0x10, 8):
+                raise PrimarySemanticUnavailable('heartbeat shared state is already satisfied or exceptional')
+            runtime.memory.store(state + 0x30, flags | 5, 1, source='D46894.heartbeat_completed')
+            self._heartbeat_wake_at(runtime, state + 0x28, 'WakeAllConditionVariable')
+
+    def _heartbeat_wake_at(self, runtime, address, name):
+        scheduler, lease = self._heartbeat_context(runtime)
+        runtime.memory.read(address, 8)
+        port = SimpleNamespace(address=address)
+        token, view = runtime.memory._pin_native_span(address, 8, port)
+        native = (ctypes.c_ubyte * 8).from_buffer(view)
+        try:
+            result = self._heartbeat_api(runtime, name, ctypes.addressof(native))
+            if result is not None:
+                raise InputError('heartbeat condition wake must return void')
+            runtime.memory._record_native_write(token, port, source='heartbeat.' + name)
+        except BaseException as error:
+            scheduler.failures.append((name, address, error, port, token, view, native))
+            raise
+        else:
+            del native
+            runtime.memory._unpin_native_span(token, port)
+
+    def heartbeat_wake(self, runtime, obj):
+        scheduler, lease = self._heartbeat_context(runtime)
+        if obj not in (scheduler.manager, scheduler.worker):
+            raise InputError('heartbeat wake requires its Source M/W object')
+        self._heartbeat_wake_at(runtime, obj + 0x28, 'WakeConditionVariable')
+
+    def heartbeat_wait(self, runtime, obj, timeout_ms, *, lock=None):
+        scheduler, lease = self._heartbeat_context(runtime)
+        owner = runtime.__dict__.get('_primary_heartbeat_worker_owner')
+        if (owner is None or not owner.valid() or owner.row.get('_heartbeat_object') != obj or
+                type(timeout_ms) is not int or not 0 <= timeout_ms <= 0xffffffff):
+            raise InputError('heartbeat wait requires its actual M/W execution owner and DWORD timeout')
+        tid, row = threading.get_native_id(), owner.row
+        domain = self._crt_domains.get(tid)
+        if domain is None:
+            raise PrimarySemanticUnavailable('heartbeat wait requires its retained actual CRT domain')
+        if lock is None:
+            with self.heartbeat_lock(runtime, obj + 0x30) as held:
+                return self.heartbeat_wait(runtime, obj, timeout_ms, lock=held)
+        if (getattr(self, '_heartbeat_locks', {}).get(obj + 0x30) is not lock or
+                lock.state != 'held' or lock.lease is not lease or lock.thread != tid):
+            raise InputError('heartbeat wait requires its original held Source loop SRW')
+        # The caller retains this SRW around the post-wait virtual step, as in
+        # 1C41460. Only the OS wait atomically releases/reacquires the native SRW.
+        runtime.memory.read(obj + 0x28, 8)
+        port = SimpleNamespace(address=obj + 0x28)
+        token, view = runtime.memory._pin_native_span(obj + 0x28, 8, port)
+        native = (ctypes.c_ubyte * 8).from_buffer(view)
+        sleep = self._heartbeat_import(runtime, 'SleepConditionVariableSRW')
+        state = self._save_domain()
+        domain['state'] = state
+        self._restore_domain(domain['owner_state'])
+        row['state'] = 'heartbeat_waiting'
+        try:
+            with lease.suspend():
+                self._execution_tid = None
+                self._execution.release()
+                try:
+                    lock.state = 'wait_unknown'
+                    result = sleep(ctypes.addressof(native), ctypes.addressof(lock.native), timeout_ms, 0)
+                    lock.state = 'held'
+                    error = ctypes.get_last_error() if not result else 0
+                    if type(result) is not int or error not in (0, 1460):
+                        raise PrimarySemanticUnavailable('heartbeat condition wait failed: ' + str(error))
+                finally:
+                    self._execution.acquire()
+                    self._execution_tid = tid
+        except BaseException as failure:
+            scheduler.failures.append(('wait', obj, failure, port, token, view, native))
+            raise
+        else:
+            try:
+                runtime.memory._record_native_write(token, port, source='heartbeat.condition_wait')
+                runtime.memory._record_native_write(lock.pin[0], lock, source='heartbeat.SRW.wait_reacquired')
+            except BaseException as failure:
+                scheduler.failures.append(('wait_record', obj, failure, port, token, view, native))
+                raise
+            else:
+                del native
+                runtime.memory._unpin_native_span(token, port)
+        finally:
+            domain['owner_state'] = self._save_domain()
+            self._restore_retained_domain(state, tid)
+            owner.generation = runtime._main_generation
+            row['state'] = 'running'
+        self._validate_execution_domain()
 
     def _create_secondary(self, arguments):
         runtime = self._runtime
@@ -468,10 +723,29 @@ class WindowsSDKThreadService(WorkerObservations):
         control = memory.load(start + 8, 8)
         task = memory.load(control + 16, 8)
         client = memory.load(control + 8, 8) == base + 0x1C50F70
+        heartbeat = memory.load(control + 8, 8) == base + 0x36E0
         client_receipt = None
         if memory.load(context, 8) != base + 0x7879A0 or memory.load(start, 8) != base + 0xBD55C0:
             raise PrimarySemanticUnavailable('secondary creation requires its actual source CRT/control chain')
-        if client:
+        if heartbeat:
+            from .primary_feature_notifications import construct_thread
+            source = sys._getframe(1)
+            building = creating = None
+            while source is not None:
+                if source.f_code is construct_thread.__code__ and source.f_locals.get('runtime') is runtime:
+                    building = source
+                if source.f_code is WindowsSDKThreadService.heartbeat_start.__code__ and source.f_locals.get('self') is self:
+                    creating = source
+                    break
+                source = source.f_back
+            if (building is None or creating is None or building.f_locals.get('context') != context or
+                    building.f_locals.get('start') != start or building.f_locals.get('control') != control or
+                    creating.f_locals.get('state') != task or
+                    getattr(self, '_heartbeat_shared_states', {}).get(task) != creating.f_locals.get('obj')):
+                raise InputError('heartbeat secondary creation requires its actual Source start and CRT tuple frames')
+            from .primary_feature4_worker import secondary_creation
+            secondary_creation(self, context, start, control, task)
+        elif client:
             from .primary_client_configuration_scope import secondary_creation
             client_receipt = secondary_creation(self, context, start, control, task)
         elif (memory.load(control + 8, 8) != base + 0xBD4B00 or memory.load(task + 0xD8, 4) != 2 or
@@ -489,9 +763,11 @@ class WindowsSDKThreadService(WorkerObservations):
                'joined': False, 'handle_closed': False, 'exit_code': None, 'host_failure': None,
                'crt_fls_cleanup': 'not_observed', 'holder_fls_cleanup': 'not_observed',
                '_reference': reference if reference.result else None, '_checkpoint': threading.Event(),
-               '_resume': threading.Event(), '_kind': 'client_loop' if client else 'secondary',
+               '_resume': threading.Event(), '_kind': 'heartbeat' if heartbeat else 'client_loop' if client else 'secondary',
                '_source_chain': (context, start, control, task),
-               '_start_gate': threading.Event() if task == base + 0x6751C58 else self._gate}
+               '_start_gate': threading.Event() if heartbeat or task == base + 0x6751C58 else self._gate}
+        if heartbeat:
+            row['_heartbeat_object'] = memory.load(task + 0x38, 8)
         if client:
             row['_client_receipt'] = client_receipt
             client_receipt['row'] = row
@@ -510,10 +786,23 @@ class WindowsSDKThreadService(WorkerObservations):
         row['handle'], row['thread_id'], row['create_error'] = launch.handle, launch.thread_id, launch.creation_error
         if launch.handle:
             self._registrar.authorize_thread(launch.thread_id, self._close_token)
+            if heartbeat:
+                row['source_handle'], row['source_handle_closed'] = launch.handle, False
+                duplicate = ctypes.c_void_p()
+                if not self._kernel.DuplicateHandle(ctypes.c_void_p(-1), launch.handle, ctypes.c_void_p(-1),
+                                                    ctypes.byref(duplicate), 0, False, 2):
+                    error = PrimarySemanticUnavailable('heartbeat join-handle duplication failed: ' + str(ctypes.get_last_error()))
+                    self._remember_failure(error, row)
+                    raise error
+                if not duplicate.value or duplicate.value == launch.handle:
+                    error = PrimarySemanticUnavailable('heartbeat requires its independent native join handle')
+                    self._remember_failure(error, row)
+                    raise error
+                launch.handle = row['handle'] = int(duplicate.value)
         else:
             row['state'] = 'create_failed_source_cleanup_missing'
             self._failure = PrimarySemanticUnavailable('3E8172E source creation-failure cleanup is unavailable; start16 and source ownership retained')
-        return launch.handle, launch.thread_id
+        return row.get('source_handle', launch.handle), launch.thread_id
 
     def _secondary_entry(self, row):
         from .primary_thread_dispatch import ThreadTerminated
@@ -531,8 +820,10 @@ class WindowsSDKThreadService(WorkerObservations):
                         domain = self._context()
                         with domain:
                             from .primary_sign_lifecycle import secondary_postfetch_call
+                            from .primary_sign_lifecycle import heartbeat_worker_call
                             from .primary_client_configuration_scope import worker_call as client_call
-                            with (client_call(self, row, domain) if row['_kind'] == 'client_loop' else
+                            with (heartbeat_worker_call(self, row, domain) if row['_kind'] == 'heartbeat' else
+                                  client_call(self, row, domain) if row['_kind'] == 'client_loop' else
                                   nullcontext() if row['task'] == self._runtime.image_base + 0x6751C58 else
                                   secondary_postfetch_call(self, row, domain)):
                                 vm = SimpleNamespace(cells=SimpleNamespace(value=lambda index: row['context']))
@@ -800,8 +1091,7 @@ class WindowsSDKThreadService(WorkerObservations):
         _invalidate_module_tls(self._runtime)
         for name, value in domain.items():
             if value is _ABSENT:
-                if hasattr(self._runtime, name):
-                    delattr(self._runtime, name)
+                self._runtime.__dict__.pop(name, None)
             else:
                 setattr(self._runtime, name, value)
 
@@ -1188,6 +1478,14 @@ class WindowsSDKThreadService(WorkerObservations):
         for row in self._secondary:
             row.get('_start_gate', self._gate).set()
         for ordinal, row in enumerate(self._threads):
+            if row.get('_kind') == 'heartbeat':
+                if not consume:
+                    self._join_secondary(row, report_failure=False)
+                    if row.get('source_handle') and not row.get('source_handle_closed'):
+                        if not self._kernel.CloseHandle(row['source_handle']):
+                            raise PrimarySemanticUnavailable('heartbeat retained source handle close failed')
+                        row['source_handle_closed'] = True
+                continue
             if row.get('_kind') in ('secondary', 'client_loop'):
                 self._drain_secondary(row, consume=consume)
                 continue
@@ -1218,6 +1516,9 @@ class WindowsSDKThreadService(WorkerObservations):
         crt = getattr(self._runtime, 'crt_startup_observations', None)
         self._retire_joined_domains()
         resident_ids = {row['thread_id'] for row in self._secondary if row['state'] == 'parked_at_BD4B60'}
+        if consume:
+            resident_ids.update(row['thread_id'] for row in self._secondary
+                                if row.get('_kind') == 'heartbeat' and not row['joined'])
         from .primary_creator_domain import _closing_ids
         creator_ids=_closing_ids(self) if self._closing else set()
         if crt is not None and (crt.snapshot()['callback_failure'] is not None or
@@ -1294,7 +1595,118 @@ class WindowsSDKThreadService(WorkerObservations):
                 raise self._failure_for_raise()
         row['state'] = 'joined'
 
+    def _heartbeat_close_waiter(self, runtime, obj):
+        """Host adapter handshake after Source stop, without execution/SRW inversion.
+
+        Source has already cleared runflag. Taking the wait SRW while execution
+        and its lease are suspended covers both the pre-Sleep gap and a worker
+        that has reacquired the SRW and is waiting to restore its VM domain.
+        The additional wake is Host synchronization, not another Source step.
+        """
+        scheduler, lease = self._heartbeat_context(runtime)
+        if (not self._active_owner or threading.get_native_id() != self._owner[1] or
+                not scheduler.closing or obj not in (scheduler.manager, scheduler.worker) or
+                runtime.memory.load(obj + 8, 1) or scheduler.failures):
+            raise InputError('heartbeat Host wake handshake requires completed Source stop')
+        acquire = self._heartbeat_import(runtime, 'AcquireSRWLockExclusive')
+        release = self._heartbeat_import(runtime, 'ReleaseSRWLockExclusive')
+        wake = self._heartbeat_import(runtime, 'WakeConditionVariable')
+        port = SimpleNamespace(address=obj, phase='pinning')
+        pins, native = [], []
+        port.pins, port.native = pins, native
+        state, tid = self._save_domain(), threading.get_native_id()
+        try:
+            for address in (obj + 0x30, obj + 0x28):
+                runtime.memory.read(address, 8)
+                token, view = runtime.memory._pin_native_span(address, 8, port)
+                pins.append((token, view))
+                native.append((ctypes.c_ubyte * 8).from_buffer(view))
+            try:
+                with lease.suspend():
+                    self._active_owner, self._execution_tid = False, None
+                    self._execution.release()
+                    try:
+                        port.phase = 'acquire_unknown'
+                        if acquire(ctypes.addressof(native[0])) is not None:
+                            raise InputError('heartbeat Host SRW acquire must return void')
+                        port.phase = 'held'
+                        try:
+                            if wake(ctypes.addressof(native[1])) is not None:
+                                raise InputError('heartbeat Host condition wake must return void')
+                        finally:
+                            primary = sys.exception()
+                            port.phase = 'release_unknown'
+                            try:
+                                if release(ctypes.addressof(native[0])) is not None:
+                                    raise InputError('heartbeat Host SRW release must return void')
+                                port.phase = 'released'
+                            except BaseException as failure:
+                                if primary is None:
+                                    raise
+                                primary.add_note('heartbeat Host SRW release also failed: ' + type(failure).__name__)
+                                scheduler.failures.append(('Host_stop_release', obj, failure, port))
+                    finally:
+                        self._execution.acquire()
+                        self._active_owner, self._execution_tid = True, tid
+            finally:
+                self._restore_retained_domain(state, tid)
+            for token, view in pins:
+                runtime.memory._record_native_write(token, port, source='heartbeat.Host_stop_wake_handoff')
+        except BaseException as failure:
+            scheduler.failures.append(('Host_stop_handoff', obj, port.phase, failure, port))
+            raise
+        else:
+            del port.native
+            native.clear()
+            for token, view in pins:
+                runtime.memory._unpin_native_span(token, port)
+
+    def prepare_heartbeat_close(self):
+        self._check_owner()
+        if self._active_owner:
+            raise InputError('heartbeat close preparation requires released owner execution')
+        if getattr(self._runtime, '_feature4_scheduler', None) is None:
+            return
+        self._execution.acquire()
+        self._active_owner, self._execution_tid = True, threading.get_native_id()
+        try:
+            with self._registrar.operation(token=self._close_token):
+                from .primary_feature4_worker import stop_for_close
+                stop_for_close(self)
+                scheduler = self._runtime._feature4_scheduler
+                if not getattr(self, '_heartbeat_stop_synced', False):
+                    if scheduler.failures:
+                        raise PrimarySemanticUnavailable('heartbeat Host stop retains a prior failure; retry is unavailable')
+                    for obj in (scheduler.manager, scheduler.worker):
+                        if any(row.get('_kind') == 'heartbeat' and row.get('_heartbeat_object') == obj and
+                               row.get('handle') and not row.get('joined') for row in self._secondary):
+                            self._heartbeat_close_waiter(self._runtime, obj)
+                    self._heartbeat_stop_synced = True
+        finally:
+            self._active_owner, self._execution_tid = False, None
+            self._execution.release()
+
+    def finish_heartbeat_close(self):
+        scheduler = getattr(self._runtime, '_feature4_scheduler', None)
+        if scheduler is None:
+            return
+        with self.closing_context():
+            with self._registrar.operation(token=self._close_token):
+                from .primary_feature4_worker import finish_for_close
+                finish_for_close(self)
+                for obj in (scheduler.manager, scheduler.worker):
+                    state = self._runtime.memory.load(obj + 0x20, 8)
+                    if state and (self._runtime.memory.load(state + 8, 4) != 0 or
+                                  not self._runtime.memory.load(state + 0x30, 1) & 4):
+                        raise PrimarySemanticUnavailable('heartbeat shared owner is not completed and exclusively retained')
+                for obj in (scheduler.manager, scheduler.worker):
+                    state = self._runtime.memory.load(obj + 0x20, 8)
+                    if state:
+                        self._heartbeat_release(self._runtime, state)
+                        self._runtime.memory.store(obj + 0x20, 0, 8, source='heartbeat.closed_shared_owner')
+
     def prepare_close(self):
+        self.prepare_heartbeat_close()
         from .primary_client_configuration_scope import preflight_close
         preflight_close(self)
         self._check_owner()
@@ -1408,6 +1820,9 @@ class WindowsSDKThreadService(WorkerObservations):
     def finish_workers(self):
         self._check_owner()
         self._check_teardown_obligations(allow_resident=False,allow_creator=True)
+        scheduler = getattr(self._runtime, '_feature4_scheduler', None)
+        if scheduler is not None and (scheduler.failures or getattr(self, '_heartbeat_locks', {})):
+            raise PrimarySemanticUnavailable('heartbeat shutdown retains native synchronization debt')
 
     def finish_close(self):
         self._check_owner()
@@ -1431,14 +1846,14 @@ class WindowsSDKThreadService(WorkerObservations):
         self.finish_close()
 
     def _safe_wait_failure(self, ordinal, row):
-        roles = ('bootstrap', 'notification', 'secondary')
+        roles = ('bootstrap', 'notification', 'secondary', 'heartbeat')
         states = ('creating', 'create_failed', 'duplicate_failed', 'created_pending',
                   'create_failed_source_cleanup_missing', 'running', 'returned', 'host_failed',
-                  'source_terminated', 'parked_at_BD4B60', 'continuation_issued', 'joined', 'retired')
+                  'source_terminated', 'parked_at_BD4B60', 'heartbeat_waiting', 'continuation_issued', 'joined', 'retired')
         failures = ('PrimarySemanticUnavailable', 'InputError', 'RuntimeError', 'ValueError',
                     'TypeError', 'AssertionError', 'KeyboardInterrupt', 'SystemExit', 'Exception',
                     'OSError', 'TimeoutError')
-        role = row.get('_kind') if row.get('_kind') in ('notification', 'secondary') else row.get('_diagnostic_role')
+        role = row.get('_kind') if row.get('_kind') in ('notification', 'secondary', 'heartbeat') else row.get('_diagnostic_role')
         state, failure = row.get('state'), row.get('host_failure')
         result = {'ordinal': ordinal, 'role': role if role in roles else 'unknown',
                   'state': state if state in states else 'unknown', 'timeout_ms': self._timeout_ms,
@@ -1462,7 +1877,7 @@ class WindowsSDKThreadService(WorkerObservations):
         self._check_owner()
         return {'closed': self._closed, 'owner_active': self._active_owner, 'draining': self._draining,
                 'threads': [dict({key: value for key, value in row.items() if not key.startswith('_')},
-                                 ordinal=index, role=row.get('_kind') if row.get('_kind') in ('notification', 'secondary') else 'bootstrap' if row.get('_diagnostic_role') == 'bootstrap' else 'unknown')
+                                 ordinal=index, role=row.get('_kind') if row.get('_kind') in ('notification', 'secondary', 'heartbeat') else 'bootstrap' if row.get('_diagnostic_role') == 'bootstrap' else 'unknown')
                             for index, row in enumerate(self._threads)],
                 'timeout_ms': self._timeout_ms, 'execution_locked': self._execution.locked(),
                 'wait_failure': None if self._wait_failure_details is None else dict(self._wait_failure_details),

@@ -366,3 +366,109 @@ def client_handoff_audit(runtime):
             scope._request_audit = None
         elif sys.exception() is None:
             raise PrimarySemanticUnavailable('client handoff audit instance was replaced')
+
+
+class _HeartbeatHandoffAuditClaim(_RequestAuditClaim):
+    _arguments = (1, 61, 1, 0)
+    _seed_flag = 0
+
+    def __init__(self, scope, source, producer):
+        self.scope, self.runtime, self.owner = scope, scope.runtime, scope.heartbeat_owner
+        self.source, self.producer = source, producer
+        self.handoff_region = self.runtime.memory._span(source.f_locals['frame'], 0x178)[0]
+        self.completion = self.public = None
+        self.thread, self.generation, self.serial = get_ident(), self.runtime._main_generation, self.owner.serial
+        self.active, self.stage, self.status_completed, self.material_used = True, 'created', False, False
+        self.write_start = None
+        self.status_wrapper_seen = self.material_wrapper_completed = False
+        self.material_wrapper = None
+
+    def valid(self):
+        from .primary_feature4_worker import current_owner, submit_task, HeartbeatScheduler
+        from .primary_client_configuration_scope import _frame
+        from .primary_worker_handoff import handoff, invoke
+        from .primary_sign import PrimaryRuntime
+        from .primary_worker_consumer import _invoke
+        from .primary_logger import _String
+        runtime, scope, producer, source = self.runtime, self.scope, self.producer, self.source
+        if (not self.active or get_ident() != self.thread or source is None or producer is None or
+                not scope._valid_heartbeat() or scope.heartbeat_owner is not self.owner or
+                runtime.__dict__.get('_primary_direct_scope') is not scope or scope._request_audit is not self or
+                self.owner.producer is not producer or producer['owner'] is not self.owner or not producer['claimed'] or
+                self.owner.serial != self.serial or runtime._main_generation != self.generation or
+                runtime._active_main is not None or runtime._active_failed or
+                _frame(handoff.__code__, runtime) is not source or
+                _frame(submit_task.__code__, runtime) is not producer['source']):
+            return False
+        scheduler = runtime._feature4_scheduler
+        if type(scheduler) is not HeartbeatScheduler or scheduler.validate() is not scheduler:
+            return False
+        if current_owner(runtime) is not self.owner or self.owner.row.get('_heartbeat_object') != scheduler.worker:
+            return False
+        dispatch, wrapper = source.f_back, source.f_back.f_back
+        worker = wrapper.f_back
+        if (dispatch.f_code is not invoke.__code__ or wrapper.f_code is not PrimaryRuntime.invoke.__code__ or
+                worker.f_code is not _invoke.__code__ or worker.f_back is not producer['source']):
+            return False
+        names = ('receiver', 'tag', 'pointer', 'count', 'function', 'metadata', 'mode')
+        values = tuple(source.f_locals.get(key) for key in names)
+        if (values != producer['arguments'] or dispatch.f_locals.get('values') != values or
+                worker.f_locals.get('values') != values or wrapper.f_locals.get('rva') != 0x1CE6920):
+            return False
+        memory, base, frame = runtime.memory, runtime.image_base, producer['frame']
+        parent, offset = memory._span(frame, producer['size'])
+        local, local_offset = memory._span(source.f_locals['frame'], 0x178)
+        if (parent is not producer['region'] or offset or len(parent.data) != 0x100 or
+                parent.name != '1C36210.heartbeat_request_projection' or local is not self.handoff_region or local_offset or
+                len(local.data) != 0x178 or source.f_locals['rbp'] != local.address + 0x80 or
+                values[0] != base + 0x6751AB8 or values[1] != frame or values[4:] != (frame + 0x30, frame + 0x60, 1)):
+            return False
+        box = memory.load(frame + 0x50, 8)
+        return (box in scheduler.callbacks and memory.load(box, 8) == base + 0x414A078 and
+                _String.read(runtime, frame).value() == producer['tag'] and
+                _String.read(runtime, box + 8).value() == producer['tag'] and
+                memory.read(values[2], values[3]) == producer['payload'] and
+                memory.load(frame + 0x60, 2) == 0 and memory.load(frame + 0x78, 2) == 0)
+
+    def setting(self, carrier, rva, cells, *, completed):
+        from .primary_notification_handoff_audit import _NotificationHandoffAuditClaim
+        return _NotificationHandoffAuditClaim.setting(self, carrier, rva, cells, completed=completed)
+
+    def program(self, name):
+        from .primary_notification_handoff_audit import _NotificationHandoffAuditClaim
+        return _NotificationHandoffAuditClaim.program(self, name)
+
+
+@contextmanager
+def heartbeat_handoff_audit(runtime):
+    from .primary_feature4_worker import current_owner
+    from .primary_worker_handoff import handoff
+    owner = current_owner(runtime)
+    scope = runtime.__dict__.get('_primary_direct_scope')
+    source = sys._getframe(2)
+    producer = owner.producer
+    if (scope is None or not scope._valid_heartbeat() or scope.heartbeat_owner is not owner or
+            source.f_code is not handoff.__code__ or producer is None or producer['claimed'] or
+            scope._request_audit is not None or scope._status_host is not None or scope._audit is not None or
+            runtime._program_calls):
+        raise PrimarySemanticUnavailable('heartbeat handoff requires its actual W producer and independent audit')
+    claim = _HeartbeatHandoffAuditClaim(scope, source, producer)
+    producer['claimed'] = True
+    scope._request_audit = claim
+    try:
+        claim.require()
+        yield claim
+        claim.require()
+        if (claim.stage != 'complete' or not claim.status_completed or not claim.status_wrapper_seen or
+                not claim.material_wrapper_completed or claim.material_wrapper is not None):
+            raise PrimarySemanticUnavailable('heartbeat handoff did not finish its Source status/material pair')
+        producer['audit_completed'] = True
+        from .primary_windows_request_capi import completed_heartbeat_audit
+        completed_heartbeat_audit(claim)
+    finally:
+        claim.active = False
+        claim.source = claim.producer = None
+        if scope._request_audit is claim:
+            scope._request_audit = None
+        elif sys.exception() is None:
+            raise PrimarySemanticUnavailable('heartbeat handoff audit was replaced')
