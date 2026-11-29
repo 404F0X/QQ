@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .errors import InputError
 from .primary_vm import PrimaryProgramLimit
@@ -6,10 +6,22 @@ from .wire import bytes_field
 
 
 @dataclass(frozen=True)
+class SignInputMetadata:
+    runtime_identity: int
+    material_sha256: str
+    material_length: int
+    command_sha256: str
+    payload_sha256: str
+    digest_sha256: str
+    cache_selected: bool | None = None
+
+
+@dataclass(frozen=True)
 class PrimarySignatureResult:
     sign: bytes
     extra: bytes
     token: bytes
+    metadata: SignInputMetadata | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self):
         if any(not isinstance(value, bytes) for value in (self.sign, self.extra, self.token)):
@@ -28,8 +40,8 @@ def encode_signature_field24(result):
     return bytes_field(24, child) if child else b''
 
 
-def caller_result(sign, extra, token):
-    result = PrimarySignatureResult(sign, extra, token)
+def caller_result(sign, extra, token, metadata=None):
+    result = PrimarySignatureResult(sign, extra, token, metadata)
     if any(len(value) > 255 for value in (extra, token, sign)):
         raise PrimaryProgramLimit('BA22B0 result exceeds the nonoverlapping 255-byte caller slot domain')
     return result

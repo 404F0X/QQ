@@ -2460,13 +2460,13 @@
     {
       "path": "src/qq_nt_replica/primary_signature_result.py",
       "source_sha256": "8d8d603e2c9afa7573cc0db299ae347a8a6b3e3e38428f3e4ab86eedacfa2752",
-      "sha256": "8d8d603e2c9afa7573cc0db299ae347a8a6b3e3e38428f3e4ab86eedacfa2752",
+      "sha256": "be3ed534638f601b41d984330075f7e2a09ac7a0e90f6abc68a627476090b498",
       "classification": "project_source"
     },
     {
       "path": "src/qq_nt_replica/primary_signer.py",
       "source_sha256": "857b691a4e3b28d2645c0f5cfead5e7af8ea19c57ba11e7d0b6ce4da3932d18f",
-      "sha256": "8579e655745f846727130c5b79a47fccd11c6d1b52c46e0b95b42b995364f25b",
+      "sha256": "ec770008b4b41d4c3032157511528111f400f1d2991a535838570fb20ebecfd1",
       "classification": "project_source"
     },
     {
@@ -3317,6 +3317,20 @@
       "sha256": "4f47627f1dd0ef34966b8a8120785d6c268430e44ca07af98b808d99f4ce26bb",
       "classification": "project_source",
       "origin": "QIMEI-KIND13-QQ-IMPL/a1 Source-derived authored snapshot: qimei-kind13-qq/first-authored-source/primary_windows_qimei_report.py; static qimei.dll SHA256 a6100bce0de79ea52fe80a85acce2c24c615306fd3c2dedd119b51b0f26ebcc6 (not wrapper.node)"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_sso_frame_carrier.py",
+      "source_sha256": "a2c534fadcdf9838ca9cdcefbce951906e2afeb561f8729ab223627cec7e01f8",
+      "sha256": "3e76c148f6c6de06afbb4112b146696ea383c5e444e6380b81c3753c3b160755",
+      "classification": "project_source",
+      "origin": "FRESH-NONA2-SESSION-IMPLEMENT/a1 Source-derived authored snapshot: fresh-nona2-session-impl/first-authored-source/primary_sso_frame_carrier.py"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_fresh_sdk_session.py",
+      "source_sha256": "bbfe59d1015cff99ab33c1c93a1237914222527679134f7f0ee6be2ee5325986",
+      "sha256": "6c7e989f803188a67ad0c0f1b1aa0ed3aac3ace811f547df48d506d164e16928",
+      "classification": "project_source",
+      "origin": "FRESH-NONA2-SESSION-IMPLEMENT/a1 Source-derived authored snapshot: fresh-nona2-session-impl/first-authored-source/primary_fresh_sdk_session.py"
     }
   ],
   "excluded_pending_assets": [

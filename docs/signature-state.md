@@ -1,11 +1,34 @@
 ﻿# 签名业务状态机、当前进度与验收
 
-唯一权威标识：`SIGNATURE-STATE`；更新日期：2026-11-28。
+唯一权威标识：`SIGNATURE-STATE`；更新日期：2026-11-29。
 
-本文件是签名业务状态、进度和验收的唯一现行入口。完整 Goal **BLOCKED／NOT_COMPLETE（等待外部输入，未完成）**。
+本文件是签名业务状态、进度和验收的唯一现行入口。完整 Goal **NOT_COMPLETE（用户指示下继续本方工程推进，未完成）**。最新 fresh nonA2 已完成数据接口 CODE 增量，取得真实匹配 SSO status0／SDK status1003 回包；无新材料安装或后续消费，完整正例仍为0。
 旧 HANDOFF、报告、输入快照及 Git 历史只作历史证据，不是现行状态入口。
 COORDINATION 只记录调度和操作，不另立业务状态机。
 原长篇过程记录已由 Git 历史及既有 before/input-versions 快照保留，不再复制归档。
+
+## 本方 fresh nonA2 推进（2026-11-28 实测，2026-11-29 同步；现行结论）
+
+早先“只能等外部接口／无公开 API 就停止”是当时 PMHQ／authenticated 受限路线的判断，现已撤回其作为全局前置的效力；原失败、证据与停止范围保留。用户已要求继续本方工程，runtime Goal 工具最近读取仍为 blocked，Root 无法通过现有工具 resume；此处不伪记 runtime Goal 已 ACTIVE。下文旧段落中的“当前／等待／ACTIVE”按其原时点和分支范围理解，现行工程判断以本节与第7节为准。完整材料→同一有效 runtime 后续正常 SIGN 实际消费的新正例仍为 **0**。
+
+固定52230 Source 解锁：真正 fresh、无 override 的 SsoEstablishShareKey／SsoSecureAccess 为 class2，2BB5B88 分支跳过 peer lookup，3E00959 显式加载16字节零 TEA key 并传 keylen16；这是原生分支策略，不是缺 key 的兜底。不能强制 A2、删除旧 type1 guard、强写 external_a2_selection 或把旧51728 DTO/session 当作此路前置。SourceCold12Options.dword0 是 appid 字段名，不是常量0；typed None／0 使用 Source fallback 0x20067C69，非零取同 owner 合法配置；routing0／空 String 与业务 UIN 独立。Native host 显式 appid 及 Native connection-index 生成仍 UNKNOWN，Own index 只是显式 uint32 输入策略。见 [nonA2 type2 Source 契约](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/NONA2-TYPE2-SOURCE-CONTRACT-20261128.md) 与 [fresh 会话实施契约](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/FRESH-NONA2-SESSION-IMPLEMENT-CONTRACT.md)。
+
+原独立 fresh full-frame 会话已形成8文件候选，正常 Own owner／真实137 producers、已有 cold12 codec／一次原 command/body SIGN、matching ping、完整 TCP frame、原 pending 的关联回包／completion 及成功后才同 owner SIGN 均有正常 Source 路径；没有截断 body 或改写 crypto。23项 focused 检查与 OWN 9004B loopback、AST／隔离 import-close 已通过，独立审查结论为 APPROVE_for_bounded_actual_readiness。这些只覆盖 CODE／MODEL／自有 local IO，不能证明真实 Windows137、服务器接受、安装／publication 或新材料消费；冻结 PINS 绑定原实现输入；后续数据接口候选与新实测分别见下文，不重绑原实际证据。见 [实现交接](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/fresh-nona2-session-impl/HANDOFF.md)、[原候选 PINS](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/fresh-nona2-session-impl/PINS.json) 与 [独立代码审查](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/FRESH-NONA2-CODE-REVIEW.md)。
+
+最新实际证据分别保留，不拼成一次成功：
+
+- [fresh SDK actual](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/own-fresh-nona2-sdk-actual-20261128/RESULT.json)：240.1288s 外部 wall timeout 后强清 Own job；仅入口记录与空 sdk 目录，无137／original／frame／reply／install／publication／SIGN 捕获。**实发 UNKNOWN**，不能因没有记录说未发送；正常 SDK close 未证明。已观察 job empty、5个监控句柄关闭，原额度 CLOSED_NO_RETRY。
+- [owner-only 诊断](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/own-fresh-nona2-local-diagnostic-20261128/ACTUAL-RESULT.json)：owner-only 在 prepare_business 进入后，总计30.228s 以 0xC0000005 异常退出；无正常 owner close／core retirement 证明，根因 UNKNOWN。非强杀退出不等于正常关闭；job 已空、监控句柄关闭。
+- [纯 Python 组合复现](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/own-fresh-nona2-observer-combination-20261128/RESULT.json)：纯 Python 组合约36.110s 也出现 invalid-frame 文本，未复现 AV；这不能把旧坏栈归产品，也不能单独归因 profiler／faulthandler／CPython。Own child 退出已补证，后台0。
+- [bare owner 实测](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/own-fresh-nona2-bare-owner-20261128/RESULT.json)：未安装 global profiler／periodic dump，owner 6.010s 返回、close 0.639s，core／activation 正常退休、helper exit0，无 AV／timeout。launcher exit1 是残留 Own child 强清，最终 job empty、5句柄关闭；本轮未操作用户 QQ 服务。此结果不是 profiler 有罪或 SDK 成功证明，未调用 Resources／fresh session／original／SIGN。
+
+- [无 profile fresh SDK actual a2](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/own-fresh-nona2-sdk-noprofile-20261128/RESULT.json)：真实137 records，original SDK body7950B／decode material168B，完整 frame8426B、class2／空 route。实际 appid0x20067C69 符合已证 Source fallback，不是 Native host 实测配置；SDK sequence1 与 wire4872058 分开关联。保存 frame 解密后 command／body 与 original 逐 byte 匹配，reserve field24 的 SIGN三字段 bytes 与正常结果一致。收到143B reply，version12／encryption2，wire／command 匹配且 **SSO status0**；正常 SDK completion 返回 **failed／sdk_status／1003**。这是实际通道及 SDK 业务回包进展；1003 定义／原因仍 UNKNOWN，不能归因 SIGN／Qimei／appid 或声称服务器已完整验证 SIGN。matching ping 仅由正常 carrier guard 返回后的控制流支持，没有独立 raw ping 捕获或外部 packet trace。
+
+该 a2 的业务原始数据仅由私有 G caller 经正常同步 sink write／flush／fsync 保存，raw reply 在 receive／decode 前落盘，无 global profile。cache_before／cache_after 实际均为 `b''`；installed／publication／followup SIGN 均为 None，consume **UNKNOWN**，无新材料 SIGN。初次编码 SIGN 的实际输入 metadata 不是新材料消费证据。run_live 正常 return 且 finally 完成，无 Python error／报告的 cleanup debt；helper exit1 表示 SDK negative，launcher 另清 Own conhost，非 AV／timeout。两个受监控进程最终 wait0、job empty、5个监控句柄关闭；不据此补称所有 Native handle 均已逐项验证。旧 a1 timeout／owner诊断／bare owner 的结果和输入绑定不被本轮覆写。
+
+正常业务数据接口及 SIGN 实际输入 metadata/hash 增量已 **CODE 完成／独审 APPROVE_for_one_normal_actual**：正常 full-frame exchange 纯数据 snapshot、失败 partial、解码前 raw reply sink 与正常 SIGN 实际 d／runtime／command／body／digest metadata 均已接入；fresh helper 不再依赖旧 observe_sign／sys.setprofile，不遍历 owner，不猜值。原10文件候选 [HANDOFF](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/fresh-nona2-data-return-impl/HANDOFF.md)／[PINS](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/fresh-nona2-data-return-impl/PINS.json)（SHAf49cbb01…31fd84e1）及 [独立审查](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/FRESH-NONA2-DATA-CODE-REVIEW.md) 绑定35项有效 MODEL 与可复用原 OWN 9004B 检查；[物理 EOL 派生绑定](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/fresh-nona2-data-return-impl/physical-eol-align/DERIVED-PINS.json)（SHA55a1e66b…accdf5f1，manifest3050b755…677fbb0）只作已核定的 CRLF 物理派生，原35项／独审有效复用，未重跑。CODE 结果不证明 Native 算法全等；空值／共享 fallback 消费保持 UNKNOWN。observer6 工具仍仅离线、未 actual，旧模块及其限定保留。[正常业务数据建议](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/FRESH-EXCHANGE-DATA-OPUS-20261128.md) 仍是建议而非行为证据；a2 是另行绑定的新真实结果。
+
+本方 feature4=1 的 1C41C20 已确认会注册7个回调并启动 M／W 线程（含 W 1C36210 等完整续段）；现有实现会在 cache 安装前到达精确 Boundary。它是**本方算法工作缺失**，不是外部数据问题；只存回调或置 once 不能代替线程、业务续段及生命周期。Qimei prefix STOP7／未合并 WIP565d、fault8／9、SDK／Token／Qimei 发行与全部通知、protocolTokenHex 异步及空值、UIN/config、刷新失败、取消关闭、full SIGN 数学及真实消费均保留未完成。完整完成标准仍为第7节五项连续证据与第6节全部适用验收。
 
 ## Qimei 通知回调注册整组（QIMEI-CALLBACK-REGISTRATION-IMPLEMENT/a1，CODE／MODEL 域独立审查 APPROVE）
 
@@ -160,7 +183,7 @@ fresh a3 的 Auth material／profile／device provenance 已完整保存在可�
 
 `APPID-PROVENANCE.md` 的结论为 `CALLER_OR_UNBOUND_AT_COVERED_BOUNDARY`：已覆盖的public `NodeIKernelLoginService.initConfig.appid` → config+2A8 → MSF+2C8 → header DWORD，非零取caller值、零取537295977。该字段链与Auth peer输入分开，未证明此处必须等于profile.sub_app_id；上节显式Own配置policy不将该相等关系声称为Source或服务器要求。这不证明其他上层／warm／type1路径没有约束。调查停在public caller的上层选择边界；剩余缺口是目标issuer／header／Auth appid-account-build组合的权威caller契约，或保留该关系的受控同build成功reference，单一成功也只限定其实际条件。当前票据有效性、TTL、跨build适用性与拒绝根因继续UNKNOWN；不再扩Source函数树、猜字段、追加Native额度或重试。已实现／审查的consumer、原capture与本次交易证据保持可复用，无新增执行GO；完整Goal仍OPEN。
 
-## 当前结论（实际探针分别绑定版本，2026-11-28）
+## 前期结论与历史探针（实际探针分别绑定版本；后续 fresh nonA2 进展见文首）
 
 实际 Qimei 启动运行绑定源码 `e846a5b9afaf84886262f7bc8e7ac8b2da7e0480`；后续自有存储Native I/O探针绑定 `6ecfc5338ebd46e1edd4b4bc4b6ca9c364ae7676`。Own硬件GUID实际探针另绑定 `831027cf87963a6fd2c0abe41f0053354146298d`，有限新设备身份生成／持久恢复通过，不改写前两个实际运行版本。该版本承接 `2cee40dc888f26bca62c537de7ca28edd3fca3b5` 的 selected12 reply 可选 extension 修复。原 Own type1 实际收到184B，当时止于旧 parser；修复后对同一保存 frame 的离线解包得到关联 command/wire、SSO -10003 与空 payload，不追记为当时已完成 public completion。该 SSO 负状态与历史143B的 SDK1003分属不同层，均无已证根因。
 
@@ -434,10 +457,10 @@ stateDiagram-v2
 | Uninitialized | 显式新 owner，尚无初始化成功资格 | 有效配置或关闭 | Qimei 局部 cold 合同成立 [Q] |
 | Configured | 版本、UIN、配置及 owner 身份明确 | 完成本地依赖或真实失败 | 局部配置模型；整体待验收 |
 | LocalReady | 完整本方请求输入与生命周期可用 | 合法会话和入口就绪 | a7本地137→codec→同owner SIGN及返回级close局部达成；算法未证 [L7] |
-| Active | 当前会话可用且 runtime/epoch 有效 | 正常运行、失败或关闭 | 正常全 SIGN/SSO SDK 交易未证明 |
-| Failed | 保留原错误、阶段和可恢复性 | 合法恢复或关闭 | key25 真实失败及恢复一例 [D] |
-| Closing | 禁止新任务，处理已有消费者和租约 | 资源回收或明确 CloseBlocked | a7 owner及4资源close正常返回；逐handle未知 [L7] |
-| Closed | 所有自有资源、任务均退出 | 终态；新工作需新 owner | a7返回级close及进程退出成立；完整B仍未证明 [L7] |
+| Active | 当前会话可用且 runtime/epoch 有效 | 正常运行、失败或关闭 | fresh a2 已真实匹配回包 SSO0／SDK1003，见文首；完整 SIGN／材料成功交易未证明 |
+| Failed | 保留原错误、阶段和可恢复性 | 合法恢复或关闭 | key25 真实失败及恢复一例 [D]；fresh a2 正常completion为sdk_status1003，无安装 |
+| Closing | 禁止新任务，处理已有消费者和租约 | 资源回收或明确 CloseBlocked | a7 owner及4资源close正常返回；逐handle未知 [L7]；fresh a2 正常finally无报告债务，launcher另清Own conhost |
+| Closed | 所有自有资源、任务均退出 | 终态；新工作需新 owner | a7返回级close及进程退出成立；完整B仍未证明 [L7]；fresh a2两进程wait0／jobempty／5监控句柄关闭，非逐Native handle验证 |
 | CloseBlocked | 资源仍被使用或清理失败 | 核实后继续清理 | 不得伪报 CLOSED |
 
 目标安全不变量：身份不得跨 runtime 拼接；关闭后不得发布材料或继续消费。
@@ -472,15 +495,15 @@ flowchart TD
 
 | 材料状态 | 进入条件 | 退出条件 / 数据 | 当前证据 |
 | --- | --- | --- | --- |
-| InputPrepared | 真实本方输入完整 | 编码并经所需 SIGN 发请求 | 本次同owner binder/SIGN/frame一次sendall，command/body/SIGN3/sourcefresh字段逐bytes匹配；a7原无网络证据保持原作用域 [L7][BR1] |
-| RequestPending | 适用的合法传输 context、完整载荷、真实发送 | 真实响应或明确失败 | 一次发送并收到首143B响应；SDK错误1003，不是正常材料交易成功 [BR1] |
-| ReplyReceived / NotificationReceived | 真实请求关联响应或来源合法通知材料成立 | 直接校验、解析或拒绝 | raw reply的wireseq/cmd匹配；20B extension源接受未知，payload服务错误1003，无材料密文；通知路径未证明 [BR1] |
+| InputPrepared | 真实本方输入完整 | 编码并经所需 SIGN 发请求 | 本次同owner binder/SIGN/frame一次sendall，command/body/SIGN3/sourcefresh字段逐bytes匹配；a7原无网络证据保持原作用域 [L7][BR1]；fresh a2真实137／body7950B／frame8426B，解密command/body与original及field24三SIGNbytes匹配，见文首 |
+| RequestPending | 适用的合法传输 context、完整载荷、真实发送 | 真实响应或明确失败 | 一次发送并收到首143B响应；SDK错误1003，不是正常材料交易成功 [BR1]；fresh a2完整帧经正常carrier exchange发送并取得匹配143B回复，SSO0／SDK1003 |
+| ReplyReceived / NotificationReceived | 真实请求关联响应或来源合法通知材料成立 | 直接校验、解析或拒绝 | raw reply的wireseq/cmd匹配；20B extension源接受未知，payload服务错误1003，无材料密文；通知路径未证明 [BR1]；fresh a2解码前保存143B raw reply，version12／encryption2／wireseq／cmd匹配、SSO0，正常completion为sdk_status1003；通知路径未证 |
 | Parsed | 格式和业务条件满足 | 安装到正确 owner | 单独 parser 不能算安装 |
 | Installed | 新材料写入当前有效 owner | 发布并可供选材 | 尚无完整真实证据 |
 | Published | 更新对实际消费者可见 | 后续 SIGN 真实选中 | queue/cache 写入不充分 |
 | Consumed | 同一有效 runtime 后续 SIGN 读取新材料 | 记录因果证据，完成该链 | 尚未证明 |
 | RefreshPending | 真实刷新条件、有效 owner | 更新成功或真实失败 | warm 行为与失败分支待全链验收 |
-| Failed / Cancelled | 原因及在途副作用可诊断 | 仅按合法契约恢复 / 关闭 | 不用默认值伪装成功 |
+| Failed / Cancelled | 原因及在途副作用可诊断 | 仅按合法契约恢复 / 关闭 | fresh a2 SDK1003原因UNKNOWN，cache前后真实空bytes、无安装／发布／followup；partial接口已CODE完成，不用默认值伪装成功；取消全域待验收 |
 
 SIGN 既是 SDK 交易的前置依赖，也是新材料的后续消费者；不能循环假定二者已成功。
 本地设备值、17B、Qimei、SDK metadata/token、protocolTokenHex 是不同数据来源。
@@ -669,35 +692,37 @@ SIGN 既是 SDK 交易的前置依赖，也是新材料的后续消费者；不�
 
 | 范围 | 必须取得的业务证据 | 当前状态 / 最早缺口 |
 | --- | --- | --- |
-| 固定版本及当前候选 | 固定52230源、候选身份与执行绑定 | 实际startup为e846、Own I/O为6ec、Own硬件GUID为831027；各有限实际结果分别绑定，SDK历史版本保留，不重标实际运行。 |
+| 固定版本及当前候选 | 固定52230源、候选身份与执行绑定 | 实际startup为e846、Own I/O为6ec、Own硬件GUID为831027；各有限实际结果分别绑定，SDK历史版本保留，不重标实际运行。 fresh nonA2 原8文件候选见文首 PINS／review；数据接口10文件已CODE完成／独审批准，35有效MODEL及原OWN9004B复用；新a2绑定物理派生55a1e66b…／manifest3050b755…，不重绑历史实际证据，见文首。 |
 | 本地17B | 真实输入、独立重算、资源退出 | 局部真实 PASS [M]，非材料B |
 | key25 | 完整生产、持久恢复、真实分支 | method6 局部真实 PASS [D]；其他分支未 actual |
-| 完整137 | 正常采集到编码的真实完整输入 | a7返回137；a5 offline schema/order/types仅适用a5；a7当前schema/order及值语义未独立验证 |
-| SDK请求 | 完整载荷、所需 SIGN、真实发送 | 历史 SDK1003、Own184B／CURRENT profile 的 SSO -10003及 NativeEnvelope API1200／PMHQ -2分别保留。最新 natural nonA2 public original seq1／8187B已生成并原样交一次 send_pb，历史5732／a6ed为API1200／PMHQ -2。当前 mapped code 已证 body>4096／cmd>160→共享-2；producer 保留8187B，但 Root+120→consumer Ctx+10 queue instance 未证，不能无条件归因该次失败。Proxy／DLL 本地可表达完整8187B，但 proxy 外部 signer、DLL parent公开选择／Native cmd-sign-callback 仍缺契约；两HTTP入口同后端，Direct独立session，mode=pure已证为health硬编码标签，非后端选择状态。Native网络副作用／服务器接受仍 UNKNOWN。 |
-| SDK回包 / Token | 真实关联回包、校验、解析、安装 | optional extension修复后184B离线为SSO -10003／空payload，历史143B SDK1003仅限原交易。最新 natural nonA2为API failed／data=null／`pb=<empty>`错误标记，无SDK completion；安装／publication／新材料SIGN NOT_RUN，实际cache值NOT_CAPTURED，不能填空作证。 |
+| 完整137 | 正常采集到编码的真实完整输入 | a7返回137；a5 offline schema/order/types仅适用a5；a7当前schema/order及值语义未独立验证；fresh a2真实137经正常original生成7950B body、frame解密逐bytes匹配，不是全部137 Native算法独立真值 |
+| SDK请求 | 完整载荷、所需 SIGN、真实发送 | 历史 SDK1003、Own184B／CURRENT profile 的 SSO -10003及 NativeEnvelope API1200／PMHQ -2分别保留。历史 natural nonA2 public original seq1／8187B已生成并原样交一次 send_pb，历史5732／a6ed为API1200／PMHQ -2。当前 mapped code 已证 body>4096／cmd>160→共享-2；producer 保留8187B，但 Root+120→consumer Ctx+10 queue instance 未证，不能无条件归因该次失败。Proxy／DLL 本地可表达完整8187B，但 proxy 外部 signer、DLL parent公开选择／Native cmd-sign-callback 仍缺契约；两HTTP入口同后端，Direct独立session，mode=pure已证为health硬编码标签，非后端选择状态。Native网络副作用／服务器接受仍 UNKNOWN。 此后独立 fresh nonA2 full-frame Source／CODE 路线已解锁，无需先等外部 API／A2；23 focused＋OWN 9004B loopback 不证明服务器。旧 fresh a1 240.1288s超时、实发UNKNOWN保持；新a2真实body7950B／完整frame8426B经正常SIGN发送，解密逐bytes匹配original与field24三字段，收到匹配143B回包，非外部packet总数证明。 |
+| SDK回包 / Token | 真实关联回包、校验、解析、安装 | optional extension修复后184B离线为SSO -10003／空payload，历史143B SDK1003仅限原交易。历史 natural nonA2为API failed／data=null／`pb=<empty>`错误标记，无SDK completion；安装／publication／新材料SIGN NOT_RUN，实际cache值NOT_CAPTURED，不能填空作证。 旧fresh a1无reply捕获保持；新a2 version12／encryption2／SSO0、wire/cmd匹配，正常completion失败sdk_status1003；数据接口已CODE完成／独审。cache前后实际b''、installed/pub/followup=None、consumeUNKNOWN，无材料闭环，1003含义／原因未知。 |
 | Qimei | cold / initialized / restored 各自真实契约 | e846启动identity changed/main跳过；6ec有限Native Own I/O通过但record1仍空。831027 Own hardware GUID实际raw16／hex32配置、持久化／无硬件重采样恢复通过，9项MODEL证据复用；非Native恢复或服务材料，磁盘SPACE具体分支UNKNOWN；fulla2/getter/AUX及发行未证。 |
-| 通知与回调 | 来源合法、注册、分发、生命周期、安装 | 完整真实通知路径未证明 |
+| 通知与回调 | 来源合法、注册、分发、生命周期、安装 | 完整真实通知路径未证明。feature4=1 在 cache 安装前的1C41C20 M／W完整算法仍缺失，7回调及线程不能由只存槽／once替代；Qimei注册组件批准不等于真实通知全链。 |
 | protocolTokenHex | 异步真实消费者及绑定、空/非法语义 | 存在替代公开异步API参考；fixed52230映射未证，Native12未定义；Auth-free／12B／服务器TTL未证 |
-| UIN与配置 | 显式配置到实际消费者，身份一致 | freshOptions源投影及本次已安装machine identity进frame逐bytes匹配；最新 OneBot actual 的正 UIN 身份门仅在 factory 前通过；后续health身份匹配／QQ52230是元数据；mode=pure已证为硬编码标签，不表示配置／当前后端或SDK能力；UIN config／warm／完整消费者运行仍不足，不输出原值 [BR1] |
+| UIN与配置 | 显式配置到实际消费者，身份一致 | freshOptions源投影及本次已安装machine identity进frame逐bytes匹配；历史 OneBot actual 的正 UIN 身份门仅在 factory 前通过；后续health身份匹配／QQ52230是元数据；mode=pure已证为硬编码标签，不表示配置／当前后端或SDK能力；UIN config／warm／完整消费者运行仍不足，不输出原值 [BR1]。fresh route0与业务UIN分开；appid None／0 fallback0x20067C69／非零同owner配置已具契约与MODEL，fresh a2实际appid0x20067C69与Source fallback一致、route空、SDKseq1／wire4872058分开关联，不是Native host配置实测；Native host显式appid／index生成仍UNKNOWN。 |
 | 刷新 | 真实触发、更新、失败保旧语义 | 仅局部源/受控证据 |
-| 失败与恢复 | 原错误可见，同对象恢复且不伪成功 | key25 一例 [D]，不外推全域 |
+| 失败与恢复 | 原错误可见，同对象恢复且不伪成功 | key25 一例 [D]，不外推全域。fresh timeout／owner诊断AV／纯Python invalid-frame／bare owner正常close分别保留；旧根因未定，不把日志缺失或坏栈作归因；新a2正常返回SDK1003，无Pythonerror，不能归因SIGN／Qimei／appid，也不证明旧AV已修复。 |
 | 取消 | 在途状态明确、停止异步副作用 | 历史local cancel正常return [BR1]；最新 natural nonA2 public cancel返回仅由原独立API error＋冻结Source流推断，无直接Native hook，不证明外部网络中止；DLL静态60秒回收不是Native取消契约，全业务路径待验收。 |
-| 关闭与所有权 | 有序停止、自有资源退出、租约正确 | 历史socket／owner close与drain证据限[L7][BR1]，旧Pure Own reply MODEL close FAIL保留。最新actual PID31836 exit1／children0／无kill已观察，owner／resources close返回仅由Source流推断，非Native逐handle证明；OWN文件／key与persistence False／UNKNOWN保留；DLL定时callback回收与Native最后引用／reply-close仍无资格证明。 |
-| SIGN消费 | 同runtime选中新材料并实际读取 | 未证明，最终关键门禁 |
+| 关闭与所有权 | 有序停止、自有资源退出、租约正确 | 历史socket／owner close与drain证据限[L7][BR1]，旧Pure Own reply MODEL close FAIL保留。历史actual PID31836 exit1／children0／无kill已观察，owner／resources close返回仅由Source流推断，非Native逐handle证明；OWN文件／key与persistence False／UNKNOWN保留；DLL定时callback回收与Native最后引用／reply-close仍无资格证明。 旧fresh a1强清不证明正常close；owner诊断AV无normalclose；bare owner正常close、core/activation退休、helper0，launcher1因Own child强清，最终jobempty／5handlesclosed。新a2 run_live正常return／finally无报告cleanupdebt，helper1是SDKnegative，launcher另清Own conhost而非AV／timeout；两进程wait0／jobempty／5监控句柄关闭。各域不互相外推。 |
+| SIGN消费 | 同runtime选中新材料并实际读取 | 未证明，最终关键门禁。完整真实新材料→同runtime正常SIGN消费正例0；实际输入metadata及保守消费判定已CODE完成／35MODEL／独审；a2只证初次SIGN实际输入，无新材料／followup，consumeUNKNOWN；空值／fallback不算消费。本方M/W缺口、full SIGN数学及真实新材料因果关系未闭合。 |
 | 登录交接 | 合法会话交给签名owner，版本不混淆 | R7公开摘要曾声明注册ACCEPTED／SSO0／ONLINE后关闭；非本轮raw复验。SDK无正材料／qualified adapter，51728不证明52230；LLBOT Direct需要独立session／signer，不能视作当前PMHQ会话复用 [LOGIN] |
 
 ## 7. 最早断点、下一步与完成标准
 
-选中TCP路径的Source readiness现已部分闭合：U为`MSFChannelTCP`（ctor3C3CEB8／vtbl4595A38）；VT20表示发送completion仍在途，发送要求AL0，并非SSO reply pending或login枚举；VT28仅表示U+10下层socket owner非空。Source factory先connect，再收到匹配magic／UIN／index的ping，才经callback发布U；不能把raw connect、socket存在或该ping等同账号认证。此结论仅限已核定TCP路径，issuer／account／refresh／expiry／header／endpoint／当前selector仍未闭，旧REPLY_ONLY不升级。[TR]
+选中TCP路径的Source readiness现已部分闭合：U为`MSFChannelTCP`（ctor3C3CEB8／vtbl4595A38）；VT20表示发送completion仍在途，发送要求AL0，并非SSO reply pending或login枚举；VT28仅表示U+10下层socket owner非空。Source factory先connect，再收到匹配magic／UIN／index的ping，才经callback发布U；不能把raw connect、socket存在或该ping等同账号认证。此结论仅限已核定TCP路径，issuer／account／refresh／expiry／header／endpoint／当前selector仍未闭，旧REPLY_ONLY不升级。[TR] 后续固定52230 fresh class2已证明可复用该 opaque full-frame carrier，routing0／empty、显式 Own index及 matching ping契约已落入独立 fresh 会话；Native当前selector／index生成仍不由此补证。
 
-全局最早未达闭环仍是本方真实成功的SDK材料reply及其后认证、安装、发布与同runtime下一SIGN选材。已有_decode／tokenparse／cache／publish代码不等于这些成功分支已真实通过或全域行为验收；Qimei缺失导致1003等根因无证据，完整a2的必要性／充分性均未建立。Qimei目录、P1#1未修、P1#2隔离关闭／所有权受控修复独立APPROVE（不含full a2／新材料／Native）、原composition count3及direction fault5、WIP未通过、Native资格撤销与full SIGN等OPEN保持；full a2下一实施合同未定，无自动GO。
+全局最早未达闭环仍是本方真实成功的SDK材料reply及其后认证、安装、发布与同runtime下一SIGN选材。已有_decode／tokenparse／cache／publish代码不等于这些成功分支已真实通过或全域行为验收；新a2已取得匹配真实SSO0／SDK1003业务回包，推进通道／关联completion证据，尚非成功材料。1003定义／原因UNKNOWN，不能归因SIGN／Qimei／appid或声称服务器完整验SIGN；完整a2必要性／充分性均未建立。Qimei目录、P1#1未修、P1#2隔离关闭／所有权受控修复独立APPROVE（不含full a2／新材料／Native）、原composition count3及direction fault5、WIP未通过、Native资格撤销与full SIGN等OPEN保持；full a2下一实施合同未定，无自动GO。
 
-本轮最后一次固定官方 README／doc 有界检查并复用完整 runtime API 文档覆盖，未发现区别于已查 send backend 的受支持 generic／raw call／eval；不同入口的完整8187B容量与 QQ／session ownership 仍 UNKNOWN。这只说明已检查覆盖，不能外推全局无接口，见 [API final read](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/PMHQ-PUBLIC-API-FINAL-READ-RESULT.md)。按 [Opus 咨询的 Root 采纳与限定](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/PMHQ-PUBLIC-API-FINAL-OPUS-20261128.md)，本轮停止继续深逆当前 PMHQ／DLL carrier 选路，不以追加纯 MODEL 分支、guard 或 proof 机制替代真实材料推进；不宣称本方全部实现完成。全部 runtime 额度继续 CLOSED，无 retry／attach／injection／QR。
+**历史 PMHQ 受限路线决定（继续保留其停止范围）**：本轮最后一次固定官方 README／doc 有界检查并复用完整 runtime API 文档覆盖，未发现区别于已查 send backend 的受支持 generic／raw call／eval；不同入口的完整8187B容量与 QQ／session ownership 仍 UNKNOWN。这只说明已检查覆盖，不能外推全局无接口，见 [API final read](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/PMHQ-PUBLIC-API-FINAL-READ-RESULT.md)。按 [Opus 咨询的 Root 采纳与限定](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/PMHQ-PUBLIC-API-FINAL-OPUS-20261128.md)，本轮停止继续深逆当前 PMHQ／DLL carrier 选路，不以追加纯 MODEL 分支、guard 或 proof 机制替代真实材料推进；不宣称本方全部实现完成。全部 runtime 额度继续 CLOSED，无 retry／attach／injection／QR。 后续 [fresh 主线决定](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/FRESH-NONA2-MAINLINE-OPUS-20261128.md) 已转向本方独立 fresh nonA2，会话已有局部检查与独审；这里的“无新公开入口”不再意味着本方全部工程停止。
 
-当前 SDK 推进的前置（二择一，非全 Goal 成功保证）是：具备 provenance／profile／ownership 和可用生命周期的合格 current52230 session／transport export，含 peer／A2 selection／reply keys；或受支持的 current-QQ 调用入口，能携带原样完整 cmd＋8187B body，明确 signing 责任、当前实例及 response／callback ownership 与生命周期。原始秘密只留私有 G，不进入公开文档；Root GO 是授权，不能代替缺失接口或材料。合法 same-owner Qimei update／notification 输入若取得，可独立推进该分支，但当前已查材料尚无此输入。SDK／Token／Qimei／通知／protocolTokenHex／UIN-config／refresh／fail／cancel／close／SIGN 全部原验收分支与完整 Goal 保持 OPEN／ACTIVE／NOT_COMPLETE。
+**已被 supersede 的路线前置，仅存历史**：当前 SDK 推进的前置（二择一，非全 Goal 成功保证）是：具备 provenance／profile／ownership 和可用生命周期的合格 current52230 session／transport export，含 peer／A2 selection／reply keys；或受支持的 current-QQ 调用入口，能携带原样完整 cmd＋8187B body，明确 signing 责任、当前实例及 response／callback ownership 与生命周期。原始秘密只留私有 G，不进入公开文档；Root GO 是授权，不能代替缺失接口或材料。合法 same-owner Qimei update／notification 输入若取得，可独立推进该分支，但当前已查材料尚无此输入。SDK／Token／Qimei／通知／protocolTokenHex／UIN-config／refresh／fail／cancel／close／SIGN 全部原验收分支与完整 Goal 保持 OPEN／ACTIVE／NOT_COMPLETE。 上述二择一不再是 fresh nonA2 的全局前置；新 Source 证明无 override class2 可跳过 peer lookup，按原生显式零 TEA key 正常处理，旧 type1／authenticated guard 继续保留。
+
+正常 exchange 纯数据／失败 partial／解码前reply保全与实际 SIGN 输入 metadata/hash 已CODE完成、独审批准，并由另行授权a2取得上述真实回包。按 [Opus 下一方向及 Root 限定](../../../.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/SDK1003-NEXT-OPUS-20261129.md)，下一步有限核对固定 Host 的真实 initConfig／appid 与本方 fallback 输入；本轮离线对照仍为 UNKNOWN：已定位 nativeappId getter／global 写入源，实际 Host 参数仍缺，不猜值或补默认值。不把“瓶颈不是算法”写成事实，不假定appid是1003根因，不直接以login.subappid换值发包；SDK额度已关闭，无自动重试。顾问意见不是行为证据，未知不能重归全局外部blocked。feature4=1 M／W仍是本方算法缺口，需完整恢复真实回调／线程及生命周期。成功仍须真实匹配回包经正常Source completion、认证／安装／publication及同owner后续正常SIGN消费；SSO0、SDK返回、MODEL、loopback或bare owner close均不能代替全链验收。
 
 当前同owner本地SIGN结构返回＋正常close的局部里程碑已在a7达成 [L7]，范围NO_NETWORK。
-`c7226cf` 引入有限 reply complete/cancel 入口，后续 fresh binder 已完成一次真实同 owner request→prepare wirecounter→原正常 SIGN 一次→frame→一次发送并收到首个响应 [BR1]。独立读取保存数据确认 command/body、wire32／SDK64、SIGN三字段及sourcefresh配置 bytes 全部匹配，不是长度比较。**当前状态以文首结论为准**：历史SDK1003、Own184B离线／CURRENT profile实际SSO -10003、旧NativeEnvelope及最新natural nonA2的API1200／PMHQ -2分别保留，不混用命名或因果。真实材料链未闭合，完整SIGN独立真值／seq alias仍unknown。后续 mapped code 已证 scratch body>4096／cmd>160 的共享-2入口，pb producer保留8187B；Root+120 queue→consumer Ctx+10实例接线仍未证。Proxy／DLL本地完整8187B容量已有证据，但proxy外部signer、parent公开选择／实例及Native cmd-sign-callback边界未闭；两HTTP入口同后端、Direct独立session、mode=pure已证为health硬编码标签，非配置／后端状态，见文首。历史调用的唯一失败原因／网络副作用仍UNKNOWN，无已证的完整载荷容量路径契约，实际额度CLOSED，不继续新探针；Qimei有限材料因果盘点及本轮type1／issuer来源图均是静态结果，下一实施合同未定，不自动进入a2组装、issuer adapter或任何新请求。根因未证，不归因于特定凭据、登录owner、KDF、cipher或参数。
+**历史阶段汇总（不作为 fresh nonA2 当前工程停工结论）**：`c7226cf` 引入有限 reply complete/cancel 入口，后续 fresh binder 已完成一次真实同 owner request→prepare wirecounter→原正常 SIGN 一次→frame→一次发送并收到首个响应 [BR1]。独立读取保存数据确认 command/body、wire32／SDK64、SIGN三字段及sourcefresh配置 bytes 全部匹配，不是长度比较。**当前状态以文首结论为准**：历史SDK1003、Own184B离线／CURRENT profile实际SSO -10003、旧NativeEnvelope及最新natural nonA2的API1200／PMHQ -2分别保留，不混用命名或因果。真实材料链未闭合，完整SIGN独立真值／seq alias仍unknown。后续 mapped code 已证 scratch body>4096／cmd>160 的共享-2入口，pb producer保留8187B；Root+120 queue→consumer Ctx+10实例接线仍未证。Proxy／DLL本地完整8187B容量已有证据，但proxy外部signer、parent公开选择／实例及Native cmd-sign-callback边界未闭；两HTTP入口同后端、Direct独立session、mode=pure已证为health硬编码标签，非配置／后端状态，见文首。历史调用的唯一失败原因／网络副作用仍UNKNOWN，无已证的完整载荷容量路径契约，实际额度CLOSED，不继续新探针；Qimei有限材料因果盘点及本轮type1／issuer来源图均是静态结果，下一实施合同未定，不自动进入a2组装、issuer adapter或任何新请求。根因未证，不归因于特定凭据、登录owner、KDF、cipher或参数。
 
 a7实际请求AES-256-GCM已用独立cryptography AESGCM完成认证解密并匹配保存plain，wire加密字段与保存ciphertext一致 [AE7]。
 该PASS只覆盖一个实际request AEAD边界，不验证key derivation、137 cipher、SIGN算法或server接受。
@@ -709,13 +734,13 @@ Token/Qimei异步消费者及空值、UIN/config、刷新失败、取消和完�
 
 ### signed exchange 草案与既有 authenticated 交接
 
-尚未实现的概念签名：`exchange_signed(command, body, sdk_sequence, sign_result, transport_context, deadline)`
+历史尚未实现的概念签名（该草案名仍未作为 API 交付；当前独立 `FreshNonA2SdkSession` 已提供正常 Source full-frame 编排，见文首）：`exchange_signed(command, body, sdk_sequence, sign_result, transport_context, deadline)`
 返回真实关联的response bytes、command、SDK sequence，或保留实际阶段/在途副作用的错误。
 请求及SIGN必须来自同一有效owner；发送保存的同一command/body及签名，不重SIGN、不走旧receiver admission或drain，
 不默认补材料、不自动重发或跨runtime拼接。wire sequence必须明确映射到SDK sequence并检查expected command；
 超时/取消区分未发送、已发送未响应及已响应，唯一IO owner负责接收/路由、deadline和关闭，不能把unknown当成功。
 
-固定 52230 cold SDK 是否必须先认证登录仍为 **UNKNOWN**，SDK 层未见 D2 检查。
+历史曾将“固定52230 cold SDK是否必须先认证登录”记为 **UNKNOWN**；现已由真正fresh无override的class2／跳peer lookup／显式16零key Source契约解锁本方实现，不再以登录或A2为该分支的必需前置。当前服务器是否接受及真实材料成功仍未证明，SDK层未见D2检查不等于服务器承诺。
 receiver `1BE3060` 接收外部 context；`1BE2F90` 调用参数是 `(command_cstr, body_ptr, uint32len, uint64SDKseq)`，
 没有可当作 send-success 的 BOOL。固定 callback producer 已有源链：`72B078/72B70A/72B7DA` 经
 `B9E850→1BE3060` 注册 `72B142`，再到 messenger weakref／VT30；正确 factory `B7C6C0` 对应

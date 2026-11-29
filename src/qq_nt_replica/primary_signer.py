@@ -26,7 +26,7 @@ from .primary_sign import PrimaryFrame, PrimaryRuntime, arena_reservation, load_
 
 from .primary_material import ExchangeMaterial, ProviderMaterial, _RuntimeResponseMaterial, caller_context, caller_device_value, caller_empty_body_token, device_factory_value, empty_body_token, payload_token, request_context_digest
 
-from .primary_signature_result import PrimarySignatureResult, caller_result
+from .primary_signature_result import PrimarySignatureResult, SignInputMetadata, caller_result
 
 from .primary_x86_float import ScalarSSEState
 
@@ -690,7 +690,7 @@ class PrimarySigner:
                 return result.sign
             if result_kind == 'material':
                 return result
-            return caller_result(result.sign, result.extra, result.token)
+            return caller_result(result.sign, result.extra, result.token, result.metadata)
 
     def resume_sign(self, continuation, *, once10_read_budget=1024):
         from .primary_sign_lifecycle import resume_execution
@@ -1003,7 +1003,13 @@ class PrimarySigner:
 
             from .primary_response_refresh import signing_value
 
+            fallback_material = d
+
             d = signing_value(self.runtime, self.response_cache, d, self.provider_material.features, now)
+
+            # The unchanged selector returns the fallback object on its fallback
+            # arms. Only distinct nonempty returned bytes witness its cache arm.
+            cache_selected = True if d and d is not fallback_material else None
 
             if command in _SECURE_COMMANDS:
 
@@ -1043,6 +1049,8 @@ class PrimarySigner:
 
             context = caller_context((token, host_value, device_value))
 
+            digest_runtime_identity = id(self.runtime)
+
             a = request_context_digest(d, context, payload)
 
             from .primary_public_entry_tail import prepare as prepare_public, release as release_public
@@ -1065,7 +1073,11 @@ class PrimarySigner:
 
                 release_command(self.runtime, command_address, release_public)
 
-            return PrimarySignatureResult(sign, d, context)
+            metadata = SignInputMetadata(digest_runtime_identity, hashlib.sha256(d).hexdigest(), len(d),
+                hashlib.sha256(command).hexdigest(), hashlib.sha256(payload).hexdigest(),
+                hashlib.sha256(a).hexdigest(), cache_selected)
+
+            return PrimarySignatureResult(sign, d, context, metadata)
 
         except BaseException:
 
