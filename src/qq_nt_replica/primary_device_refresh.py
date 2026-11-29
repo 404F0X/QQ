@@ -89,6 +89,50 @@ def _dynamic_plain(runtime, targets, name, arguments, _operations=None):
     return _no_output(*_dynamic(runtime, targets, name, arguments, _operations=_operations), name)
 
 
+_WLAN_FORMAT = '%s\\Wlanapi.dll\0'.encode('utf-16-le')
+
+
+def _wlan_format_context(runtime):
+    memory,base=runtime.memory,runtime.image_base
+    return (memory.load(base+0x6749CC0,8),memory.load(base+0x6D8E630,4),
+            _terminated(runtime,base+0x4904624,2))
+
+
+def _project_wlan_path(original_uint, terminated_utf16, capacity, context):
+    if (type(original_uint) is not int or not 0<=original_uint<=0xFFFFFFFF or capacity!=260 or
+            type(terminated_utf16) is not bytes or type(context) is not tuple or len(context)!=3):
+        raise InputError('WLAN path requires its original UINT, UTF16 prefix, capacity and context')
+    options,locale_selector,pattern=context
+    if (type(options) is not int or not 0<=options<1<<64 or type(locale_selector) is not int or
+            not 0<=locale_selector<=0xFFFFFFFF or pattern!=_WLAN_FORMAT):
+        raise PrimarySemanticUnavailable('device WLAN mutated format/context is not modeled')
+    if (not 0<original_uint<capacity or len(terminated_utf16)!=2*(original_uint+1) or
+            terminated_utf16[-2:]!=bytes(2) or
+            any(terminated_utf16[offset:offset+2]==bytes(2) for offset in range(0,2*original_uint,2))):
+        raise UnknownMemory('device WLAN directory requires its complete successful UTF16 prefix')
+    if options in (4,0x24):
+        # Fixed lowercase %s selects WCHAR input with option 4; this branch copies
+        # 16-bit units without locale conversion, including surrogate units.
+        directory=terminated_utf16[:-2]
+    elif options==0 and locale_selector==0:
+        # Preserve the prior narrow ASCII/default-locale subset. Here the WCHAR
+        # buffer is the actual char* argument; do not silently reinterpret it wide.
+        narrow=bytearray()
+        for value in terminated_utf16:
+            if value==0:break
+            if value>=128:
+                raise PrimarySemanticUnavailable('WLAN narrow formatter nonASCII locale semantics are unsupported')
+            narrow.append(value)
+        directory=b''.join(bytes((value,0)) for value in narrow)
+    else:
+        raise PrimarySemanticUnavailable('device WLAN printf option/locale branch is not modeled')
+    output=directory+pattern[4:-2]
+    count=len(output)//2
+    if count>=capacity:
+        raise PrimarySemanticUnavailable('device WLAN format overflow requires unimplemented CRT invalid-parameter effects')
+    return count,output+bytes(2)
+
+
 def _load_wlan(runtime, detailed, _operations=None):
     memory, base = runtime.memory, runtime.image_base
     result, raw = _observe(runtime, 'GetSystemDirectoryW', (260,), _operations=_operations)
@@ -98,18 +142,11 @@ def _load_wlan(runtime, detailed, _operations=None):
     if not 1 <= result <= 260:
         _log(runtime, 'wifi_info.cpp', 49 if detailed else 141, _operations=_operations)
         return None
-    if memory.load(base + 0x6749CC0, 8) or memory.load(base + 0x6D8E630, 4):
-        raise PrimarySemanticUnavailable('device WLAN path requires actual nondefault printf/locale semantics')
-    narrow_end = raw.find(b'\0')
-    if narrow_end < 0:
-        raise UnknownMemory('device WLAN directory lacks its observed narrow formatter terminator')
-    pattern = _terminated(runtime, base + 0x4904624, 2)[:-2].decode('utf-16-le')
-    if pattern.count('%s') != 1 or pattern.replace('%s', '').find('%') >= 0:
-        raise PrimarySemanticUnavailable('device WLAN mutated wide format is not modeled')
-    path = pattern.replace('%s', ''.join(chr(value) for value in raw[:narrow_end]))
-    if len(path) >= 260:
-        raise PrimarySemanticUnavailable('device WLAN wide format overflow requires its actual CRT effects')
-    library = _plain(runtime, 'LoadLibraryExW', (path.encode('utf-16-le') + b'\0\0', 0, 0x808), _operations=_operations)
+    formatted,path = _project_wlan_path(result, raw, 260, _wlan_format_context(runtime))
+    if formatted == -1:
+        _log(runtime, 'wifi_info.cpp', 49 if detailed else 141, _operations=_operations)
+        return None
+    library = _plain(runtime, 'LoadLibraryExW', (path, 0, 0x808), _operations=_operations)
     if not library:
         _log(runtime, 'wifi_info.cpp', 49 if detailed else 141, _operations=_operations)
         return None

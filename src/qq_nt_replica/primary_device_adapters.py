@@ -281,7 +281,11 @@ def _cache_node(runtime, flags, _operations=None):
         created.append(node)
     node = tree.insert(flags, 72, initialize)
     if flags == 3 and created == [node]:
-        runtime._custom_allocator_backend.publish_adapter_cache_node(node)
+        from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+        # Execution-lifetime publication belongs to the Windows issuer. The
+        # independent collector's data storage owns its own upper allocations.
+        if type(getattr(runtime, '_primary_allocator_issuer', None)) is WindowsAllocatorIssuer:
+            runtime._custom_allocator_backend.publish_adapter_cache_node(node)
     return node
 
 

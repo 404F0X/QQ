@@ -113,6 +113,36 @@ class AdapterCacheLifetime(unittest.TestCase):
                 finally:
                     self.dispose(r)
 
+    def test_synthetic_windows_domain_missing_binding_or_bad_owner_still_fails(self):
+        for fault in ('issuer','backend','owner'):
+            with self.subTest(fault=fault):
+                r,reg=self.model()
+                boundary,owner=self.synthetic_windows_boundary(r,reg)
+                backend=r._custom_allocator_backend
+                issuer=r._primary_allocator_issuer
+                insert=adapters._Tree.insert
+                def inserted(tree,*args):
+                    node=insert(tree,*args)
+                    if fault=='backend':del r._custom_allocator_backend
+                    if fault=='owner':issuer.owner=NS(_signer=NS())
+                    return node
+                try:
+                    with boundary,reg.operation():
+                        reg(r.image_base+0x1BEA4E0)
+                        if fault=='issuer':r._primary_allocator_issuer=None
+                        error=AttributeError if fault=='backend' else (CustomDomainUnsupported if fault=='issuer' else InputError)
+                        with patch.object(adapters._Tree,'insert',new=inserted),self.assertRaises(error):
+                            adapters._cache_node(r,3)
+                        for record in backend.records.values():
+                            self.assertFalse(hasattr(record[0],'_adapter_cache_lifetime'))
+                        if fault=='issuer':self.assertFalse(backend.records)
+                        else:self.assertEqual(len(backend.records),1)
+                finally:
+                    r._custom_allocator_backend=backend
+                    r._primary_allocator_issuer=issuer
+                    issuer.owner=owner
+                    self.dispose(r)
+
     def test_original_model_worker_pointers_still_thread_bound(self):
         for publish in (False, True):
             with self.subTest(tree_node=publish):

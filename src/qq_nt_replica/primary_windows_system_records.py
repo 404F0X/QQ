@@ -16,7 +16,6 @@ _UNBOUND = object()
 _VOID = {'GetSystemInfo', 'GetNativeSystemInfo', 'GetSystemTimeAsFileTime', 'GetSystemTime', 'GetLocalTime'}
 _COLD_QUERIES = {'GetSystemInfo', 'EnumDisplaySettingsW', 'GetSystemMetrics', 'CallNtPowerInformation', 'GlobalMemoryStatusEx'}
 _WLAN_NAMES = (b'WlanOpenHandle', b'WlanEnumInterfaces', b'WlanQueryInterface', b'WlanGetAvailableNetworkList', b'WlanFreeMemory', b'WlanCloseHandle')
-_WLAN_PATTERN = '%s\\Wlanapi.dll'
 _WLAN_LOADER = {'LoadLibraryExW', 'GetProcAddress', 'FreeLibrary'}
 _SURFACE = set(_image()['imports']) | {'_localtime64_s', 'GetSystemDirectoryW'} | _COLD_QUERIES | _WLAN_LOADER
 
@@ -64,7 +63,7 @@ class WindowsSystemRecordAPIBackend:
         self._owner = os.getpid(), threading.get_native_id()
         self._keys, self._sids, self._power = set(), set(), set()
         self._libraries = {}
-        self._wlan_path = None
+        self._wlan_directory = None
         self._wlan_modules = {}
         self._wlan_seen = set()
         self._wlan_exports = {}
@@ -100,12 +99,12 @@ class WindowsSystemRecordAPIBackend:
                 return raw[:offset + units]
         raise PrimarySemanticUnavailable('native system record string lacks its bounded terminator')
 
-    def request(self, name, args):
+    def request(self, name, args, *, wlan_context=None):
         self._check()
         p, u, i, q = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32, ctypes.c_uint64
         pu = ctypes.POINTER(u)
         if name == 'GetSystemDirectoryW':
-            self._wlan_path = None
+            self._wlan_directory = None
             if type(args) is not tuple or len(args) != 1 or type(args[0]) is not int or not 0 <= args[0] <= 260:
                 raise InputError('system directory requires its bounded UINT character capacity')
             capacity = args[0]
@@ -119,21 +118,20 @@ class WindowsSystemRecordAPIBackend:
                 if raw[-2:] != b'\0\0':
                     raise PrimarySemanticUnavailable('system directory success lacks its actual UTF16 terminator')
             if raw:
-                end = raw.find(b'\0')
-                if end >= 0:
-                    if any(value >= 128 for value in raw[:end]):
-                        raise PrimarySemanticUnavailable('WLAN narrow formatter nonASCII locale semantics are unsupported')
-                    path = _WLAN_PATTERN.replace('%s', ''.join(chr(value) for value in raw[:end]))
-                    if len(path) < 260:
-                        self._wlan_path = path.encode('utf-16-le') + b'\0\0'
+                self._wlan_directory = (capacity,value,raw)
             return value, raw, error
         if name == 'LoadLibraryExW':
             if (type(args) is not tuple or len(args) != 3 or type(args[0]) is not bytes or
-                    self._wlan_path is None or args[0] != self._wlan_path or
+                    self._wlan_directory is None or wlan_context is None or
                     type(args[1]) is not int or args[1] != 0 or type(args[2]) is not int or args[2] != 0x808):
                 raise InputError('WLAN loader requires its same-owner source system-directory construction and fixed flags')
+            from .primary_device_refresh import _project_wlan_path
+            capacity,original_uint,raw=self._wlan_directory
+            _,expected=_project_wlan_path(original_uint,raw,capacity,wlan_context)
+            if args[0]!=expected:
+                raise InputError('WLAN loader path differs from its actual fixed-format source projection')
             value, error = self._call('kernel32', name, p, (ctypes.c_wchar_p, p, u),
-                (args[0][:-2].decode('utf-16-le'), None, 0x808))
+                (args[0][:-2].decode('utf-16-le',errors='surrogatepass'), None, 0x808))
             value = int(value or 0)
             if not 0 <= value <= _MASK:
                 raise InputError('WLAN module requires its native pointer width')
@@ -542,7 +540,12 @@ class WindowsSystemRecordObservations(WorkerObservations):
         self._validate(name, arguments)
         if self._backend is None:
             self._backend = WindowsSystemRecordAPIBackend()
-        result, effects, error = self._backend.request(name, arguments)
+        if name == 'LoadLibraryExW':
+            from .primary_device_refresh import _wlan_format_context
+            result, effects, error = self._backend.request(name, arguments,
+                wlan_context=_wlan_format_context(runtime))
+        else:
+            result, effects, error = self._backend.request(name, arguments)
         if name == 'WideCharToMultiByte' and arguments[4]:
             if not isinstance(effects, tuple) or len(effects) != 1 or not isinstance(effects[0], bytes):
                 raise InputError('native UTF8 fill requires its canonical raw output')
