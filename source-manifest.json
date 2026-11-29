@@ -952,7 +952,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_adapter_details.py",
       "source_sha256": "629bb805f532c6a8b86469a3eae5d20a807504d1f86835e30ffa62404437a592",
-      "sha256": "6426944aa0302e45f33ce04aad5880352ab2029c951c7a0c40ea69df1ca83496",
+      "sha256": "f6be7146adc375d0fdd2c7dd8dfde5b731fdf9de71293861de68bb383a6fbde6",
       "classification": "project_source"
     },
     {
@@ -2424,7 +2424,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign.py",
       "source_sha256": "87df23dd8d9565cc3ef4c2715e50f37b0440a9a3994d0dda071f60306ed37b9b",
-      "sha256": "139fdd5987cff1dca438464d31b2366366a791b4299d213156707724c462cf5f",
+      "sha256": "b763f08a5c9ffcda9afe7108b15a4f104297a7cb01309c7b32e5041a0abde709",
       "classification": "project_source"
     },
     {
@@ -2755,7 +2755,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_device_hardware.py",
       "source_sha256": "b73319fe3a429d63dd5bd401de617f1ad7d3f93236a116ad3005503a200611e1",
-      "sha256": "829da93a060b3d2bf39d92790766221c60947bcd315f564e6ad4de01c7d0a25d",
+      "sha256": "fb9abe5df265816176206949c0d3d40c7aa2e0bdd32d4b1fa2ca1885d53b9206",
       "classification": "project_source"
     },
     {

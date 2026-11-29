@@ -884,6 +884,10 @@ class PrimaryRuntime:
             raise PrimaryProgramLimit("allocation failure/retry lies outside normal runtime domain")
         self.memory.map(address, bytearray(size), name=f"HeapAlloc({size},zero={zero})", initialized=zero)
         self.allocations[address] = size
+        from .primary_windows_device_hardware import _adapter_observer
+        adapter_observer = _adapter_observer(self)
+        if adapter_observer is not None:
+            adapter_observer.caller_allocated(self, address, size, zero)
         if role is not None:
             producer.allocated(role, address)
         return address
@@ -944,6 +948,10 @@ class PrimaryRuntime:
             self.events.append(("HeapFree", handle, 0, pointer))
             from .primary_sign_lifecycle import region_at
             released = region_at(self.memory, pointer)
+            from .primary_windows_device_hardware import _adapter_observer
+            adapter_observer = _adapter_observer(self)
+            if adapter_observer is not None:
+                adapter_observer.caller_freeing(self, pointer)
             self.memory.forget(pointer, self.allocations.pop(pointer), source="HeapFree.invalidated")
             if not self.retain_frames:
                 self.memory.unmap(pointer)

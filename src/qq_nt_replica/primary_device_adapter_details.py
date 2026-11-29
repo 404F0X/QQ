@@ -78,35 +78,43 @@ def _log_failure(runtime, error, _operations=None):
 def capture(runtime, owner, _operations=None):
     memory = runtime.memory
     frame, rbp = _frame(runtime, 0x110, '2E24240.adapter_detail_frame', _operations=_operations)
-    size_pointer = rbp - 0x44
-    memory.store(size_pointer, 0x2C0, 4, source='2E24267.initial_adapter_buffer_size')
-    buffer = _invoke(runtime, 0x3E97020, 0x2C0, _operations=_operations)
-    result = _query(runtime, buffer, size_pointer, _operations=_operations)
-    if result == 111:
+    from .primary_windows_device_hardware import adapter_caller_scope
+    with adapter_caller_scope(runtime) as caller:
+        size_pointer = rbp - 0x44
+        memory.store(size_pointer, 0x2C0, 4, source='2E24267.initial_adapter_buffer_size')
+        buffer = _invoke(runtime, 0x3E97020, 0x2C0, _operations=_operations)
+        if caller is not None:caller.phase='query_first'
+        result = _query(runtime, buffer, size_pointer, _operations=_operations)
+        if result == 111:
+            if caller is not None:caller.phase='free_first'
+            _invoke(runtime, 0x3E94F90, buffer, _operations=_operations)
+            if caller is not None:caller.phase='allocate_second'
+            buffer = _invoke(runtime, 0x3E97020, memory.load(size_pointer, 4), _operations=_operations)
+        if caller is not None:caller.phase='query_second'
+        result = _query(runtime, buffer, size_pointer, _operations=_operations)
+        if caller is not None:caller.phase='consume'
+        if result:
+            _log_failure(runtime, result, _operations=_operations)
+        else:
+            _String.construct(runtime, _terminated(runtime, buffer + 0xC, 1)[:-1]).write_to(rbp + 0x18)
+            _String.construct(runtime, _terminated(runtime, buffer + 0x110, 1)[:-1]).write_to(rbp - 0x28)
+            memory.write(rbp - 0x40, bytes(24), source='2E24E68.empty_adapter_address_String')
+            address_string = _String.read(runtime, rbp - 0x40)
+            for index in range(8):
+                value = memory.load(buffer + 0x198 + index, 1)
+                for nibble in (value >> 4, value & 15):
+                    character = memory.load(runtime.image_base + _image()['alphabet_rva'] + nibble, 1)
+                    address_string.append(bytes([character]))
+                    address_string.write_to(rbp - 0x40)
+            for source, field in ((rbp + 0x18, 0x4B0), (rbp - 0x28, 0x4C8), (rbp - 0x40, 0x4E0)):
+                if _String.read(runtime, source).value():
+                    _invoke(runtime, 0x75CEC0, owner + field, source, _operations=_operations)
+            for source in (rbp - 0x40, rbp - 0x28, rbp + 0x18):
+                _String.read(runtime, source).destroy()
+        if caller is not None:caller.phase='free_final'
         _invoke(runtime, 0x3E94F90, buffer, _operations=_operations)
-        buffer = _invoke(runtime, 0x3E97020, memory.load(size_pointer, 4), _operations=_operations)
-    result = _query(runtime, buffer, size_pointer, _operations=_operations)
-    if result:
-        _log_failure(runtime, result, _operations=_operations)
-    else:
-        _String.construct(runtime, _terminated(runtime, buffer + 0xC, 1)[:-1]).write_to(rbp + 0x18)
-        _String.construct(runtime, _terminated(runtime, buffer + 0x110, 1)[:-1]).write_to(rbp - 0x28)
-        memory.write(rbp - 0x40, bytes(24), source='2E24E68.empty_adapter_address_String')
-        address_string = _String.read(runtime, rbp - 0x40)
-        for index in range(8):
-            value = memory.load(buffer + 0x198 + index, 1)
-            for nibble in (value >> 4, value & 15):
-                character = memory.load(runtime.image_base + _image()['alphabet_rva'] + nibble, 1)
-                address_string.append(bytes([character]))
-                address_string.write_to(rbp - 0x40)
-        for source, field in ((rbp + 0x18, 0x4B0), (rbp - 0x28, 0x4C8), (rbp - 0x40, 0x4E0)):
-            if _String.read(runtime, source).value():
-                _invoke(runtime, 0x75CEC0, owner + field, source, _operations=_operations)
-        for source in (rbp - 0x40, rbp - 0x28, rbp + 0x18):
-            _String.read(runtime, source).destroy()
-    _invoke(runtime, 0x3E94F90, buffer, _operations=_operations)
-    memory.unmap(frame)
-    return None
+        memory.unmap(frame)
+        return None
 
 
 def invoke(runtime, rva, values, _operations=None):

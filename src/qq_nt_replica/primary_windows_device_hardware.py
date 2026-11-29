@@ -3,6 +3,8 @@ import _ctypes
 import itertools
 import os
 import threading
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .errors import InputError
@@ -142,6 +144,80 @@ def _independent_adapter_effect(raw, address, binding):
     return _IndependentAdapterEffect(effect.raw, bytes(known), effect.relocations, binding)
 
 
+@dataclass
+class _AdapterCaller:
+    runtime: object
+    memory: object
+    virtual_heap: int
+    frame: object
+    thread: tuple
+    phase: str = 'allocate_first'
+    guest: int = 0
+    region: object = None
+    backing: object = None
+    size: int = 0
+    heap: int = 0
+    pointer: int = 0
+    released: bool = True
+    release_failed: bool = False
+    release_attempted: bool = False
+
+
+def _adapter_observer(runtime):
+    from .primary_windows_system_records import WindowsSystemRecordObservations
+    observer=getattr(runtime,'worker_observations',None)
+    seen=set();found=None
+    while observer is not None:
+        if id(observer) in seen:raise InputError('cyclic adapter observation fallback')
+        seen.add(id(observer))
+        if type(observer) is WindowsDeviceHardwareObservations:
+            if found is not None:raise InputError('ambiguous adapter caller observer')
+            found=observer
+        # This source forwarder stores the same route under its private field.
+        if type(observer) is WindowsSystemRecordObservations:
+            observer=observer._fallback
+        else:
+            observer=getattr(observer,'fallback',None)
+    return found
+
+
+@contextmanager
+def adapter_caller_scope(runtime):
+    from .primary_device_adapter_details import capture
+    observer=_adapter_observer(runtime)
+    if observer is None:
+        yield None
+        return
+    observer._check(runtime)
+    if observer.adapter_environment!='source_sparse':
+        raise InputError('source adapter caller requires sparse API effects')
+    if observer.backend is None:observer.backend=WindowsDeviceHardwareAPIBackend()
+    backend=observer.backend
+    if getattr(backend,'_adapter_caller',None) is not None:
+        raise InputError('adapter physical caller still owns an active scope or debt')
+    frame=sys._getframe(1)
+    while frame is not None and frame.f_code is not capture.__code__:frame=frame.f_back
+    if frame is None or frame.f_locals.get('runtime') is not runtime:
+        raise InputError('adapter physical caller requires original source capture')
+    slot=_AdapterCaller(runtime,runtime.memory,runtime.memory.load(runtime.image_base+0x6D8EC90,8),
+                        frame,(os.getpid(),threading.get_native_id()))
+    backend._adapter_caller=slot
+    try:
+        yield slot
+    except BaseException as primary:
+        if not slot.released and not slot.release_attempted:
+            try:
+                backend.release_adapter_caller(slot)
+                observer.records.append({'api':'host.HeapFree.adapter_caller','status':'completed'})
+            except BaseException as cleanup:
+                primary.add_note('adapter physical caller cleanup failed: '+type(cleanup).__name__)
+        raise
+    finally:
+        # A failed physical free remains owned by the backend and visible at close.
+        if slot.released:backend._adapter_caller=None
+        slot.frame=None
+
+
 class WindowsDeviceHardwareAPIBackend:
     def __init__(self, *, adapter_environment='source_sparse'):
         self.adapter_environment = _adapter_mode(adapter_environment)
@@ -156,6 +232,7 @@ class WindowsDeviceHardwareAPIBackend:
         self._handles, self._locales = set(), set()
         self.closed = False
         self.cleanup_records = []
+        self._adapter_caller = None
         self.kernel = ctypes.WinDLL('kernel32', handle=ctypes.windll.kernel32._handle, use_last_error=True)
 
     def _check(self):
@@ -174,6 +251,59 @@ class WindowsDeviceHardwareAPIBackend:
         function.restype, function.argtypes = result, types
         value = function(*values)
         return value, ctypes.get_last_error() & 0xFFFFFFFF
+
+    def allocate_adapter_caller(self,slot):
+        self._check()
+        if self._adapter_caller is not slot or not slot.released:
+            raise InputError('adapter physical allocation requires its unique empty slot')
+        p,u=ctypes.c_void_p,ctypes.c_uint32
+        heap,error=self._call('kernel32','GetProcessHeap',p,(),())
+        if not heap:raise PrimarySemanticUnavailable('adapter caller GetProcessHeap failed')
+        pointer,error=self._call('kernel32','HeapAlloc',p,(p,u,ctypes.c_size_t),(heap,0,slot.size))
+        if not pointer:
+            self.cleanup_records.append(('HeapAlloc.adapter_caller.NULL',False,error))
+            raise PrimarySemanticUnavailable('adapter caller HeapAlloc NULL requires unimplemented new-handler path')
+        slot.heap,slot.pointer,slot.released=int(heap),int(pointer),False
+        slot.release_attempted=slot.release_failed=False
+        return ctypes.string_at(slot.pointer,slot.size)
+
+    def query_adapter_caller(self,slot,args):
+        self._check()
+        target,present,capacity=args
+        if self._adapter_caller is not slot or slot.released or not present or not 704<=capacity<=slot.size:
+            raise InputError('adapter API requires its actual bounded physical allocation')
+        p,u=ctypes.c_void_p,ctypes.c_uint32
+        count=u(capacity)
+        if target:
+            function=ctypes.WINFUNCTYPE(u,p,ctypes.POINTER(u),use_last_error=True)(target)
+            value=function(slot.pointer,ctypes.byref(count));error=ctypes.get_last_error() & 0xFFFFFFFF
+        else:
+            value,error=self._call('iphlpapi','GetAdaptersInfo',u,(p,ctypes.POINTER(u)),
+                                   (slot.pointer,ctypes.byref(count)))
+        # Read the same allocation after *every* API return, including 111.
+        poststate=ctypes.string_at(slot.pointer,slot.size)
+        if value==0:
+            if not 704<=count.value<=capacity:
+                raise PrimarySemanticUnavailable('adapter caller success has invalid output size')
+            effect=adapter_buffer_effect(poststate[:count.value],slot.pointer)
+        else:effect=AdapterBufferEffect(b'',b'',())
+        return value,(effect,count.value),error,poststate
+
+    def release_adapter_caller(self,slot):
+        self._check()
+        if self._adapter_caller is not slot or slot.released or not slot.pointer or slot.release_attempted:
+            raise InputError('adapter physical free requires its live unreleased allocation')
+        # Once native free starts, exceptions leave its outcome unknown. Never
+        # retry that pointer, including from the source scope's error cleanup.
+        slot.release_attempted=True
+        value,error=self._call('kernel32','HeapFree',ctypes.c_int32,
+                               (ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p),(slot.heap,0,slot.pointer))
+        # Commit the confirmed outcome before fallible bookkeeping.
+        slot.released=bool(value)
+        slot.release_failed=not slot.released
+        self.cleanup_records.append(('HeapFree.adapter_caller',slot.released,error))
+        if not slot.released:
+            raise PrimarySemanticUnavailable('adapter physical HeapFree failed; ownership retained')
 
     def request(self, name, args):
         self._check()
@@ -256,6 +386,9 @@ class WindowsDeviceHardwareAPIBackend:
         if self.closed:
             return
         self._check()
+        slot=self._adapter_caller
+        if slot is not None and not slot.released:
+            raise PrimarySemanticUnavailable('adapter physical caller allocation remains owned at backend close')
         for handle in tuple(self._handles):
             result, _, error = self.request('CloseHandle', (handle,))
             self.cleanup_records.append(('host.CloseHandle', bool(result), error))
@@ -295,6 +428,61 @@ class WindowsDeviceHardwareObservations(WorkerObservations):
         if self._runtime is not _UNBOUND and self._runtime is not runtime:
             raise InputError('device hardware observations require their unique runtime')
         self._runtime = runtime
+
+    def _caller(self,runtime,*,callee=None,query=False):
+        slot=getattr(self.backend,'_adapter_caller',None)
+        if slot is None:return None
+        self._check(runtime)
+        from .primary_sign import PrimaryRuntime
+        from .primary_device_adapter_details import capture, _query
+        if (slot.runtime is not runtime or slot.memory is not runtime.memory or
+                slot.thread!=(os.getpid(),threading.get_native_id()) or slot.frame is None or
+                slot.frame.f_code is not capture.__code__ or
+                runtime.memory.load(runtime.image_base+0x6D8EC90,8)!=slot.virtual_heap):
+            raise InputError('adapter physical caller runtime/thread/heap identity changed')
+        frame=sys._getframe(1);source=False;entry=False
+        while frame is not None:
+            if frame is slot.frame:
+                source=True;break
+            if callee is not None and frame.f_code is PrimaryRuntime.invoke.__code__:
+                entry=(frame.f_locals.get('self') is runtime and frame.f_locals.get('rva')==callee)
+                # The nearest actual runtime callee is the one being serviced.
+                callee=None
+            if query and frame.f_code is _query.__code__:
+                entry=(frame.f_locals.get('runtime') is runtime and frame.f_locals.get('buffer')==slot.guest)
+            frame=frame.f_back
+        if not source or not entry:raise InputError('adapter physical caller lacks its exact source call')
+        return slot
+
+    def caller_allocated(self,runtime,pointer,size,zero):
+        slot=getattr(self.backend,'_adapter_caller',None)
+        if slot is None or slot.phase not in ('allocate_first','allocate_second'):return
+        slot=self._caller(runtime,callee=0x3E97020)
+        if zero is not False or not slot.released or not 704<=size<=_LIMIT:
+            raise InputError('adapter physical caller allocation flags/size/phase changed')
+        region,offset=runtime.memory._span(pointer,size)
+        if offset or runtime.allocations.get(pointer)!=size:
+            raise InputError('adapter physical caller requires its actual guest allocation')
+        slot.guest,slot.region,slot.backing,slot.size=pointer,region,region.data,size
+        raw=self.backend.allocate_adapter_caller(slot)
+        if not isinstance(raw,bytes) or len(raw)!=size:raise InputError('adapter caller requires actual full prestate')
+        runtime.memory.write(pointer,raw,source='Own.adapter_caller.HeapAlloc_prestate')
+        self.records.append({'api':'HeapAlloc.adapter_caller','status':'observed','flags':0,'size':size})
+
+    def caller_freeing(self,runtime,pointer):
+        slot=getattr(self.backend,'_adapter_caller',None)
+        if slot is None or slot.phase not in ('free_first','free_final'):return
+        slot=self._caller(runtime,callee=0x3E94F90)
+        self._caller_backing(slot,pointer)
+        runtime.memory._assert_no_native_pin(pointer,slot.size)
+        self.backend.release_adapter_caller(slot)
+        self.records.append({'api':'HeapFree.adapter_caller','status':'observed','flags':0})
+
+    def _caller_backing(self,slot,pointer):
+        region,offset=slot.memory._span(pointer,slot.size)
+        if (slot.released or slot.release_failed or pointer!=slot.guest or region is not slot.region or region.data is not slot.backing or offset or
+                slot.runtime.allocations.get(pointer)!=slot.size):
+            raise InputError('adapter physical caller guest allocation changed')
 
     @property
     def adapter_qualifications(self):
@@ -369,7 +557,18 @@ class WindowsDeviceHardwareObservations(WorkerObservations):
         args = self._arguments(runtime, name, arguments)
         if self.backend is None:
             self.backend = WindowsDeviceHardwareAPIBackend(adapter_environment=self.adapter_environment)
-        result, effects, error = self.backend.request(name, args)
+        slot=getattr(self.backend,'_adapter_caller',None)
+        if name=='GetAdaptersInfo' and slot is not None:
+            slot=self._caller(runtime,query=True)
+            if slot.phase not in ('query_first','query_second'):raise InputError('adapter caller query phase changed')
+            self._caller_backing(slot,slot.guest)
+            runtime.memory._assert_no_native_pin(slot.guest,slot.size)
+            result,effects,error,poststate=self.backend.query_adapter_caller(slot,args)
+            if not isinstance(poststate,bytes) or len(poststate)!=slot.size:
+                raise InputError('adapter caller requires actual full poststate')
+            runtime.memory.write(slot.guest,poststate,source='Own.adapter_caller.GetAdaptersInfo_poststate')
+        else:
+            result, effects, error = self.backend.request(name, args)
         width = 64 if name in ('CreateFileA', 'LoadLibraryA', 'GetProcAddress', '_wcreate_locale') else 32
         if type(result) is not int or not 0 <= result < 1 << width:
             raise InputError('device hardware result width differs from its source ABI')
@@ -416,7 +615,9 @@ class WindowsDeviceHardwareObservations(WorkerObservations):
             result = self._token(result)
             effects = b''.join(self._token(int.from_bytes(effects[o:o + 8], 'little')).to_bytes(8, 'little') for o in range(0, len(effects), 8))
         self.records.append({'api': name, 'status': 'observed', 'error': error})
-        if name == 'GetAdaptersInfo' and self.adapter_environment == 'independent_windows':
+        if name == 'GetAdaptersInfo' and slot is not None:
+            runtime.events.append(('worker.API',name,'OWN_PHYSICAL_CALLER_SPARSE_OUTPUT',result))
+        elif name == 'GetAdaptersInfo' and self.adapter_environment == 'independent_windows':
             runtime.events.append(('worker.API', name, 'INDEPENDENT_WINDOWS_ADAPTER_ENVIRONMENT'))
         else:
             runtime.events.append(('worker.API', name, arguments, result, effects))
@@ -424,6 +625,8 @@ class WindowsDeviceHardwareObservations(WorkerObservations):
 
     def snapshot(self):
         return {'closed': self.closed, 'handles': len(self._handles), 'libraries': len(self._libraries),
+                'physical_adapter_caller_debt': bool(getattr(self.backend,'_adapter_caller',None) is not None and
+                    not self.backend._adapter_caller.released),
                 'observations': len(self.records), 'backend_closed': bool(getattr(self.backend, 'closed', False)),
                 'native_handles': len(getattr(self.backend, '_handles', ())),
                 'native_locales': len(getattr(self.backend, '_locales', ())),
