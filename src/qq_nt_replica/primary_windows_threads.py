@@ -45,6 +45,7 @@ class WindowsSDKThreadService(WorkerObservations):
         self._execution = threading.Lock()
         self._active_owner = False
         self._draining = False
+        self._close_quiescing = False
         self._closed = False
         self._failure = None
         self._threads = []
@@ -852,7 +853,7 @@ class WindowsSDKThreadService(WorkerObservations):
 
     def _wake_condition(self, runtime, arguments):
         tid = threading.get_native_id()
-        if (self._closed or self._closing or self._execution_tid != tid or not self._execution.locked() or self._failure is not None or
+        if (self._closed or runtime is not self._runtime or self._execution_tid != tid or not self._execution.locked() or self._failure is not None or
                 self._holder_failure is not None or self._holder_active):
             raise PrimarySemanticUnavailable('condition wake requires live serialized execution without host failure')
         lease = self._registrar.current_lease()
@@ -865,6 +866,11 @@ class WindowsSDKThreadService(WorkerObservations):
                 raise InputError('condition wake owner identity differs from its explicit execution owner')
         elif len(current) != 1 or current[0]['thread_id'] != tid:
             raise InputError('condition wake requires its unique running bootstrap or secondary identity')
+        # Closing still runs the original bootstrap/secondary Source bodies.
+        # Only their wake inside this service's active close quiescence may pass;
+        # _draining alone can remain set after a failed join.
+        if self._closing and (not self._draining or not getattr(self, '_close_quiescing', False) or self._active_owner):
+            raise PrimarySemanticUnavailable('condition wake while closing requires its active Source close quiescence')
         if len(arguments) != 1 or type(arguments[0]) is not int:
             raise InputError('condition wake requires its exact owned condition address')
         condition = arguments[0]
@@ -1713,7 +1719,11 @@ class WindowsSDKThreadService(WorkerObservations):
         if self._active_owner:
             raise InputError('secondary close preparation requires released owner execution')
         self._closing = True
-        self._quiesce(consume=False)
+        self._close_quiescing = True
+        try:
+            self._quiesce(consume=False)
+        finally:
+            self._close_quiescing = False
         self._check_teardown_obligations(allow_resident=True,allow_creator=True)
 
     @contextmanager
