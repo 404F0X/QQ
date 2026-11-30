@@ -330,8 +330,189 @@ def _record_tree_payload_free(runtime,pointer,upper_record):
         memory._assert_no_native_pin(address,extent)
 
 
+@dataclass(frozen=True)
+class _PendingPayloadLifetime:
+    runtime: object
+    selector: object
+    epoch: object
+    issuer: object
+    owner: object
+    registrar: object
+    exit_record: object
+    sequence: int
+    header: tuple
+    control: tuple
+    node: tuple
+    record: tuple
+    callback: tuple
+    string_address: int
+    descriptor: tuple
+    payload_backing: object
+    upper_record: tuple
+    storage_record: object
+
+
+def _pending_frame(code):
+    frame=sys._getframe(1)
+    while frame is not None:
+        if frame.f_code is code:return frame
+        frame=frame.f_back
+    return None
+
+
+def _pending_span(memory,address,size):
+    region,offset=memory._span(address,size)
+    return address,region,offset,size,region.data
+
+
+def _check_pending_span(memory,saved):
+    address,region,offset,size,backing=saved
+    actual,current=memory._span(address,size)
+    if actual is not region or current!=offset or region.data is not backing:
+        raise InputError('pending request original backing changed')
+    memory._assert_no_native_pin(address,size)
+
+
+def _pending_membership(runtime,life):
+    memory=runtime.memory;head=runtime.image_base+0x6751AD0
+    _check_pending_span(memory,life.header);_check_pending_span(memory,life.node)
+    node=life.node[0];root=memory.load(head+8,8);count=memory.load(head+16,8)
+    if (not root or not 1<=count<=4096 or memory.load(node+32,8)!=life.sequence or
+            memory.load(node+40,8)!=life.record[0]+24 or memory.load(node+48,8)!=life.record[0]):
+        raise InputError('pending request node/record identity changed')
+    seen=set();current=node
+    for _ in range(count):
+        if current in seen:raise InputError('pending request parent cycle')
+        seen.add(current)
+        region,offset=memory._span(current,56)
+        if offset or region.address!=current or len(region.data)!=56 or runtime.allocations.get(current)!=56:
+            raise InputError('pending request node is not its live source allocation')
+        parent=memory.load(current+16,8)
+        if current==root:
+            if parent!=head+8:raise InputError('pending request root parent changed')
+            return
+        if parent==head+8 or int(memory.load(parent,8)==current)+int(memory.load(parent+8,8)==current)!=1:
+            raise InputError('pending request parent link changed')
+        current=parent
+    raise InputError('pending request node has another receiver tree')
+
+
+def _pending_payload_free(runtime,pointer,upper_record):
+    from . import primary_request_transport as transport, primary_sdk as sdk
+    from .primary_logger import _String
+    from .primary_host_services import GuestExitRegistrar,_ExecutionLease
+    from .primary_sign_lifecycle import _CloseDirectOwner,_PublicDirectOwner
+    from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+    from .primary_windows_signer import WindowsSigner
+    from .primary_signer import PrimarySigner
+    backend=runtime._custom_allocator_backend;memory=runtime.memory
+    region,size,epoch,thread,family=upper_record
+    life=getattr(region,'_pending_payload_lifetime',None);issuer=runtime._primary_allocator_issuer
+    if (type(life) is not _PendingPayloadLifetime or life.runtime is not runtime or
+            life.selector is not backend.source or life.epoch is not epoch or epoch is not backend.source.epoch or
+            life.upper_record is not upper_record or backend.records.get(pointer) is not upper_record or
+            type(issuer) is not WindowsAllocatorIssuer or issuer is not life.issuer or
+            issuer.owner is not life.owner or issuer.registrar is not life.registrar):
+        raise CustomDomainUnsupported('unproved pending request payload lifetime')
+    issuer.validate();owner,registrar=life.owner,life.registrar;lease=registrar.current_lease()
+    if (type(owner) is not WindowsSigner or owner._signer is not backend.signer or
+            owner._registrar is not registrar or owner._thread!=threading.get_native_id() or
+            type(registrar) is not GuestExitRegistrar or registrar._runtime is not runtime or
+            type(lease) is not _ExecutionLease or lease.registrar is not registrar or
+            not lease.active or lease.suspended or lease.thread_id!=owner._thread):
+        raise CustomDomainUnsupported('pending payload lacks its original creator lease')
+    exit_record=life.exit_record
+    if (exit_record.address!=runtime.image_base+0xBCEDF0 or
+            sum(item is exit_record for item in registrar._records)!=1 or
+            sum(item.address==exit_record.address for item in registrar._records)!=1):
+        raise InputError('pending payload source exit record changed')
+    upper=_pending_frame(_CustomBackend._dispatch.__code__);destroy=_pending_frame(_String.destroy.__code__)
+    if (upper is None or upper.f_locals.get('self') is not backend or upper.f_locals.get('rva')!=0xB75029 or
+            tuple(upper.f_locals.get('values',()))!=(pointer,) or destroy is None):
+        raise CustomDomainUnsupported('pending payload requires original source upper String delete')
+    value=destroy.f_locals.get('self');record=life.record[0];callback=life.callback[0]
+    if (type(value) is not _String or value.runtime is not runtime or
+            tuple(value.get(offset,8) for offset in (0,8,16))!=life.descriptor or
+            tuple(memory.load(life.string_address+offset,8) for offset in (0,8,16))!=life.descriptor):
+        raise InputError('pending payload destroying String descriptor changed')
+    parent=destroy.f_back
+    if life.string_address==callback+16:
+        _check_pending_span(memory,life.callback)
+        if (parent.f_code is not transport._destroy_function.__code__ or
+                parent.f_locals.get('runtime') is not runtime or parent.f_locals.get('function')!=record+144 or
+                parent.f_locals.get('active')!=callback or memory.load(record+168,8)!=callback or
+                memory.load(callback,8)!=runtime.image_base+0x3FD7188):
+            raise InputError('pending callback payload lost its original clone destructor')
+        parent=parent.f_back
+    elif life.string_address not in (record+24,record+48,record+72):
+        raise InputError('pending payload has another String role')
+    if memory.load(record+8,4)!=0xFFFFFFFF:
+        raise InputError('pending payload record is not at its final source owner release')
+    if registrar._lifecycle=='closing':
+        close=runtime.__dict__.get('_primary_close_direct_owner')
+        tree=_pending_frame(sdk.destroy_receiver_tree.__code__);release=_pending_frame(sdk._release_owner.__code__)
+        loop=_pending_frame(GuestExitRegistrar.close.__code__);shutdown=_pending_frame(sdk.destroy_receiver_state.__code__)
+        if (not lease.closing or type(close) is not _CloseDirectOwner or close.runtime is not runtime or
+                close.windows is not owner or close.signer is not backend.signer or close.registrar is not registrar or
+                not close.valid() or exit_record.status!='invoking' or loop is None or
+                loop.f_locals.get('self') is not registrar or loop.f_locals.get('record') is not exit_record or
+                shutdown is None or shutdown.f_locals.get('runtime') is not runtime or tree is None or
+                tree.f_locals.get('runtime') is not runtime or tree.f_locals.get('header')!=runtime.image_base+0x6751AD0 or
+                tree.f_locals.get('node')!=life.node[0] or tree.f_locals.get('owned_payload') is not False or
+                release is None or release.f_locals.get('control')!=record or release.f_locals.get('previous')!=0 or
+                parent.f_code is not transport.invoke.__code__ or parent.f_locals.get('runtime') is not runtime or
+                parent.f_locals.get('rva')!=0x1CF4110 or parent.f_locals.get('values')!=(record,)):
+            raise CustomDomainUnsupported('pending payload lacks its original receiver exit invocation')
+        _pending_membership(runtime,life)
+    else:
+        public=runtime.__dict__.get('_primary_public_direct_owner')
+        completion=_pending_frame(transport._complete.__code__);operation=_pending_frame(WindowsSigner._operation.__code__)
+        call=_pending_frame(PrimarySigner.complete_request.__code__)
+        local={} if completion is None else completion.f_locals
+        if (registrar._lifecycle!='open' or lease.closing or exit_record.status!='pending' or
+                type(public) is not _PublicDirectOwner or public.signer is not backend.signer or not public.valid() or
+                operation is None or operation.f_locals.get('self') is not owner or
+                operation.f_locals.get('method')!='complete_request' or call is None or completion is None or
+                call.f_locals.get('self') is not backend.signer or completion.f_back is not call or
+                local.get('runtime') is not runtime or local.get('receiver')!=runtime.image_base+0x6751AB8 or
+                local.get('record')!=record or local.get('node')!=life.node[0] or local.get('sequence')!=life.sequence or
+                local.get('consume_command') is not False or
+                parent.f_code is not transport.release_record.__code__ or parent.f_locals.get('record')!=record or
+                parent.f_locals.get('previous')!=0 or parent.f_back is not completion or
+                life.node[0] in runtime.allocations or
+                transport._Map(runtime,runtime.image_base+0x6751AD0).find(local.get('signed'))):
+            raise CustomDomainUnsupported('pending payload lacks its original completed source removal')
+        # _complete's final release follows erase/free. Its node is already dead;
+        # retain the original reference for identity, never read its freed data.
+    for saved in (life.header,life.control,life.record):_check_pending_span(memory,saved)
+    control=life.control[0];gate=runtime.image_base+0x6751AB8
+    if (memory.load(gate+16,8)!=control or memory.load(gate+8,8)!=control+24 or
+            memory.load(record,8)!=runtime.image_base+0x414B4C8 or memory.load(record+128,8)!=life.sequence or
+            runtime.allocations.get(record)!=0xB8 or size!=(life.descriptor[0]&~1) or
+            not 0<=life.descriptor[1]<size or life.descriptor[2]!=pointer):
+        raise InputError('pending payload record/receiver/allocation identity changed')
+    actual,offset=memory._span(pointer,size)
+    if actual is not region or offset or region.data is not life.payload_backing or len(region.data)!=size:
+        raise InputError('pending payload original storage changed')
+    memory._assert_no_native_pin(pointer,size)
+    if family=='CUSTOM':
+        lower=backend.storage.live.get(pointer)
+        if lower is not life.storage_record or lower is None or lower[:4]!=upper_record[:4] or lower[4:]!=(0xB75000,0):
+            raise InputError('pending payload independent custom ownership changed')
+        backend.storage._validate()
+    elif family!='CRT' or life.storage_record is not None or runtime.allocations.get(pointer)!=size:
+        raise InputError('pending payload original allocation family changed')
+
+
 def _cross_thread_free(runtime,pointer,upper_record):
     region=upper_record[0]
+    pending=getattr(region,'_pending_payload_lifetime',None)
+    if pending is not None:
+        if (type(pending) is not _PendingPayloadLifetime or
+                getattr(region,'_record_tree_lifetime',None) is not None or
+                getattr(region,'_adapter_cache_lifetime',None) is not None):
+            raise CustomDomainUnsupported('ambiguous pending allocation lifetime')
+        return _pending_payload_free(runtime,pointer,upper_record)
     record_lifetime=getattr(region,'_record_tree_lifetime',None)
     if record_lifetime is None:
         return _adapter_cache_free(runtime,pointer,upper_record)
@@ -432,6 +613,81 @@ class _CustomBackend:
         if crt:_invoke(self.runtime,0x3E94F90,pointer)
         else:self.storage.free(pointer)
         del self.records[pointer]
+
+    def publish_pending_payloads(self,node,record):
+        from .primary_request_transport import dispatch
+        from .primary_device_request import _DeviceRequestOwner
+        from .primary_direct_scopes import PrimaryDirectScope
+        from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+        from .primary_windows_signer import WindowsSigner
+        from .primary_host_services import GuestExitRegistrar,_ExitRecord
+        from .primary_logger import _String
+        runtime=self.runtime;memory=runtime.memory;frame=sys._getframe(1)
+        issuer=runtime._primary_allocator_issuer
+        # The explicit offline allocator domain remains thread-bound.
+        if type(issuer) is ModelAllocatorIssuer and type(issuer) is not WindowsAllocatorIssuer:return
+        owner=runtime.__dict__.get('_primary_device_request_owner');scope=runtime.__dict__.get('_primary_direct_scope')
+        if (frame.f_code is not dispatch.__code__ or frame.f_locals.get('runtime') is not runtime or
+                frame.f_locals.get('node')!=node or frame.f_locals.get('inserted')!=node or
+                frame.f_locals.get('record')!=record or frame.f_locals.get('receiver')!=runtime.image_base+0x6751AB8 or
+                runtime._custom_allocator_backend is not self or type(issuer) is not WindowsAllocatorIssuer or
+                type(owner) is not _DeviceRequestOwner or type(scope) is not PrimaryDirectScope or
+                scope.runtime is not runtime or scope.device_owner is not owner or not owner.valid()):
+            raise InputError('pending payload requires its original device source publication')
+        scope._require_live()
+        if not self.operation.acquire(False):raise CustomDomainUnsupported('concurrent pending payload publication')
+        try:
+            if self.closed:raise InputError('pending payload allocator is retired')
+            issuer.validate();host,registrar=issuer.owner,issuer.registrar
+            lease=registrar.current_lease()
+            if (type(host) is not WindowsSigner or host._signer is not self.signer or host._registrar is not registrar or
+                    owner.service is not host._threads or owner.service._registrar is not registrar or
+                    owner.lease is not lease or type(registrar) is not GuestExitRegistrar or
+                    registrar._runtime is not runtime or registrar._lifecycle!='open'):
+                raise InputError('pending payload original Windows service/owner changed')
+            matches=[item for item in registrar._records if item.address==runtime.image_base+0xBCEDF0]
+            if len(matches)!=1 or type(matches[0]) is not _ExitRecord or matches[0].status!='pending':
+                raise InputError('pending payload lacks its original receiver exit record')
+            sequence=frame.f_locals['sequence'];gate=runtime.image_base+0x6751AB8
+            control=memory.load(gate+16,8);callback=memory.load(record+168,8)
+            if (not control or memory.load(gate+8,8)!=control+24 or
+                    memory.load(record,8)!=runtime.image_base+0x414B4C8 or memory.load(record+128,8)!=sequence or
+                    memory.load(record+8,4)!=1 or runtime.allocations.get(record)!=0xB8 or
+                    runtime.allocations.get(callback)!=48 or memory.load(callback,8)!=runtime.image_base+0x3FD7188):
+                raise InputError('pending payload original published record/callback changed')
+            common=(runtime,self.source,self.source.epoch,issuer,host,registrar,matches[0],sequence,
+                _pending_span(memory,gate+24,24),_pending_span(memory,control,40),
+                _pending_span(memory,node,56),_pending_span(memory,record,0xB8),_pending_span(memory,callback,48))
+            pending=[]
+            for address in (record+24,record+48,record+72,callback+16):
+                value=_String.read(runtime,address)
+                if not value.get(0,1)&1:continue
+                descriptor=tuple(value.get(offset,8) for offset in (0,8,16));pointer=descriptor[2]
+                upper=self.records.get(pointer)
+                if upper is None:raise InputError('pending payload lacks its original upper allocation')
+                region,size,epoch,thread,family=upper;actual,offset=memory._span(pointer,size)
+                lower=self.storage.live.get(pointer)
+                if (actual is not region or offset or region.address!=pointer or len(region.data)!=size or
+                        epoch is not self.source.epoch or thread!=threading.get_ident() or
+                        size!=(descriptor[0]&~1) or not 0<=descriptor[1]<size or (family=='CRT') is not issuer.choose(runtime) or
+                        any(getattr(region,key,None) is not None for key in
+                            ('_pending_payload_lifetime','_record_tree_lifetime','_adapter_cache_lifetime'))):
+                    raise InputError('pending payload original publication backing/family changed')
+                if family=='CUSTOM':
+                    self.storage._validate()
+                    if lower is None or lower[:4]!=upper[:4] or lower[4:]!=(0xB75000,0):
+                        raise InputError('pending payload lacks independent custom storage')
+                elif family!='CRT' or lower is not None or runtime.allocations.get(pointer)!=size:
+                    raise InputError('pending payload original allocation family changed')
+                life=_PendingPayloadLifetime(*common,address,descriptor,region.data,upper,lower)
+                _pending_membership(runtime,life)
+                for saved in (life.control,life.record,life.callback):_check_pending_span(memory,saved)
+                memory._assert_no_native_pin(pointer,size)
+                pending.append((region,life))
+            if len({id(region) for region,life in pending})!=len(pending):
+                raise InputError('pending payload String allocations alias')
+            for region,life in pending:region._pending_payload_lifetime=life
+        finally:self.operation.release()
 
     def publish_adapter_cache_node(self,pointer):
         from .primary_device_adapters import _cache_node

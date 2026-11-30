@@ -788,6 +788,7 @@ class PrimarySigner:
         with self._request_completion_scope(), public_call(self):
 
             runtime, regions, owned, value = self.runtime, [], [], None
+            command_allocation = None
 
             event_start, write_start, outcome = len(runtime.events), len(self.memory.writes), None
 
@@ -798,6 +799,8 @@ class PrimarySigner:
                 regions.append((command_address, region_at(self.memory, command_address)))
 
                 value = _String.construct(runtime, command, _owned=owned)
+                if value.get(0, 1) & 1:
+                    command_allocation = runtime._custom_allocator_backend.records.get(value.get(16, 8))
 
                 value.write_to(command_address)
 
@@ -832,8 +835,8 @@ class PrimarySigner:
                             pointer = value.get(16, 8)
 
                             if (not owned or region_at(self.memory, pointer) is not owned[0][1] or
-
-                                    pointer not in runtime.allocations):
+                                    command_allocation is None or
+                                    runtime._custom_allocator_backend.records.get(pointer) is not command_allocation):
 
                                 from .primary_vm import PrimaryProgramLimit
 
@@ -847,7 +850,9 @@ class PrimarySigner:
 
                 try:
 
-                    cleanup(runtime, regions, owned)
+                    # B75000 Strings retire only through their paired B75029.
+                    # A failed upper delete must retain its live backing/records.
+                    cleanup(runtime, regions)
 
                 except BaseException as failure:
 
