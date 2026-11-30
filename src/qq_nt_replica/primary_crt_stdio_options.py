@@ -60,11 +60,11 @@ def read_options(runtime):
     b=_birth(runtime);record=_PHASES.get(id(runtime))
     if record is None or record['runtime'] is not runtime or record['state']!='complete':
         raise PrimarySemanticUnavailable('stdio MODEL options phase not complete')
-    from .primary_module_sync import backend
-    if backend(runtime)!=record['mode'] or record['owner']._state not in ('constructing','open','closing') or record['owner']._pid!=os.getpid() or record['owner']._thread!=threading.get_native_id():
-        raise InputError('stdio mode/owner thread changed')
+    from .primary_module_sync import _stdio_options_mode
+    if _stdio_options_mode(runtime,record['owner'])!=record['mode'] or record['owner']._state not in ('constructing','open','closing') or record['owner']._pid!=os.getpid():
+        raise InputError('stdio mode/owner identity changed')
     issuer=getattr(runtime,'_primary_allocator_issuer',None)
-    if issuer is not record['issuer'] or issuer.epoch is not record['epoch'] or record['birth'] is not b:
+    if issuer is not record['issuer'] or issuer.owner is not record['owner'] or issuer.epoch is not record['epoch'] or record['birth'] is not b:
         raise InputError('stdio options epoch changed')
     return runtime.memory.load(runtime.image_base+0x6749cc0,8)
 

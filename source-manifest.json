@@ -927,7 +927,7 @@
     {
       "path": "src/qq_nt_replica/primary_crt_stdio_options.py",
       "source_sha256": "6d45525f6192455d51f4e93d0e4cdc641b36b39071796d96907d397cd3e15f67",
-      "sha256": "6d45525f6192455d51f4e93d0e4cdc641b36b39071796d96907d397cd3e15f67",
+      "sha256": "c73a1b83c2facd0999306bcfab4d58aa24da9daa1e51a35173e8cc496f68a708",
       "classification": "project_source",
       "origin": "MAT-SIGN-MMKV-STDIO-SUBUNIT/a1 first retained authored snapshot: mmkv-stdio-subunit-a1/first-retained-source/primary_crt_stdio_options.py"
     },
@@ -1626,7 +1626,7 @@
     {
       "path": "src/qq_nt_replica/primary_module_sync.py",
       "source_sha256": "eb786060289b857eb61235997a59413b0399568136a5fa0ed006ef02e9001e90",
-      "sha256": "eb786060289b857eb61235997a59413b0399568136a5fa0ed006ef02e9001e90",
+      "sha256": "436f3288af2f40bf600e0c04f7ab4eb3a0656a8e0951aff082df72612bd321aa",
       "classification": "project_source",
       "origin": "Joint MODEL loader-birth/MSF prefix implementation; first retained authored snapshot: module-sync-implementation/first-retained-source/primary_module_sync.py"
     },
@@ -2724,7 +2724,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_core_observations.py",
       "source_sha256": "4ad4f72efc38a0d381562a563e0fa9e59cc1967b22dd1dbb2ef001c3aa4e81d2",
-      "sha256": "4ad4f72efc38a0d381562a563e0fa9e59cc1967b22dd1dbb2ef001c3aa4e81d2",
+      "sha256": "1822fd41552b3c61ce0a7b9a54d10223420766e321c6510336ef0ea4cdbaa451",
       "classification": "project_source"
     },
     {

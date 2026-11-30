@@ -220,6 +220,38 @@ class WindowsCoreObservations:
                         runtime.memory.write(pointer + index, raw[index:index + 1], source=name + '.raw_write')
             return pointer + offset if find else None
 
+    def _worker_record_pid(self,runtime):
+        from .primary_windows_threads import _WorkerServiceObservations,WindowsSDKThreadService
+        from .primary_host_services import GuestExitRegistrar,_ExecutionLease
+        from .primary_direct_scopes import PrimaryDirectScope,_source_locals
+        from .primary_device_request import _DeviceRequestOwner
+        from .primary_worker_device import invoke
+        source=_source_locals(invoke.__code__,runtime)
+        observations=runtime.worker_observations
+        if (source is None or source.get('rva')!=0x2DE942F or len(source.get('values',()))!=1 or
+                type(observations) is not _WorkerServiceObservations):
+            raise InputError('worker PID requires its original record host and service observations')
+        service=observations.service;tid=threading.get_native_id()
+        if (type(service) is not WindowsSDKThreadService or service._runtime is not runtime or
+                service._owner[0]!=os.getpid() or service._owner[1]==tid or service._closed or
+                service._closing or service._failure is not None or service._execution_tid!=tid or
+                not service._execution.locked() or type(service._registrar) is not GuestExitRegistrar or
+                service._registrar._runtime is not runtime):
+            raise InputError('worker PID requires its live original execution service')
+        lease=service._registrar.current_lease()
+        if (type(lease) is not _ExecutionLease or lease.registrar is not service._registrar or
+                not lease.active or lease.closing or lease.suspended or lease.thread_id!=tid):
+            raise InputError('worker PID requires its active nonclosing execution lease')
+        scope=runtime.__dict__.get('_primary_direct_scope')
+        if (type(scope) is not PrimaryDirectScope or scope.runtime is not runtime or type(scope.device_owner) is not _DeviceRequestOwner or
+                scope.device_owner.service is not service):
+            raise InputError('worker PID requires its original device record scope')
+        service._validate_execution_domain()
+        observed=observations.take(runtime,'GetCurrentProcessId',())
+        if type(observed) is not tuple or len(observed)!=2 or type(observed[1]) is not bytes or observed[1]!=b'':
+            raise InputError('worker PID requires its scalar DWORD and empty output effects')
+        return observed[0]
+
     def caller_api(self, runtime, name, arguments, destination=None, size=0):
         if runtime is not self._runtime or self._caller is None:
             raise InputError('raw main caller API requires its bound production observer')
@@ -268,6 +300,8 @@ class WindowsCoreObservations:
                         raise InputError('own-image filename returned a different native capability')
                 elif relocation is not None:
                     raise InputError('ordinary filename request cannot carry own-image relocation')
+            elif name == 'GetCurrentProcessId' and threading.get_native_id() != self._owner[1]:
+                result = self._worker_record_pid(runtime)
             else:
                 result = self._caller.core_request(runtime, name, arguments, buffer)
             if type(result) is not int or not 0 <= result <= 0xFFFFFFFF:

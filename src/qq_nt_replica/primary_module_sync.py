@@ -83,12 +83,12 @@ class _ModuleSync:
     def backend(self):
         return self._backend
 
-    def validate(self, runtime):
+    def _validate_birth(self, runtime):
         record = _RESOURCES.get(runtime)
         if (self.terminal or record is None or record[0]() is not self or record[1] != self.backend or
                 record[2] is not self.epoch or self.origin != 'MODEL_LOADER_BIRTH' or self.runtime is not runtime or
                 self.signer.runtime is not runtime or runtime.memory is not self.memory or
-                runtime.image_base != self.base or self.thread != _thread()):
+                runtime.image_base != self.base or self.thread[0] != os.getpid()):
             raise InputError('module synchronization birth/runtime identity changed')
         if (getattr(runtime, '_shared_locale_source', None) is not self.locale or
                 self.locale.epoch is not self.locale_epoch):
@@ -105,6 +105,25 @@ class _ModuleSync:
             if (self.owner._profile_hash != self.owner_profile or
                     hashlib.sha256(self.signer.profile.host_profile_string).hexdigest() != self.owner_profile):
                 raise InputError('module synchronization owner fixed profile changed')
+
+    def validate(self, runtime):
+        self._validate_birth(runtime)
+        if self.thread != _thread():
+            raise InputError('module synchronization birth/runtime identity changed')
+
+
+def _stdio_options_mode(runtime, owner):
+    # Completed options are per-image data; this does not authorize lock access.
+    record = _RESOURCES.get(runtime)
+    resource = None if record is None else record[0]()
+    if type(resource) is not _ModuleSync:
+        raise PrimarySemanticUnavailable('missing module synchronization birth')
+    resource._validate_birth(runtime)
+    if (owner._signer is not resource.signer or
+            (owner._pid, owner._thread) != resource.thread or
+            resource.backend == MODEL_NATIVE and resource.owner is not owner):
+        raise InputError('stdio options owner differs from module birth')
+    return resource.backend
 
 
 def install_fresh_image(signer):

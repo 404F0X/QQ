@@ -32,24 +32,15 @@ class Printf24(unittest.TestCase):
         self.assertEqual(encrypt_device_records(rows,**self.inputs,formatter_options=0x24),baseline)
 
     def test_on_request_reads_qualified_current_model_options(self):
-        import os,threading
-        from qq_nt_replica import primary_crt_stdio_options as options
-        from qq_nt_replica.primary_crt_stdio_options import read_options
         from qq_nt_replica.primary_own_sdk_request import OwnColdSdkRequestOwner
-        from qq_nt_replica.primary_memory import PrimaryMemory
         from test_primary_own_sdk_request import Capi
-        memory=PrimaryMemory();address=0x6749cc0
-        memory.map(address,bytearray((0x24).to_bytes(8,'little')),name='controlled qualified stdio stage backing',initialized=True)
-        runtime=NS(memory=memory,image_base=0,request_transport=None)
-        epoch=object();issuer=NS(epoch=epoch);runtime._primary_allocator_issuer=issuer
-        region,offset=memory._span(address,8);birth=(memory,0,region,offset)
-        owner=NS(_state='open',_pid=os.getpid(),_thread=threading.get_native_id())
-        record=dict(runtime=runtime,state='complete',mode='controlled',owner=owner,issuer=issuer,epoch=epoch,birth=birth)
+        from test_primary_completed_options_worker import CompletedOptionsWorker
+        owner,runtime=CompletedOptionsWorker().fixture()
         observed=[]
         def stop(records,metadata,**kwargs):
             observed.append(kwargs['cipher_inputs']['formatter_options'])
             raise RuntimeError('stop after qualified options')
-        with patch.dict(options._BIRTHS,{id(memory):birth}),patch.dict(options._PHASES,{id(runtime):record}),patch('qq_nt_replica.primary_module_sync.backend',return_value='controlled'),patch('qq_nt_replica.primary_own_sdk_request._String.read',return_value=NS(value=lambda:b'')),patch('qq_nt_replica.primary_own_sdk_request._logger',return_value=1),patch('qq_nt_replica.primary_own_sdk_request.feature',return_value=1):
+        with patch('qq_nt_replica.primary_own_sdk_request._String.read',return_value=NS(value=lambda:b'')),patch('qq_nt_replica.primary_own_sdk_request._logger',return_value=1),patch('qq_nt_replica.primary_own_sdk_request.feature',return_value=1):
             component=OwnColdSdkRequestOwner(runtime,request_capi=Capi(),clock_inputs=dict(wall_seconds=lambda:1,monotonic_ns=lambda:1,clock_ns=lambda:1),random_environment=NS(random_bytes=lambda n:b'1234'),state17_owner=lambda:bytes(range(17)))
             with patch('qq_nt_replica.primary_own_sdk_request.encode_record_request',side_effect=stop):
                 with self.assertRaisesRegex(RuntimeError,'stop after qualified'):component.create_device_request(())
