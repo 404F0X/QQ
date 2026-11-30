@@ -96,7 +96,23 @@ def completed_heartbeat_audit(claim):
          (claim.source.f_locals['frame'], claim.handoff_region, 0x178)))
 
 
+def _device_request_owner(runtime):
+    from .primary_device_request import _DeviceRequestOwner
+    from .primary_direct_scopes import PrimaryDirectScope
+    owner=runtime.__dict__.get('_primary_device_request_owner')
+    scope=runtime.__dict__.get('_primary_direct_scope')
+    if (type(owner) is not _DeviceRequestOwner or owner.runtime is not runtime or
+            type(scope) is not PrimaryDirectScope or scope.runtime is not runtime or
+            scope.device_owner is not owner or not owner.valid()):
+        raise InputError('request CAPI requires its original running device callback')
+    owner.service._validate_execution_domain()
+    scope._require_live()
+    return owner
+
+
 def _current_request_owner(runtime):
+    if runtime.__dict__.get('_primary_device_request_owner') is not None:
+        return _device_request_owner(runtime)
     if runtime.__dict__.get('_primary_heartbeat_worker_owner') is not None:
         from .primary_feature4_worker import current_owner
         return current_owner(runtime)
@@ -111,8 +127,7 @@ def begin(capi):
     caller=sys._getframe(1)
     if caller.f_code is not _Capi.__init__.__code__ or caller.f_back.f_code is not produce.__code__:
         raise InputError('request CAPI ticket must originate in actual material production')
-    try:return provider.begin(capi)
-    except BaseException as error:provider.fail(error);raise
+    return provider.begin(capi)
 
 
 def check_use(capi,operation,phase,buffer=None,handle=_TOKEN):
@@ -159,12 +174,65 @@ def close(owner):
 
 
 class _Ticket:
-    def __init__(self,provider,capi,history,source,encoder,state,region):
+    def __init__(self,provider,capi,history,source,encoder,state,region,device=None):
         self.provider,self.capi,self.history=provider,capi,history
         self.source,self.encoder,self.state,self.region=source,encoder,state,region
         self.frame=capi.frame;self.active=True;self.current=None;self.buffers={}
         self.storage={}
-        self.regions=history.regions+((self.frame,region,0x4D8),state.f_locals['self'].frame_region)
+        self.device=device
+        if device is None:
+            self.regions=history.regions+((self.frame,region,0x4D8),state.f_locals['self'].frame_region)
+        else:
+            from .primary_worker_handoff import handoff,_configured
+            from .primary_worker_consumer import consume_records
+            self.handoff,self.configured,self.consumer=(_frame(code) for code in
+                (handoff.__code__,_configured.__code__,consume_records.__code__))
+            if self.handoff is None or self.configured is None or self.consumer is None:
+                raise InputError('device request CAPI requires its original encoding chain')
+            self.audit=self.handoff.f_locals.get('audit_claim')
+            self.scope=provider.runtime.__dict__.get('_primary_direct_scope')
+            self.lease,self.serial,self.generation=device.lease,device.serial,device.generation
+            memory=provider.memory
+            spans=((self.handoff.f_locals['frame'],0x178),
+                   (self.configured.f_locals['record'],0xB8),
+                   (self.consumer.f_locals['rbp']-0x80,0x298))
+            self.regions=((self.frame,region,0x4D8),state.f_locals['self'].frame_region)+tuple(
+                (address,memory._span(address,size)[0],size) for address,size in spans)
+            self.backings=tuple((item,item.data,item.initialized) for _,item,_ in self.regions)
+            self._check_device()
+
+    def _check_device(self):
+        from .primary_worker_handoff import handoff,_configured
+        from .primary_worker_consumer import consume_records
+        from .primary_request_audit_scope import _DeviceHandoffAuditClaim
+        r=self.provider.runtime;owner=self.device;source=self.handoff.f_locals
+        configured=self.configured.f_locals;consumer=self.consumer.f_locals;encode=self.encoder.f_locals
+        arguments=consumer.get('arguments');names=('receiver','tag','pointer','count','function','metadata','mode')
+        if (_device_request_owner(r) is not owner or owner.service is not self.provider.service or
+                r.__dict__.get('_primary_direct_scope') is not self.scope or self.scope.device_owner is not owner or
+                owner.lease is not self.lease or owner.serial!=self.serial or owner.generation!=self.generation or
+                self.lease.registrar is not self.provider.registrar or
+                self.provider.registrar.current_lease() is not self.lease or
+                _frame(handoff.__code__) is not self.handoff or _frame(_configured.__code__) is not self.configured or
+                _frame(consume_records.__code__) is not self.consumer or self.configured.f_back is not self.handoff or
+                source.get('runtime') is not r or configured.get('runtime') is not r or consumer.get('runtime') is not r or
+                consumer.get('caller')!='worker' or type(arguments) is not tuple or len(arguments)!=7 or
+                tuple(source.get(key) for key in names)!=arguments or
+                tuple(configured.get(key) for key in names)!=arguments or
+                configured.get('frame')!=source.get('frame') or configured.get('rbp')!=source.get('rbp') or
+                source.get('rbp')!=source.get('frame')+0x80 or
+                type(self.audit) is not _DeviceHandoffAuditClaim or source.get('audit_claim') is not self.audit or
+                self.audit.scope is not self.scope or self.audit.runtime is not r or self.audit.owner is not owner or
+                self.audit.serial!=self.serial or self.audit.generation!=self.generation or self.audit.active or
+                self.audit.stage!='complete' or not self.audit.status_completed or self.audit.source is not None or
+                self.scope._request_audit is not None or
+                encode.get('output')!=source['rbp']+0x10 or encode.get('payload')!=source['rbp']+0x80 or
+                encode.get('tag')!=source['tag'] or encode.get('status')!=source['rbp']+0x34 or
+                encode.get('metadata')!=configured['record']+0x48 or encode.get('extra_status')!=source['rbp']+4):
+            raise InputError('request CAPI original device owner/audit/encoding frame changed')
+        for region,data,known in self.backings:
+            if region.data is not data or region.initialized is not known:
+                raise InputError('request CAPI original device backing storage changed')
 
     def check(self,phase=None,buffer=None,handle=_TOKEN):
         from .primary_client_configuration_scope import require_owner
@@ -173,11 +241,6 @@ class _Ticket:
         p=self.provider;p.validate();h=self.history;r=p.runtime
         if (not self.active or not any(t is self for t in p.tickets) or self.capi.ticket is not self or
                 self.capi.runtime is not r or self.capi.frame!=self.frame or
-                _HISTORY.get(id(h.producer)) is not h or h.provider is not p or h.claim.active or
-                get_native_id()!=h.thread or r._main_generation!=h.generation or
-                h.owner.serial is not h.claim.serial or
-                _current_request_owner(r) is not h.owner or h.owner.producer is not h.producer or
-                h.owner.lease is not h.lease or not h.lease.active or h.lease.suspended or
                 _frame(produce.__code__) is not self.source or _frame(encode.__code__) is not self.encoder or
                 _frame(_MaterialState.produce.__code__) is not self.state or
                 self.source.f_locals.get('service') is not self.capi or
@@ -187,6 +250,17 @@ class _Ticket:
                 self.state.f_locals['self'].runtime is not r or
                 self.state.f_locals['self'].frame!=self.encoder.f_locals.get('frame')):
             raise InputError('request CAPI original material ticket/history/frame/lease changed')
+        if self.device is None:
+            if (_HISTORY.get(id(h.producer)) is not h or h.provider is not p or h.claim.active or
+                    get_native_id()!=h.thread or r._main_generation!=h.generation or
+                    h.owner.serial is not h.claim.serial or
+                    _current_request_owner(r) is not h.owner or h.owner.producer is not h.producer or
+                    h.owner.lease is not h.lease or not h.lease.active or h.lease.suspended):
+                raise InputError('request CAPI original material ticket/history/frame/lease changed')
+        else:
+            if h is not None:
+                raise InputError('device request CAPI cannot borrow client history')
+            self._check_device()
         actual,offset=r.memory._span(self.frame,0x4D8)
         if actual is not self.region or offset or actual.address!=self.frame or len(actual.data)!=0x4D8:
             raise InputError('request CAPI original material backing changed')
@@ -254,22 +328,30 @@ class _Provider:
     def begin(self,capi):
         from .primary_client_configuration_scope import require_owner
         from .primary_request_entry import _Capi,produce,encode,_MaterialState
-        self.validate();owner=_current_request_owner(self.runtime);producer=owner.producer
+        self.validate();owner=_current_request_owner(self.runtime)
+        from .primary_device_request import _DeviceRequestOwner
+        device=owner if type(owner) is _DeviceRequestOwner else None
+        from .primary_worker_handoff import handoff
+        producer=None if device is not None else owner.producer
         history=_HISTORY.get(id(producer));source=_frame(produce.__code__)
         encoder=_frame(encode.__code__);state=_frame(_MaterialState.produce.__code__)
         if (type(capi) is not _Capi or source is None or sys._getframe(2).f_code is not _Capi.__init__.__code__ or
                 source.f_locals.get('runtime') is not self.runtime or source.f_locals.get('frame')!=capi.frame or
-                history is None or history.producer is not producer or history.owner is not owner or
-                history.provider is not self or history.claim.active or encoder is None or state is None or
+                (device is None and (history is None or history.producer is not producer or history.owner is not owner or
+                    history.provider is not self or history.claim.active)) or encoder is None or state is None or
                 type(state.f_locals.get('self')) is not _MaterialState or
-                any(t.history is history for t in self.tickets)):
+                any((t.device is device and t.handoff is _frame(handoff.__code__)) if device is not None else t.history is history for t in self.tickets)):
             raise InputError('request CAPI requires its unique actual producer/audit/material chain')
         region,offset=self.memory._span(capi.frame,0x4D8)
         if offset or region.address!=capi.frame or len(region.data)!=0x4D8:
             raise InputError('request CAPI requires exact4D8 material source region')
-        ticket=_Ticket(self,capi,history,source,encoder,state,region)
-        self.tickets.append(ticket)
-        return ticket
+        ticket=_Ticket(self,capi,history,source,encoder,state,region,device)
+        try:
+            self.tickets.append(ticket)
+            return ticket
+        except BaseException as error:
+            if any(issued is ticket for issued in self.tickets):self.fail(error)
+            raise
 
     def _ticket(self,operation,phase,handle=None,buffer=None):
         from .primary_request_entry import _Capi

@@ -3038,7 +3038,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_request_capi.py",
       "source_sha256": "b0463c5b983185030429df765b2901714f4bba15c7a41e6d88667c885858b339",
-      "sha256": "cc28dd8dba5042d8ff05ef3709015194064ad2ace054452379d12f9a09b67fa0",
+      "sha256": "60a4f0bf2f90e432b50c2483fdf02cec491a27fa9b6c874f3dc4cfbfa6dfe255",
       "classification": "project_source",
       "origin": "MAT-SIGN-OWNED-REQUEST-CAPI/a1 first retained authored snapshot: owned-request-capi-a1/first-retained-source/primary_windows_request_capi.py"
     },
