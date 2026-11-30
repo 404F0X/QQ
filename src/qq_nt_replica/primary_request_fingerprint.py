@@ -151,18 +151,30 @@ def execute_program(scope, name, vm):
     from .primary_direct_scopes import _source_locals
     runtime = scope.runtime
     call = _source_locals(source_request_fingerprint.__code__, runtime)
-    if (call is None or not scope._valid_public() or
+    if scope.device_owner is not None:
+        scope._require_device_encoding_program(name)
+        device = True
+    else:
+        device = False
+    if (call is None or not (device or scope._valid_public()) or
             hashlib.sha256(vm.program.raw).hexdigest() != _PROGRAMS[name]):
         raise PrimarySemanticUnavailable('fingerprint reader lacks its genuine public Source operation')
+    if device:
+        region, offset = runtime.memory._span(call['frame'], 144)
+        if offset or region.address != call['frame'] or len(region.data) != 144:
+            raise PrimarySemanticUnavailable('device fingerprint lost its original request locals')
     if name == 'request-fingerprint':
         expected = (call['frame'], 32, call['frame'] + 16, 32, call['frame'] + 104)
-        if runtime._program_calls[-1]['arguments'] != expected:
+        if (runtime._program_calls[-1]['arguments'] != expected or
+                device and runtime._program_calls[-1]['hosts'] != PARENT_HOSTS):
             raise PrimarySemanticUnavailable('fingerprint reader arguments differ from Source facade')
     else:
         host = _source_locals(PrimaryRuntime.invoke.__code__, runtime, rva=0x1D2C690)
-        if (host is None or host.get('vm') is not runtime.vms[-2] or
+        if (len(runtime.vms) < 2 or len(runtime._program_calls) < 2 or
+                host is None or host.get('vm') is not runtime.vms[-2] or
                 runtime._program_calls[-1]['arguments'] !=
                 tuple(host['vm'].cells.value(index) for index in host['cells']) or
-                runtime._program_calls[-2]['name'] != 'request-fingerprint'):
+                runtime._program_calls[-2]['name'] != 'request-fingerprint' or
+                device and runtime._program_calls[-1]['hosts'] != NESTED_HOSTS):
             raise PrimarySemanticUnavailable('nested fingerprint reader lacks its actual parent host call')
     return vm.run(max_steps=1_000_000)

@@ -1496,6 +1496,56 @@ class PrimaryDirectScope:
                 runtime._execute_depth != 1 or runtime._execute_thread != self.thread):
             raise PrimarySemanticUnavailable('pre-Main material state lacks its original public source claim')
 
+    def _require_device_encoding_program(self, name):
+        from .primary_worker_consumer import consume_records
+        from .primary_worker_handoff import handoff, _configured
+        from .primary_request_entry import encode, _MaterialState
+        from .primary_request_fingerprint import source_request_fingerprint
+        from .primary_request_audit_scope import _DeviceHandoffAuditClaim
+        self._require_live()
+        runtime, owner = self.runtime, self.device_owner
+        if (name not in ('sdk-table-init', 'request-fingerprint', 'request-fingerprint-nested') or
+                not self._valid_device() or owner.service._runtime is not runtime or
+                owner.service._registrar.current_lease() is not owner.lease or runtime._active_failed):
+            raise PrimarySemanticUnavailable('device encoding requires its original live callback')
+        consumer, source, configured, encoder, fingerprint = (
+            _source_locals(code, runtime) for code in (consume_records.__code__, handoff.__code__,
+                _configured.__code__, encode.__code__, source_request_fingerprint.__code__))
+        if any(values is None for values in (consumer, source, configured, encoder, fingerprint)):
+            raise PrimarySemanticUnavailable('device encoding requires its actual Source request chain')
+        arguments = consumer.get('arguments')
+        names = ('receiver', 'tag', 'pointer', 'count', 'function', 'metadata', 'mode')
+        audit, state = source.get('audit_claim'), encoder.get('state')
+        rbp = source.get('rbp')
+        if (consumer.get('caller') != 'worker' or type(arguments) is not tuple or len(arguments) != 7 or
+                tuple(source.get(key) for key in names) != arguments or
+                tuple(configured.get(key) for key in names) != arguments or
+                type(rbp) is not int or rbp != source.get('frame', 0) + 0x80 or
+                configured.get('frame') != source.get('frame') or configured.get('rbp') != rbp or
+                type(audit) is not _DeviceHandoffAuditClaim or audit.scope is not self or audit.owner is not owner or
+                audit.runtime is not runtime or
+                audit.serial != owner.serial or audit.generation != owner.generation or audit.active or
+                audit.stage != 'complete' or not audit.status_completed or audit.source is not None or
+                self._request_audit is not None or type(state) is not _MaterialState or
+                state.runtime is not runtime or state.frame != encoder.get('frame') or
+                tuple(encoder.get(key) for key in ('output', 'payload', 'tag', 'status', 'metadata', 'extra_status')) !=
+                (rbp + 0x10, rbp + 0x80, source.get('tag'), rbp + 0x34, configured['record'] + 0x48, rbp + 4) or
+                runtime.locks.get(runtime.image_base + 0x677D048, 0) < 1):
+            raise PrimarySemanticUnavailable('device encoding lost its original handoff/encoder state')
+        address, region, size = state.frame_region
+        actual, offset = runtime.memory._span(address, size)
+        if (actual is not region or offset or size != 0x448 or region.address != address or
+                len(region.data) != size):
+            raise PrimarySemanticUnavailable('device encoding lost its original encoder backing')
+        # The readers retain their own exact arguments/hosts/parent-VM checks.
+        # Device callbacks enter encoding outside a VM; only the nested reader
+        # may add a second program beneath the original fingerprint reader.
+        calls = runtime._program_calls
+        expected = ('request-fingerprint', name) if name == 'request-fingerprint-nested' else (name,)
+        if (tuple(call['name'] for call in calls) != expected or
+                runtime._execute_depth != len(expected) or runtime._execute_thread != self.thread):
+            raise PrimarySemanticUnavailable('device encoding has a foreign program parent')
+
     def execute_program(self, name, vm):
         self._require_live()
         runtime = self.runtime
@@ -1526,7 +1576,9 @@ class PrimaryDirectScope:
         if self.device_owner is not None:
             from .primary_request_audit_scope import _DeviceHandoffAuditClaim
             handoff_audit = type(self._request_audit) is _DeviceHandoffAuditClaim
-            if (not self._valid_device() or (name not in ('device-records', 'device-mix') and
+            if name in ('sdk-table-init', 'request-fingerprint', 'request-fingerprint-nested'):
+                self._require_device_encoding_program(name)
+            elif (not self._valid_device() or (name not in ('device-records', 'device-mix') and
                     (name not in ('status-audit', 'material-state') or not handoff_audit or
                      not self._request_audit.valid()))):
                 raise PrimarySemanticUnavailable('device callback does not authorize this program: ' + name)

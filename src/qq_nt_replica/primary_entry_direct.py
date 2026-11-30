@@ -56,7 +56,13 @@ def _authorize(vm, name):
             not runtime.vms or runtime.vms[-1] is not vm):
         raise PrimarySemanticUnavailable('entry family requires its actual public initialized reader')
     scope._require_live()
-    if not scope._valid_public():
+    if name == 'sdk-table-init' and scope.device_owner is not None:
+        scope._require_device_encoding_program(name)
+        hosts = tuple(vm.cells.value(cell) for cell in vm.program.host_cells)
+        if hosts != tuple(runtime.image_base + rva for rva in
+                          (0x677DFB0, 0x1D2CDD4, 0x618CB00, 0x3EB1FE0, 0x3EB2680)):
+            raise PrimarySemanticUnavailable('device SDK table has a foreign initializer host bank')
+    elif not scope._valid_public():
         raise PrimarySemanticUnavailable('entry family lacks its original public owner')
     reader = _source_frame(PrimaryRuntime._execute_program.__code__, runtime)
     if (reader is None or reader.get('vm') is not vm or reader.get('name') != name or
