@@ -136,7 +136,9 @@ class WindowsSDKThreadService(WorkerObservations):
         if runtime is not self._runtime:
             return False
         if name == 'Sleep':
-            return runtime.__dict__.get('_primary_client_configuration_owner') is not None
+            from .primary_client_configuration import _host
+            from .primary_client_configuration_scope import _frame
+            return _frame(_host.__code__, runtime) is not None
         if name == 'GetModuleHandleExW':
             return arguments == (4, runtime.image_base + 0x7879A0)
         if name == 'CreateThread':

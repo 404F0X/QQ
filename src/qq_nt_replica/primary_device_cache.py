@@ -139,26 +139,57 @@ def crypt(runtime, key, key_length, destination, capacity, source, length, *, de
     return 0
 
 
+_CACHE_FOLDER_FORMAT = '%s\\Tencent\\libsdk\\\0'.encode('utf-16-le')
+
+
+def _cache_format_context(runtime):
+    memory,base=runtime.memory,runtime.image_base
+    return (memory.load(base+0x6749CC0,8),memory.load(base+0x6D8E630,4),
+            _terminated(runtime,base+0x4904E18,2))
+
+
+def _project_cache_folder(result, raw, context):
+    if not isinstance(raw, bytes) or len(raw) > 520 or len(raw) & 1:
+        raise InputError('device cache folder query requires bounded raw UTF16 effects')
+    if result & 0x80000000:
+        return b'', 0
+    terminator = next((i for i in range(0, len(raw), 2) if raw[i:i + 2] == b'\0\0'), None)
+    if terminator is None:
+        raise UnknownMemory('successful device cache folder query has no observed UTF16 terminator')
+    if type(context) is not tuple or len(context)!=3:
+        raise InputError('device cache path requires its actual formatting context')
+    options,locale_selector,template=context
+    if (type(options) is not int or not 0<=options<1<<64 or type(locale_selector) is not int or
+            not 0<=locale_selector<=0xFFFFFFFF or template!=_CACHE_FOLDER_FORMAT):
+        raise PrimarySemanticUnavailable('device cache path format/context is outside its fixed source domain')
+    if options in (4,0x24):
+        # Both secure-wrapper count and capacity are260. The shared parser's
+        # option4 branch copies WCHAR units without a locale conversion.
+        directory=raw[:terminator]
+    elif options==0 and locale_selector==0:
+        # Retain the observed zero-options narrow interpretation of this actual
+        # WCHAR buffer; each pre-NUL byte is widened, not reinterpreted as UTF16.
+        narrow=raw[:terminator+2].split(b'\0',1)[0]
+        directory=b''.join(bytes((value,0)) for value in narrow)
+    else:
+        raise PrimarySemanticUnavailable('device cache printf option/locale branch is not modeled')
+    value=directory+template[4:-2]
+    if len(value)//2>=260:
+        # 3E6EB98 has distinct count/error side effects. Do not invent its
+        # invalid-parameter/errno path or a completed negative formatter call.
+        raise PrimarySemanticUnavailable('device cache secure path overflow requires its actual CRT error effects')
+    return value,1
+
+
 def _folder(runtime):
     result, raw = _observe(runtime, 'SHGetFolderPathW', (0, 26, 0, 0, 260))
     if not isinstance(raw, bytes) or len(raw) > 520 or len(raw) & 1:
         raise InputError('device cache folder query requires bounded raw UTF16 effects')
-    if result & 0x80000000:
-        return _WideString.construct(runtime, b''), 0
-    terminator = next((i for i in range(0, len(raw), 2) if raw[i:i + 2] == b'\0\0'), None)
-    if terminator is None:
+    if not result & 0x80000000 and not any(raw[i:i+2]==bytes(2) for i in range(0,len(raw),2)):
         raise UnknownMemory('successful device cache folder query has no observed UTF16 terminator')
-    memory, base = runtime.memory, runtime.image_base
-    if memory.load(base + 0x6749CC0, 8) or memory.load(base + 0x6D8E630, 4):
-        raise PrimarySemanticUnavailable('device cache path requires its observed default CRT formatting state')
-    template = _terminated(runtime, base + 0x4904E18, 2)[:-2].decode('utf-16-le')
-    if template.count('%s') != 1 or '%' in template.replace('%s', ''):
-        raise PrimarySemanticUnavailable('device cache path format requires recovered wide printf conversions')
-    narrow = raw[:terminator + 2].split(b'\0', 1)[0]
-    value = template.replace('%s', ''.join(chr(x) for x in narrow)).encode('utf-16-le')
-    if len(value) >= 520:
-        raise PrimarySemanticUnavailable('device cache path formatting overflow requires its actual CRT error effects')
-    return _WideString.construct(runtime, value, max(20, len(value) // 2) if len(value) > 20 else None), 1
+    context=None if result & 0x80000000 else _cache_format_context(runtime)
+    value,result=_project_cache_folder(result,raw,context)
+    return _WideString.construct(runtime, value, max(20, len(value) // 2) if len(value) > 20 else None), result
 
 
 def cache_filename(runtime, manager, destination):

@@ -127,7 +127,7 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
                     host2252_final_f_retry=False, host2252_f_read_budget=4096,
                     host2252_pair_m_retry=False, host2252_pair_m_read_budget=4096,
                     host2252_control_m=False, independent_provider_metadata=None, common_guid=None,
-                    allow_qqprotect_registry=False, allow_capi_creation=False,
+                    allow_qqprotect_registry=False, allow_capi_creation=False, allow_source_cache_write=False,
                     request_transport=None, construction_setup=None, display_environment='independent_windows', outer_login_config=None, outer_sync_permit=None, own_business_config=None):
     business = None
     if own_business_config is not None:
@@ -156,6 +156,8 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
         raise InputError('WINDOWS_SIGNER_CONSTRUCTION_SETUP')
     if type(allow_capi_creation) is not bool:
         raise InputError('CAPI_CREATION_OPT_IN_BOOL')
+    if type(allow_source_cache_write) is not bool:
+        raise InputError('SOURCE_CACHE_WRITE_OPT_IN_BOOL')
     if type(allow_qqprotect_registry) is not bool:
         raise InputError('QQPROTECT_REGISTRY_OPT_IN_BOOL')
     if type(primary_backend) is not str or primary_backend not in ('reference', 'direct'):
@@ -171,6 +173,7 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
     owner = object.__new__(WindowsSigner)
     owner._initialize(storage, host_profile_string, initial_stack)
     owner._allow_qqprotect_registry = allow_qqprotect_registry
+    owner._allow_source_cache_write = allow_source_cache_write
     try:
         if ownimage_module is not None:
             owner._ownimage_module = WindowsOwnImageModule(ownimage_module)
@@ -191,7 +194,8 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
                                                       allow_qqprotect_registry=owner._allow_qqprotect_registry)
         owner._provider = WindowsProviderObservations(owner._caller)
         owner._refresh = WindowsWorkerObservations(owner._provider)
-        owner._files = WindowsDeviceFileObservations(storage, owner._refresh)
+        owner._files = WindowsDeviceFileObservations(storage, owner._refresh,
+            allow_source_cache_write=owner._allow_source_cache_write)
         owner._registrar = GuestExitRegistrar()
         owner._core_observations = WindowsCoreObservations(tap=raw_event_tap)
         process_path, cursor, stack_paths = owner._host_environment()
@@ -293,6 +297,7 @@ class WindowsSigner:
 
     def _initialize(self, storage, host_profile_string, initial_stack):
         self._allow_qqprotect_registry = False
+        self._allow_source_cache_write = False
         self._storage_root = storage
         self._profile_hash = hashlib.sha256(host_profile_string).hexdigest()
         self._stack_kind = 'unknown' if initial_stack is None else 'explicit owned16-byte preimage'
@@ -317,6 +322,7 @@ class WindowsSigner:
         self._worker_system_records_pending = []
         self._worker_hardware_pending = []
         self._worker_process_records_pending = []
+        self._worker_files_pending = []
         self._supplied_environment = None
         self._independent_setup = None
 
@@ -372,7 +378,8 @@ class WindowsSigner:
                 allow_qqprotect_registry=self._allow_qqprotect_registry)
             provider = WindowsProviderObservations(caller, source=self._factory.source)
             refresh = WindowsWorkerObservations(provider)
-            files = WindowsDeviceFileObservations(self._storage_root, refresh)
+            files = WindowsDeviceFileObservations(self._storage_root, refresh,
+                allow_source_cache_write=self._allow_source_cache_write)
             process_records = WindowsDeviceProcessRecordObservations(files)
             hardware = WindowsDeviceHardwareObservations(process_records)
             system_records = WindowsSystemRecordObservations(hardware,
@@ -414,8 +421,13 @@ class WindowsSigner:
                                 row.get('completion') == 'unknown' for row in files.cleanup_records)):
                             raise PrimarySemanticUnavailable('native worker file cleanup remains unresolved')
                     except BaseException as error:
+                        if resource is files:
+                            self._worker_files_pending.append((files, refresh, provider, caller))
                         errors.append(error)
             if errors:
+                original = sys.exception()
+                if original is not None:
+                    errors.insert(0, original)
                 raise BaseExceptionGroup('native worker observation cleanup failed', errors)
 
     def _check_owner(self):
@@ -659,6 +671,11 @@ class WindowsSigner:
                 raise PrimarySemanticUnavailable('native worker process record observation domain cleanup remains unresolved')
             attempt('worker_process_records', retained_process_records)
             return errors
+        if self._worker_files_pending:
+            def retained_files():
+                raise PrimarySemanticUnavailable('native worker file observation domain cleanup remains unresolved')
+            attempt('worker_files', retained_files)
+            return errors
         if self._registrar is not None:
             if self._threads is not None:
                 if not attempt('heartbeat_joined_cleanup', self._threads.finish_heartbeat_close):
@@ -864,6 +881,7 @@ class WindowsSigner:
                  'retained_worker_wmi_domains': len(self._worker_wmi_pending),
                  'retained_worker_hardware_domains': len(self._worker_hardware_pending),
                  'retained_worker_process_record_domains': len(self._worker_process_records_pending),
+                 'retained_worker_file_domains': len(self._worker_files_pending),
                  'retained_worker_system_record_domains': len(self._worker_system_records_pending),
                  'crt': None if self._crt is None else self._crt.snapshot(),
                  'operation_error': None if self._operation_failure is None else _error_summary(self._operation_failure),

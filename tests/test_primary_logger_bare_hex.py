@@ -32,6 +32,44 @@ class ColdRepair(unittest.TestCase):
         with patch.object(log,'feature',return_value=1):
             self.assertIsNone(log.log(r,b'file.cc',1,b'IW initialize : 0x%x',b'tag',2,0x80004005))
         self.assertIn(b'IW initialize : 0x80004005',seen[0][0])
+    def test_registry_lstatus_long_template_pointer_and_sink(self):
+        r=self.fixture();m=r.memory;b=r.image_base
+        name=b'installStatus';pointer=r._operator_new(len(name)+1)
+        m.write(pointer,name+b'\0',source='MODEL registry value name')
+        template=b'delete %s, error: %ld';expected=b'delete installStatus, error: 2'
+        for options in (0,0x18,0x24):
+            with self.subTest(options=options):
+                m.store(b+0x6749CC0,options,8,source='MODEL actual printf options')
+                actual=log._format(r,template,(pointer,2))
+                self.assertEqual(actual,expected)
+                self.assertEqual(len(actual),30)
+        seen=[];target=0x12345;m.store(b+0x677BD88,target,8,source='MODEL logger callback')
+        r.logger_output=log.LoggerOutput(target,lambda *args:seen.append(args) or ())
+        with patch.object(log,'feature',return_value=1):
+            self.assertIsNone(log.log(r,b'win_regedit.cpp',114,template,b'tag',2,pointer,2))
+        self.assertTrue(seen[0][0].endswith(expected))
+        r._free_allocation(pointer)
+
+    def test_long_signed32_count_and_finite_domain_remains_strict(self):
+        from qq_nt_replica.primary_vm import PrimarySemanticUnavailable
+        from qq_nt_replica.primary_memory import UnknownMemory
+        r=self.fixture();m=r.memory;b=r.image_base
+        cases=((-1,b'-1',2),(0x80000000,b'-2147483648',11),
+               (0xFFFFFFFF,b'-1',2),(0x100000002,b'2',1),
+               (0xFFFFFFFF80000000,b'-2147483648',11),(0x7FFFFFFF,b'2147483647',10))
+        for options in (0x18,0x24):
+            m.store(b+0x6749CC0,options,8,source='MODEL actual printf options')
+            for argument,want,count in cases:
+                with self.subTest(options=options,argument=argument):
+                    actual=log._format(r,b'%ld',(argument,))
+                    self.assertEqual((actual,len(actual)),(want,count))
+            for arguments in ((),(None,),(True,),(2.0,),(b'2',)):
+                with self.subTest(options=options,arguments=arguments):
+                    with self.assertRaises(UnknownMemory):log._format(r,b'%ld',arguments)
+            for template in (b'%lx',b'%ls',b'%lld',b'%li',b'%lu',b'%+ld',b'% ld',b'%0ld',b'%2ld',b'%.2ld'):
+                with self.subTest(options=options,template=template):
+                    with self.assertRaises(PrimarySemanticUnavailable):log._format(r,template,(2,))
+
     def test_request_constructor_tree_upper_family_and_long_strings(self):
         r=self.fixture();m=r.memory;b=r.image_base
         def invoke(runtime,rva,*values):
