@@ -164,13 +164,13 @@ def _pending(service, witness):
         raise PrimarySemanticUnavailable('device request pending record or business callback changed')
 
 
-def callback_witness(service):
+def _sending_owner(service):
+    """Borrow the running Source owner, without issuing a pump receipt."""
     from .primary_request_transport import RequestTransportBinding, dispatch
     runtime = service._runtime
     owner = runtime.__dict__.get('_primary_device_request_owner')
     scope = runtime.__dict__.get('_primary_direct_scope')
     if (type(owner) is not _DeviceRequestOwner or owner.service is not service or not owner.valid() or
-            owner.grant is not None or owner.row.get('continuation_kind') != 'request' or
             scope is None or scope.device_owner is not owner or not scope._valid_device()):
         raise PrimarySemanticUnavailable('outbound device request requires its real running callback owner')
     source, sending = None, None
@@ -182,11 +182,60 @@ def callback_witness(service):
             source = frame.f_locals
             break
         frame = frame.f_back
-    row = owner.row
     if (source is None or sending is None or sending.get('self') is not runtime.request_transport or
             source.get('binding') is not runtime.request_transport or
-            sending.get('sequence') != source.get('sequence') or row.get('_outbound_witness') is not None):
+            sending.get('sequence') != source.get('sequence')):
         raise PrimarySemanticUnavailable('outbound device request lacks its one actual transport send frame')
+    return owner
+
+
+def _completed_sender(owner, host):
+    """Recheck the completed batch using retained traces, never freed callables."""
+    service, runtime, row, batch = owner.service, owner.runtime, owner.row, owner.state
+    if (host._threads is not service or host._registrar is not service._registrar or
+            host._signer.runtime is not runtime or service._runtime is not runtime or
+            host._state != 'open' or host._busy or host._signer.failed or
+            service._closed or service._closing or service._failure is not None or
+            service._active_owner or service._execution.locked() or service._execution_tid is not None or
+            owner.active or runtime._active_main is not None or runtime._active_failed or
+            runtime._execute_depth or runtime._program_calls or
+            runtime.__dict__.get('_primary_device_request_owner') is not None or
+            runtime.__dict__.get('_primary_direct_scope') is not None or _device_row(service) is not row):
+        raise PrimarySemanticUnavailable('device pending sender has not returned to its idle original owner')
+    entry = _park(service, row)
+    if (runtime.worker_batch_states.get(row['task']) is not batch or batch.phase != 'complete' or
+            batch.call_pending or batch.failure is not None or batch.cleanup is None or
+            batch.cleanup.phase != 'complete' or batch.cleanup.failure is not None or
+            batch.cleanup.call_pending or owner.node not in batch.invoked_nodes or
+            entry.local_list != batch.local_list or row.get('_device_drain_grant') is not None):
+        raise PrimarySemanticUnavailable('device pending sender lost its completed Source batch')
+    grant = owner.grant
+    if grant is not None:
+        if (type(grant) is not _DeviceDrainGrant or grant.active or grant.batch is not batch or grant.entry is not entry or
+                grant.ticket[2] != 'drain' or row.get('continuation_kind') != 'drain' or
+                row.get('consumed_ticket') != grant.ticket[0] or row['thread_id'] != grant.ticket[1] or
+                entry.iterations != grant.parked[1] + 1 or entry.frame != grant.parked[4] or
+                entry.local_list != grant.parked[5]):
+            raise PrimarySemanticUnavailable('device pending sender lost its consumed drain grant')
+    else:
+        receipt = row.get('_request_receipt')
+        if (type(receipt) is not _DeviceRequestPumpReceipt or not receipt.parked or not receipt.batch_completed or
+                row.get('continuation_kind') != 'request' or
+                receipt.request_ticket != row.get('_request_ticket') or
+                receipt.request_ticket != row.get('consumed_ticket') or owner.node != row.get('_request_node')):
+            raise PrimarySemanticUnavailable('device pending sender lost its original pump checkpoint')
+
+
+def callback_witness(service):
+    owner = _sending_owner(service)
+    runtime, row = owner.runtime, owner.row
+    if (owner.grant is not None or row.get('continuation_kind') != 'request' or
+            row.get('_outbound_witness') is not None):
+        raise PrimarySemanticUnavailable('outbound device receipt requires its one original request pump')
+    # Locate the actual dispatch again for the legacy pump receipt.
+    from .primary_client_configuration_scope import _frame
+    from .primary_request_transport import dispatch
+    source = _frame(dispatch.__code__, runtime).f_locals
     witness = _DeviceRequestCallbackReceipt(source['sequence'], service, runtime, row, source['node'],
         source['record'], runtime.memory.load(source['record'] + 168, 8), row['_request_ticket'], runtime._main_generation)
     _pending(service, witness)

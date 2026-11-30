@@ -87,6 +87,10 @@ def insert_record(runtime, address, output, pair, *, cstring=False):
     pointer,inserted = _link_record(runtime,address,node)
     memory.store(output,pointer,8,source='1D3DB90.record_result')
     memory.store(output+8,inserted,1,source='1D3DB90.record_inserted')
+    if inserted==1 and pointer==node and address==runtime.image_base+0x6751D98 and memory.load(node+40,1)&1:
+        from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+        if type(getattr(runtime,'_primary_allocator_issuer',None)) is WindowsAllocatorIssuer:
+            runtime._custom_allocator_backend.publish_record_tree_payload(node)
     return output
 
 

@@ -92,7 +92,7 @@ class NormalSdkTransport:
         with self._lock:
             if self._closed or self._owner is None or receiver != self._receiver or command not in _COMMANDS:
                 raise InputError('NORMAL_SDK_OUTBOUND_CLOSED_UNBOUND_OR_COMMAND')
-            snapshot = capture_pending_request(self._runtime, receiver, command, body, sdk_sequence)
+            snapshot = capture_pending_request(self._runtime, receiver, command, body, sdk_sequence, owner=self._owner)
             if any(item.snapshot.sdk_sequence == snapshot.sdk_sequence for item in self._queue):
                 raise InputError('NORMAL_SDK_PENDING_SEQUENCE_COLLISION')
             self._queue.append(_Pending(snapshot))

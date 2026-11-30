@@ -203,6 +203,143 @@ def _adapter_cache_free(runtime, pointer, upper_record):
     memory._assert_no_native_pin(pointer,size)
 
 
+@dataclass(frozen=True)
+class _RecordTreeLifetime:
+    runtime: object
+    selector: object
+    epoch: object
+    issuer: object
+    owner: object
+    registrar: object
+    exit_record: object
+    header: tuple
+    node: int
+    node_region: object
+    node_backing: object
+    payload_backing: object
+    descriptor: tuple
+    upper_record: tuple
+    storage_record: object
+
+
+def _record_tree_membership(runtime,node,header):
+    memory=runtime.memory;head=runtime.image_base+0x6751D98
+    region,offset,backing=header
+    actual,observed=memory._span(head,24)
+    if actual is not region or observed!=offset or region.data is not backing:
+        raise InputError('global record tree header backing changed')
+    root,count=memory.load(head+8,8),memory.load(head+16,8)
+    if not root or not 1<=count<=4096:raise InputError('global record tree has invalid root/count')
+    # Parent links remain live during source postorder destruction. Children of
+    # an ancestor may already be freed; never traverse those sibling subtrees.
+    current=node;seen=set()
+    for _ in range(count):
+        if current in seen:raise InputError('global record tree parent cycle')
+        seen.add(current)
+        actual,observed=memory._span(current,64)
+        if observed or actual.address!=current or len(actual.data)!=64 or runtime.allocations.get(current)!=64:
+            raise InputError('global record tree node is not its live source allocation')
+        parent=memory.load(current+16,8)
+        if current==root:
+            if parent!=head+8:raise InputError('global record tree root parent changed')
+            return
+        if parent==head+8:raise InputError('record node belongs to another root')
+        actual,observed=memory._span(parent,64)
+        if observed or runtime.allocations.get(parent)!=64:
+            raise InputError('global record tree parent is not live')
+        if int(memory.load(parent,8)==current)+int(memory.load(parent+8,8)==current)!=1:
+            raise InputError('global record tree parent/child link changed')
+        current=parent
+    raise InputError('record node does not reach its bounded global tree root')
+
+
+def _record_tree_payload_free(runtime,pointer,upper_record):
+    from . import primary_device_records as records
+    from .primary_logger import _String
+    from .primary_host_services import GuestExitRegistrar,_ExecutionLease
+    from .primary_sign_lifecycle import _CloseDirectOwner
+    from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+    from .primary_windows_signer import WindowsSigner
+    backend=runtime._custom_allocator_backend
+    region,size,epoch,thread,family=upper_record
+    lifetime=getattr(region,'_record_tree_lifetime',None)
+    issuer=getattr(runtime,'_primary_allocator_issuer',None)
+    if (type(lifetime) is not _RecordTreeLifetime or lifetime.runtime is not runtime or
+            lifetime.selector is not backend.source or lifetime.epoch is not epoch or epoch is not backend.source.epoch or
+            lifetime.upper_record is not upper_record or backend.records.get(pointer) is not upper_record or
+            type(issuer) is not WindowsAllocatorIssuer or lifetime.issuer is not issuer or
+            issuer.owner is not lifetime.owner or issuer.registrar is not lifetime.registrar):
+        raise CustomDomainUnsupported('unproved global record payload lifetime')
+    issuer.validate()
+    owner,registrar=lifetime.owner,lifetime.registrar
+    lease=registrar.current_lease();close=getattr(runtime,'_primary_close_direct_owner',None)
+    if (type(owner) is not WindowsSigner or owner._thread!=threading.get_native_id() or
+            type(registrar) is not GuestExitRegistrar or registrar._runtime is not runtime or
+            registrar._lifecycle!='closing' or type(lease) is not _ExecutionLease or
+            lease.registrar is not registrar or not lease.closing or not lease.active or
+            lease.suspended or lease.thread_id!=owner._thread or
+            type(close) is not _CloseDirectOwner or close.runtime is not runtime or close.signer is not backend.signer or
+            close.windows is not owner or close.registrar is not registrar or not close.valid()):
+        raise CustomDomainUnsupported('global record payload lacks its creator close lease')
+    exit_record=lifetime.exit_record
+    if (exit_record.address!=runtime.image_base+0xBEE430 or exit_record.status!='invoking' or
+            sum(item is exit_record for item in registrar._records)!=1 or
+            sum(item.address==exit_record.address for item in registrar._records)!=1):
+        raise CustomDomainUnsupported('global record payload lacks its original exit invocation')
+    frame=sys._getframe(1)
+    while frame is not None and frame.f_code is not _CustomBackend._dispatch.__code__:frame=frame.f_back
+    if (frame is None or frame.f_locals.get('self') is not backend or frame.f_locals.get('rva')!=0xB75029 or
+            tuple(frame.f_locals.get('values',()))!=(pointer,)):
+        raise CustomDomainUnsupported('global record payload requires source upper delete')
+    frame=frame.f_back
+    for code in (_String.destroy.__code__,records._destroy_record_tree.__code__,records.invoke.__code__,GuestExitRegistrar.close.__code__):
+        while frame is not None and frame.f_code is not code:frame=frame.f_back
+        if frame is None:raise CustomDomainUnsupported('global record payload requires its source destructor chain')
+        local=frame.f_locals
+        if code is _String.destroy.__code__:
+            value=local.get('self')
+            if type(value) is not _String or value.runtime is not runtime or tuple(value.get(offset,8) for offset in (0,8,16))!=lifetime.descriptor:
+                raise InputError('global record payload has another destroying String')
+        elif code is records._destroy_record_tree.__code__:
+            if local.get('runtime') is not runtime or local.get('node')!=lifetime.node:
+                raise CustomDomainUnsupported('global record payload has another destroying node')
+        elif code is records.invoke.__code__:
+            if local.get('runtime') is not runtime or local.get('rva')!=0xBEE430 or tuple(local.get('values',())):
+                raise CustomDomainUnsupported('global record payload has another source exit callee')
+        elif local.get('self') is not registrar or local.get('record') is not exit_record:
+            raise CustomDomainUnsupported('global record payload has another registrar loop record')
+        frame=frame.f_back
+    memory=runtime.memory;node=lifetime.node
+    actual,offset=memory._span(node,64)
+    if actual is not lifetime.node_region or offset or actual.data is not lifetime.node_backing:
+        raise InputError('global record payload node backing changed')
+    if tuple(memory.load(node+40+offset,8) for offset in (0,8,16))!=lifetime.descriptor:
+        raise InputError('global record payload String descriptor changed')
+    actual,offset=memory._span(pointer,size)
+    if actual is not region or offset or region.address!=pointer or region.data is not lifetime.payload_backing or len(region.data)!=size:
+        raise InputError('global record payload backing changed')
+    _record_tree_membership(runtime,node,lifetime.header)
+    if family=='CUSTOM':
+        lower=backend.storage.live.get(pointer)
+        if lower is not lifetime.storage_record or lower is None or lower[:4]!=upper_record[:4] or lower[4:]!=(0xB75000,0):
+            raise InputError('global record payload custom ownership changed')
+        backend.storage._validate()
+    elif family!='CRT' or lifetime.storage_record is not None or runtime.allocations.get(pointer)!=size:
+        raise InputError('global record payload allocation family changed')
+    for address,extent in ((pointer,size),(node,64),(runtime.image_base+0x6751D98,24)):
+        memory._assert_no_native_pin(address,extent)
+
+
+def _cross_thread_free(runtime,pointer,upper_record):
+    region=upper_record[0]
+    record_lifetime=getattr(region,'_record_tree_lifetime',None)
+    if record_lifetime is None:
+        return _adapter_cache_free(runtime,pointer,upper_record)
+    if type(record_lifetime) is not _RecordTreeLifetime or getattr(region,'_adapter_cache_lifetime',None) is not None:
+        raise CustomDomainUnsupported('ambiguous global allocation lifetime')
+    return _record_tree_payload_free(runtime,pointer,upper_record)
+
+
 class _OwnedStorage:
     """Custom-family opaque storage; never calls or records source lower CRT."""
     def __init__(self,runtime,selector,hooks,supplier):
@@ -243,7 +380,7 @@ class _OwnedStorage:
         if thread!=threading.get_ident():
             upper=self.runtime._custom_allocator_backend.records.get(pointer)
             if upper is None:raise CustomDomainUnsupported('unproved cross-thread free transfer',mode)
-            _adapter_cache_free(self.runtime,pointer,upper)
+            _cross_thread_free(self.runtime,pointer,upper)
         actual,offset=self.runtime.memory._span(pointer,size)
         if actual is not region or offset:raise InputError('custom allocation region identity changed')
         self.runtime.memory._assert_no_native_pin(pointer,size)
@@ -288,7 +425,7 @@ class _CustomBackend:
         if record is None:raise InputError('upper delete requires its actual upper allocation family')
         region,size,epoch,thread,family=record
         if epoch is not self.source.epoch:raise CustomDomainUnsupported('unproved upper free ownership transfer')
-        if thread!=threading.get_ident():_adapter_cache_free(self.runtime,pointer,record)
+        if thread!=threading.get_ident():_cross_thread_free(self.runtime,pointer,record)
         actual,offset=self.runtime.memory._span(pointer,size)
         if actual is not region or offset or (family=='CRT') is not crt:raise InputError('upper free region/selection/family changed')
         self.runtime.memory._assert_no_native_pin(pointer,size)
@@ -347,6 +484,60 @@ class _CustomBackend:
             # upper/lower publication check succeeds, without rewriting records.
             region._adapter_cache_lifetime=_AdapterCacheLifetime(runtime,self.source,epoch,issuer,owner,registrar,
                 matches[0],(header,header_offset,header.data),region.data,record,lower)
+        finally:self.operation.release()
+
+    def publish_record_tree_payload(self,node):
+        from .primary_device_records import insert_record
+        from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+        from .primary_windows_signer import WindowsSigner
+        from .primary_host_services import GuestExitRegistrar,_ExitRecord
+        runtime=self.runtime;memory=runtime.memory;head=runtime.image_base+0x6751D98
+        frame=sys._getframe(1);issuer=getattr(runtime,'_primary_allocator_issuer',None)
+        if (frame.f_code is not insert_record.__code__ or frame.f_locals.get('runtime') is not runtime or
+                frame.f_locals.get('address')!=head or frame.f_locals.get('node')!=node or
+                frame.f_locals.get('pointer')!=node or frame.f_locals.get('inserted')!=1 or
+                type(issuer) is not WindowsAllocatorIssuer or runtime._custom_allocator_backend is not self):
+            raise InputError('global record payload requires its actual new source publication')
+        if not self.operation.acquire(False):raise CustomDomainUnsupported('concurrent record payload publication')
+        try:
+            if self.closed:raise InputError('upper allocator backend is retired')
+            issuer.validate();owner,registrar=issuer.owner,issuer.registrar
+            if (type(owner) is not WindowsSigner or owner._signer is not self.signer or
+                    type(registrar) is not GuestExitRegistrar or registrar._runtime is not runtime or
+                    not registrar._bound or registrar._lifecycle!='open'):
+                raise InputError('global record payload lost its source owner')
+            matches=[item for item in registrar._records if item.address==runtime.image_base+0xBEE430]
+            if len(matches)!=1 or type(matches[0]) is not _ExitRecord or matches[0].status!='pending':
+                raise InputError('global record payload lacks its unique pending source destructor')
+            header,header_offset=memory._span(head,24);header=(header,header_offset,header.data)
+            _record_tree_membership(runtime,node,header)
+            node_region,offset=memory._span(node,64)
+            if offset or node_region.address!=node or len(node_region.data)!=64:
+                raise InputError('global record payload requires exact source node backing')
+            descriptor=tuple(memory.load(node+40+offset,8) for offset in (0,8,16))
+            capacity,length,pointer=descriptor
+            record=self.records.get(pointer)
+            if not capacity&1 or record is None:raise InputError('global record payload requires its long upper String allocation')
+            region,size,epoch,thread,family=record
+            actual,offset=memory._span(pointer,size)
+            if (actual is not region or offset or region.address!=pointer or len(region.data)!=size or
+                    size!=(capacity&~1) or not 0<=length<size or epoch is not self.source.epoch or
+                    thread!=threading.get_ident() or (family=='CRT') is not issuer.choose(runtime) or
+                    getattr(region,'_record_tree_lifetime',None) is not None or getattr(region,'_adapter_cache_lifetime',None) is not None):
+                raise InputError('global record payload publication/backing/family changed')
+            lower=self.storage.live.get(pointer)
+            if family=='CUSTOM':
+                self.storage._validate()
+                if lower is None or lower[:4]!=record[:4] or lower[4:]!=(0xB75000,0):
+                    raise InputError('global record payload requires matching custom source allocation')
+            elif family!='CRT' or lower is not None or runtime.allocations.get(pointer)!=size:
+                raise InputError('global record payload allocation family changed')
+            for address,extent in ((pointer,size),(node,64),(head,24)):
+                memory._assert_no_native_pin(address,extent)
+            # The original upper/lower records share this region and immutable
+            # publication metadata; their allocating thread is never rewritten.
+            region._record_tree_lifetime=_RecordTreeLifetime(runtime,self.source,epoch,issuer,owner,registrar,matches[0],
+                header,node,node_region,node_region.data,region.data,descriptor,record,lower)
         finally:self.operation.release()
 
     def retire_storage(self):

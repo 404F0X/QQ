@@ -235,7 +235,7 @@ class WindowsWMIObservations:
                 raise PrimarySemanticUnavailable('Windows WMI observation is unsupported: ' + name)
             return self.fallback.take(runtime, name, arguments)
         foreign_shared = (name in ('MultiByteToWideChar', 'WideCharToMultiByte') and
-                          (len(arguments) < 3 or arguments[2] not in self.convertible) or
+                          (len(arguments) < 3 or arguments[0] != 0 or arguments[2] not in self.convertible) or
                           name == 'VirtualQuery' and (not arguments or arguments[0] not in self.strings) or
                           name == 'VariantClear' and (not arguments or arguments[0] not in self.variants))
         if foreign_shared and self.fallback is not None:

@@ -274,7 +274,7 @@ def copy_snapshot(runtime, destination, source):
 def destroy_snapshot(runtime, address):
     for offset in reversed(_STRING_OFFSETS):
         if runtime.memory.load(address + offset, 1) & 1:
-            runtime._free_allocation(runtime.memory.load(address + offset + 16, 8))
+            _invoke(runtime, 0xB75029, runtime.memory.load(address + offset + 16, 8))
 
 
 def invoke(runtime, rva, values):

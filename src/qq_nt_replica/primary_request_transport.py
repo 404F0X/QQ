@@ -32,6 +32,13 @@ class PendingRequestSnapshot:
     _record: int
     _callback: int
     _regions: tuple
+    _domain: str
+    _producer: object
+    _service: object
+    _registrar: object
+    _callback_value: tuple
+    _device_backing: tuple
+    _device_trace: tuple
 
     def __post_init__(self):
         import sys
@@ -46,12 +53,25 @@ class PendingRequestSnapshot:
         from .primary_feature4_worker import HeartbeatScheduler
         runtime = self._runtime
         scheduler = getattr(runtime, '_feature4_scheduler', None)
-        if (owner is not self._owner or type(scheduler) is not HeartbeatScheduler or scheduler.owner is not owner or
+        if (owner is not self._owner or
                 owner._signer.runtime is not runtime or runtime._shared_locale_source_epoch is not self._epoch or
                 runtime.request_transport is not self._binding):
             raise InputError('normal pending request original owner/runtime/epoch changed')
         owner._check_owner()
-        scheduler.validate()
+        if self._domain == 'heartbeat':
+            if type(scheduler) is not HeartbeatScheduler or scheduler.owner is not owner:
+                raise InputError('normal pending request heartbeat owner changed')
+            scheduler.validate()
+        elif self._domain == 'device':
+            from .primary_device_request import _completed_sender
+            row, state, grant, node = self._device_trace
+            if (owner._threads is not self._service or owner._registrar is not self._registrar or
+                    self._producer.row is not row or self._producer.state is not state or
+                    self._producer.grant is not grant or self._producer.node != node):
+                raise InputError('normal pending request device service changed')
+            _completed_sender(self._producer, owner)
+        else:
+            raise InputError('normal pending request unknown producer domain')
         memory, base = runtime.memory, runtime.image_base
         if (memory.load(base + 0x6751AB8 + 8, 8) != self._receiver or
                 memory.load(base + 0x6751AB8 + 16, 8) != self._control or self._receiver != self._control + 24):
@@ -60,45 +80,77 @@ class PendingRequestSnapshot:
         node = _Map(runtime, base + 0x6751AB8 + 24).find(signed)
         if node != self._node or not node:
             raise InputError('normal pending request is no longer outstanding')
-        for address, region, size in self._regions:
+        for address, region, size, backing in self._regions:
             actual, offset = memory._span(address, size)
-            if actual is not region or offset or region.address != address or len(region.data) != size:
+            if (actual is not region or offset or region.address != address or
+                    region.data is not backing or len(region.data) != size):
                 raise InputError('normal pending request original allocation backing changed')
         if (memory.load(node + 40, 8) != self._record + 24 or memory.load(node + 48, 8) != self._record or
                 memory.load(self._record + 128, 8) != self.sdk_sequence or
                 memory.load(self._record + 168, 8) != self._callback or
-                memory.load(self._callback, 8) != base + 0x414A078 or
-                memory.load(base + 0x414A078 + 40, 8) != base + 0x1C40940 or
-                self._callback not in scheduler.callbacks or
                 _String.read(runtime, self._record + 24).value() != self.tag or
                 _String.read(runtime, self._record + 48).value() != self.command or
                 _String.read(runtime, self._record + 72).value() != self.request_selector):
             raise InputError('normal pending request record/callback/selector changed')
+        if self._domain == 'heartbeat':
+            if (memory.load(self._callback, 8) != base + 0x414A078 or
+                    memory.load(base + 0x414A078 + 40, 8) != base + 0x1C40940 or
+                    self._callback not in scheduler.callbacks):
+                raise InputError('normal pending request heartbeat callback changed')
+        else:
+            device, value, stamp = self._callback_value
+            original, original_offset, span, backing = self._device_backing
+            region, offset = memory._span(device, span)
+            if (memory.load(self._callback, 8) != base + 0x3FD7188 or
+                    memory.load(base + 0x3FD7188 + 16, 8) != base + 0xBDC970 or
+                    memory.load(base + 0x3FD7188 + 40, 8) != base + 0xBDCA30 or
+                    memory.load(self._callback + 8, 8) != device or
+                    device != base + 0x6751840 or
+                    _String.read(runtime, self._callback + 16).value() != value or
+                    memory.load(self._callback + 40, 8) != stamp or
+                    region is not original or offset != original_offset or region.data is not backing):
+                raise InputError('normal pending request device callback/backing changed')
         return self
 
 
-def capture_pending_request(runtime, receiver, command, body, sdk_sequence):
-    """Snapshot the actual M/W pending request inside its normal send call."""
+def capture_pending_request(runtime, receiver, command, body, sdk_sequence, *, owner=None):
+    """Snapshot a heartbeat/device Source pending request inside its send call."""
     from .primary_client_configuration_scope import _frame
     from .primary_feature4_worker import current_owner, HeartbeatScheduler, submit_task
     from .primary_worker_handoff import _configured
     if (type(command) is not bytes or type(body) is not bytes or type(sdk_sequence) is not int or
             not 0 <= sdk_sequence <= _U64):
         raise InputError('normal pending request requires actual bytes and SDK sequence')
-    owner = current_owner(runtime)
     scheduler = getattr(runtime, '_feature4_scheduler', None)
+    if runtime.__dict__.get('_primary_device_request_owner') is not None:
+        from .primary_device_request import _sending_owner
+        from .primary_windows_signer import WindowsSigner
+        if (type(owner) is not WindowsSigner or owner._signer.runtime is not runtime or
+                owner._threads is None or owner._registrar is not owner._threads._registrar):
+            raise InputError('normal device request requires its original Windows owner/service')
+        producer = _sending_owner(owner._threads)
+        if (producer.service is not owner._threads or producer.runtime is not runtime or
+                getattr(owner._threads._observer_factory, '__self__', None) is not owner):
+            raise InputError('normal device request original service factory changed')
+        domain, host, service = 'device', owner, producer.service
+    else:
+        producer = current_owner(runtime)
+        if (type(scheduler) is not HeartbeatScheduler or scheduler.service is not producer.service or
+                owner is not None and scheduler.owner is not owner):
+            raise InputError('normal heartbeat request requires its original scheduler/owner')
+        scheduler.validate()
+        domain, host, service = 'heartbeat', scheduler.owner, producer.service
     sending, dispatching = _frame(RequestTransportBinding.send.__code__, runtime), _frame(dispatch.__code__, runtime)
     configured = _frame(_configured.__code__, runtime)
-    producer = owner.producer
-    if (type(scheduler) is not HeartbeatScheduler or scheduler.service is not owner.service or
-            sending is None or dispatching is None or configured is None or producer is None or
-            not producer.get('audit_completed') or _frame(submit_task.__code__, runtime) is not producer['source'] or
+    if (sending is None or dispatching is None or configured is None or
             sending.f_locals.get('self') is not runtime.request_transport or
             dispatching.f_locals.get('binding') is not runtime.request_transport or
             sending.f_locals.get('receiver') != receiver or sending.f_locals.get('sequence') != sdk_sequence or
             sending.f_locals['value'].value() != command):
         raise InputError('normal request snapshot lacks its actual W producer/pending/send chain')
-    scheduler.validate()
+    if domain == 'heartbeat' and (producer.producer is None or not producer.producer.get('audit_completed') or
+            _frame(submit_task.__code__, runtime) is not producer.producer['source']):
+        raise InputError('normal request snapshot lacks its actual W producer/pending/send chain')
     memory, base = runtime.memory, runtime.image_base
     if memory.read(sending.f_locals['pointer'], sending.f_locals['count']) != body:
         raise InputError('normal request snapshot body differs from the actual send bytes')
@@ -107,24 +159,69 @@ def capture_pending_request(runtime, receiver, command, body, sdk_sequence):
     signed = sdk_sequence - (1 << 64) if sdk_sequence >> 63 else sdk_sequence
     node = _Map(runtime, base + 0x6751AB8 + 24).find(signed)
     record = configured.f_locals.get('record')
-    if (not node or dispatching.f_locals.get('record') != record or memory.load(node + 48, 8) != record or
+    if (not node or dispatching.f_locals.get('node') != node or dispatching.f_locals.get('record') != record or
+            dispatching.f_locals.get('sequence') != sdk_sequence or memory.load(node + 48, 8) != record or
             memory.load(node + 40, 8) != record + 24 or memory.load(record + 128, 8) != sdk_sequence):
         raise InputError('normal request snapshot is not its inserted actual pending record')
+    if domain == 'device' and (configured.f_locals.get('receiver') != base + 0x6751AB8 or
+            dispatching.f_locals.get('receiver') != base + 0x6751AB8 or
+            sending.f_locals.get('pointer') != dispatching.f_locals.get('pointer') or
+            sending.f_locals.get('count') != dispatching.f_locals.get('count') or
+            _String.read(runtime, record + 48).value() != command):
+        raise InputError('normal device request differs from its configured dispatch arguments')
     callback = memory.load(record + 168, 8)
-    if (not callback or callback not in scheduler.callbacks or memory.load(callback, 8) != base + 0x414A078 or
+    callback_value, device_backing = (), ()
+    if domain == 'heartbeat' and (not callback or callback not in scheduler.callbacks or memory.load(callback, 8) != base + 0x414A078 or
             memory.load(base + 0x414A078 + 40, 8) != base + 0x1C40940):
         raise InputError('normal request snapshot callback is not its retained Source box')
+    if domain == 'device':
+        from .primary_worker_consumer import consume, consume_records
+        from .primary_worker_handoff import handoff
+        consumer, records, handoff_frame = (_frame(code.__code__, runtime) for code in
+                                           (consume, consume_records, handoff))
+        function = configured.f_locals.get('function')
+        active = memory.load(function + 32, 8) if function else 0
+        if (consumer is None or records is None or handoff_frame is None or
+                consumer.f_locals.get('capture') != producer.function + 8 or
+                records.f_locals.get('pair') != base + 0x6751840 or
+                function != records.f_locals.get('rbp', 0) + 0xC0 or
+                configured.f_back is not handoff_frame or handoff_frame.f_locals.get('function') != function or
+                dispatching.f_locals.get('function') != function or not active or not callback or callback == active or
+                memory.load(active, 8) != base + 0x3FD7188 or memory.load(callback, 8) != base + 0x3FD7188 or
+                memory.load(base + 0x3FD7188 + 16, 8) != base + 0xBDC970 or
+                memory.load(base + 0x3FD7188 + 40, 8) != base + 0xBDCA30 or
+                memory.load(active + 8, 8) != base + 0x6751840 or
+                memory.load(callback + 8, 8) != memory.load(producer.function + 8, 8)):
+            raise InputError('normal request snapshot lacks its original device callback clone')
+        callback_value = (memory.load(active + 8, 8), _String.read(runtime, active + 16).value(),
+                          memory.load(active + 40, 8))
+        if (_String.read(runtime, callback + 16).value() != callback_value[1] or
+                memory.load(callback + 40, 8) != callback_value[2]):
+            raise InputError('normal request snapshot device clone payload changed')
+        region, offset = memory._span(callback_value[0], 1)
+        device_backing = region, offset, 1, region.data
     selector = _String.read(runtime, record + 72).value()
     if len(selector) != 32:
         raise PrimarySemanticUnavailable('normal pending request requires its actual 32-byte request selector')
     control = memory.load(base + 0x6751AB8 + 16, 8)
     if not control or receiver != control + 24:
         raise InputError('normal request snapshot Source receiver/control alias changed')
-    regions = tuple((address, memory._span(address, size)[0], size) for address, size in
-                    ((control, 0x28), (node, 0x38), (record, 0xB8), (callback, 0x50)))
+    regions = tuple((address, region, size, region.data) for address, size in
+                    ((control, 0x28), (node, 0x38), (record, 0xB8), (callback, 0x50 if domain == 'heartbeat' else 48))
+                    for region, _ in (memory._span(address, size),))
+    if domain == 'device':
+        if runtime._shared_locale_source_epoch is None:
+            raise InputError('normal device request requires its stable Source image epoch')
+        for address in (record + 24, record + 48, record + 72, callback + 16):
+            value = _String.read(runtime, address)
+            if value.get(0, 1) & 1:
+                pointer, size = value.get(16, 8), value.get(0, 8) & ~1
+                region, _ = memory._span(pointer, size)
+                regions += ((pointer, region, size, region.data),)
     return PendingRequestSnapshot(command, body, sdk_sequence, _String.read(runtime, record + 24).value(), selector,
-        scheduler.owner, runtime, runtime._shared_locale_source_epoch, runtime.request_transport, receiver, control,
-        node, record, callback, regions)
+        host, runtime, runtime._shared_locale_source_epoch, runtime.request_transport, receiver, control,
+        node, record, callback, regions, domain, producer, service, service._registrar, callback_value, device_backing,
+        (producer.row, producer.state, producer.grant, producer.node) if domain == 'device' else ())
 
 
 @dataclass(frozen=True)

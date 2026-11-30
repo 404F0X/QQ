@@ -940,7 +940,7 @@
     {
       "path": "src/qq_nt_replica/primary_custom_allocator.py",
       "source_sha256": "8697c9f10af1f0708a6d5dc88e35237cda33feb5d7153e6ff30acddd0e83e408",
-      "sha256": "1177b39f34680c464d14b70e69a4d2e3c5ce2acc75f6308e641d0019e6ab2404",
+      "sha256": "7f87e48f6f2cea35551ad330eaeea5e2cb9434670369f844de807c8cb714b452",
       "classification": "project_source"
     },
     {
@@ -988,7 +988,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_collector.py",
       "source_sha256": "a2b1955585608cd71236fa0344930d4f666d36447953ceb1a3238d1f7cdd5334",
-      "sha256": "ab07080bd2e1478521d8240ef63da0999a6acfe69fa914a0e247753ea20581cc",
+      "sha256": "1d2ab5846199c780ba473bb3608b82e15eaeacdc8bc544401847f1dd1a05c48f",
       "classification": "project_source"
     },
     {
@@ -1093,7 +1093,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_records.py",
       "source_sha256": "ad4691e18820f9a69990a21cbc3af5e385b3603392178a7581884f4f9e7ce44e",
-      "sha256": "f6c3542b60509d413df27325691663c9c3ec9dc1839cf0f7a74d7f52eccec816",
+      "sha256": "d3bd29c834e590df83fdaebecfd4cc10e25af524d99c3cbe5e079274d5de5d66",
       "classification": "project_source"
     },
     {
@@ -1105,7 +1105,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_request.py",
       "source_sha256": "7468e0fe8697b34b6ec6c729db186139c6b96a52eebf344ac5ea9763dccc8fae",
-      "sha256": "7468e0fe8697b34b6ec6c729db186139c6b96a52eebf344ac5ea9763dccc8fae",
+      "sha256": "3d939f1f13d3a88ae931b9a84eb3aaa1e1b899a491e612cd3a217816bc915561",
       "classification": "project_source"
     },
     {
@@ -1274,7 +1274,7 @@
     {
       "path": "src/qq_nt_replica/primary_logger.py",
       "source_sha256": "cfe20373911f3894b446891f49f89f29927e0ec4fd903cd44eba69e84e73eea9",
-      "sha256": "d8ac4a5a54ded71f87add950551ec07f9b45a9b7622b6cb37b45a7ea098a4ca9",
+      "sha256": "bac17b04e809de5efa184c757aa0731a01c5a302f36247bef02918e729d32718",
       "classification": "project_source"
     },
     {
@@ -2303,7 +2303,7 @@
     {
       "path": "src/qq_nt_replica/primary_request_transport.py",
       "source_sha256": "8a3c73f980810dffe073238b59ab911618cf6d6a6258dc06c841c944183875b2",
-      "sha256": "19e19c722479a4b95cc8f34e7ce543518a7f3191f1f9d8d5b9e3075249d3c7b1",
+      "sha256": "ee05721ae77efbd9edca0dc5b45860a1c4a8ebf223398726ca84f6ef4edf8c0f",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_wmi.py",
       "source_sha256": "97b8ff16076f7ca79e047ae855410b1427369f0adfbf270a053abe5303179d2c",
-      "sha256": "f04779fd2f689dbdf5f06bc05b80fbc552c19339bade87bee3a1a943db13011c",
+      "sha256": "12821ccc0a5152ad776ff2d93eb652aaf0b4702fa30cd06bf03f1e5cb1d292f9",
       "classification": "project_source"
     },
     {
@@ -3349,7 +3349,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "887711e4a80aa4d1f96bef3875d5a2c935856e27e0ce436950a2b8029d779c59",
+      "sha256": "24ecdbe64c0e55a7915458ea38949d82c33e9f287f346c0c3748491724615866",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     }

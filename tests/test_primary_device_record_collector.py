@@ -270,3 +270,116 @@ class CompleteCollection(unittest.TestCase):
             self.assertEqual(caught.exception.exceptions,(primary,cleanup));self.assertFalse(collector.state.warm)
         finally:collector.close()
         self.assertEqual(calls,['close']);self.assertFalse(collector.state.storage.buffers)
+
+
+class SnapshotUpperFree(unittest.TestCase):
+    def test_actual_snapshot_copy_growth_and_destroy_custom_and_crt(self):
+        from unittest.mock import patch
+        import test_provider_cache_upper_delete as fixture
+        from qq_nt_replica import primary_device_collector as collector
+        from qq_nt_replica.primary_custom_allocator import dispose_model_allocator
+        from qq_nt_replica.primary_logger import _String
+        from qq_nt_replica.primary_worker_consumer import _invoke
+        from qq_nt_replica.primary_memory import PrimaryMemoryLimit
+        from qq_nt_replica.errors import InputError
+        for crt in (False,True):
+            with self.subTest(crt=crt):
+                r,reg=fixture.CacheUpperDelete().fixture(crt)
+                m=r.memory;backend=r._custom_allocator_backend
+                owner,destination,unrelated=(r._operator_new(n) for n in (0x42B0,0x42B0,16))
+                source=owner+8
+                m.write(owner,bytes(0x42B0),source='MODEL complete owning collector input')
+                collector.construct_collector(r,owner)
+                m.write(destination,bytes(0x42B0),source='MODEL empty snapshot destination')
+                fields={0x80:b'A'*31,0x98:b'B'*95,0x710:b'C'*63}
+                original={}
+                for offset,value in fields.items():
+                    _String.construct(r,value).write_to(source+offset)
+                    original[offset]=_String.read(r,source+offset).get(16,8)
+                _String.construct(r,b'short').write_to(source+0xB0)
+                _String.construct(r,b'previous-destination'*2).write_to(destination+0x98)
+                previous=_String.read(r,destination+0x98).get(16,8)
+                deleted=[];dispatch=backend.dispatch
+                def observed(rva,values):
+                    result=dispatch(rva,values)
+                    if rva==0xB75029:deleted.append(values[0])
+                    return result
+                try:
+                    with patch.object(backend,'dispatch',side_effect=observed):
+                        self.assertEqual(collector.copy_snapshot(r,destination,source),destination)
+                        self.assertEqual(deleted,[previous])
+                        self.assertNotIn(previous,backend.records)
+                        copies={offset:_String.read(r,destination+offset).get(16,8) for offset in fields}
+                        for offset,value in fields.items():
+                            self.assertEqual(_String.read(r,destination+offset).value(),value)
+                            self.assertNotEqual(copies[offset],original[offset])
+                            self.assertIsNot(backend.records[copies[offset]][0],backend.records[original[offset]][0])
+                            self.assertEqual(copies[offset] in r.allocations,crt)
+                        self.assertEqual(_String.read(r,destination+0xB0).value(),b'short')
+                        # Actual Source entry, original allocator backend and storage frees.
+                        _invoke(r,0x1D3CF00,destination)
+                        self.assertEqual(deleted,[previous,copies[0x710],copies[0x98],copies[0x80]])
+                        for pointer in copies.values():
+                            self.assertNotIn(pointer,backend.records);self.assertNotIn(pointer,backend.storage.live)
+                            self.assertNotIn(pointer,r.allocations)
+                            with self.assertRaises(PrimaryMemoryLimit):m._span(pointer,1)
+                        for offset,pointer in original.items():
+                            self.assertIn(pointer,backend.records)
+                            self.assertEqual(_String.read(r,source+offset).value(),fields[offset])
+                        self.assertTrue(all(p in r.allocations for p in (owner,destination,unrelated)))
+                        before=list(deleted)
+                        with self.assertRaises(InputError):_invoke(r,0x1D3CF00,destination)
+                        self.assertEqual(deleted,before)
+                        _invoke(r,0x1D3CF00,source)
+                        self.assertTrue(all(p not in backend.records for p in original.values()))
+                finally:
+                    for pointer in (unrelated,destination,owner):r._free_allocation(pointer)
+                    dispose_model_allocator(r)
+
+    def test_foreign_lower_allocation_is_not_freed_as_snapshot_string(self):
+        import test_provider_cache_upper_delete as fixture
+        from qq_nt_replica.primary_custom_allocator import dispose_model_allocator
+        from qq_nt_replica.primary_worker_consumer import _invoke
+        from qq_nt_replica.errors import InputError
+        for crt in (False,True):
+            with self.subTest(crt=crt):
+                r,reg=fixture.CacheUpperDelete().fixture(crt)
+                snapshot,foreign=(r._operator_new(n) for n in (0x42B0,64))
+                r.memory.write(snapshot,bytes(0x42B0),source='MODEL empty snapshot')
+                # A deliberately wrong-family descriptor; no ownership ledger is edited.
+                r.memory.store(snapshot+0x710,65,8,source='MODEL foreign-family capacity')
+                r.memory.store(snapshot+0x718,30,8,source='MODEL foreign-family length')
+                r.memory.store(snapshot+0x720,foreign,8,source='MODEL foreign-family pointer')
+                region=r.memory._span(foreign,64)[0]
+                try:
+                    with self.assertRaises(InputError):_invoke(r,0x1D3CF00,snapshot)
+                    self.assertIn(foreign,r.allocations)
+                    self.assertIs(r.memory._span(foreign,64)[0],region)
+                finally:
+                    r._free_allocation(foreign);r._free_allocation(snapshot)
+                    dispose_model_allocator(r)
+
+    def test_owning_data_storage_uses_its_real_upper_interface(self):
+        from qq_nt_replica.primary_device_record_collector import _StringStorage
+        from qq_nt_replica import primary_device_collector as collector
+        from qq_nt_replica.primary_logger import _String
+        from qq_nt_replica.errors import InputError
+        data=_StringStorage();owner=data.allocate(0x42B0);destination=data.allocate(0x42B0)
+        data.memory.write(owner,bytes(0x42B0),source='MODEL complete data collector input')
+        collector.construct_collector(data,owner)
+        data.memory.write(destination,bytes(0x42B0),source='MODEL empty data snapshot')
+        value=b'owned-data-long-payload'*3
+        _String.construct(data,value).write_to(owner+8+0x80)
+        original=_String.read(data,owner+8+0x80).get(16,8)
+        try:
+            collector.copy_snapshot(data,destination,owner+8)
+            copied=_String.read(data,destination+0x80).get(16,8)
+            self.assertNotEqual(copied,original)
+            collector.destroy_snapshot(data,destination)
+            self.assertNotIn(copied,data.allocations);self.assertIn(original,data.allocations)
+            self.assertEqual(_String.read(data,owner+8+0x80).value(),value)
+            with self.assertRaises(InputError):collector.destroy_snapshot(data,destination)
+            collector.destroy_snapshot(data,owner+8)
+            self.assertNotIn(original,data.allocations)
+        finally:data.close()
+        self.assertEqual(data.buffers,set())

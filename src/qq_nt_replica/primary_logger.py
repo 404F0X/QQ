@@ -379,8 +379,9 @@ def _format(runtime, template, arguments):
             bare = not flags and not width and conversion in (b'd', b'u', b's', b'x', b'X')
             zero_hex = conversion in (b'x', b'X') and flags == b'0' and bool(width)
             bare_long = not flags and not width and length == b'l' and conversion == b'd'
-            if precision is not None or (length and not bare_long) or not (bare or zero_hex):
-                raise PrimarySemanticUnavailable('logger finite-options supports bare narrow d/u/s/x/X, bare ld or zero-padded constant-width hex')
+            bare_long_hex = not flags and not width and length == b'll' and conversion == b'X'
+            if precision is not None or (length and not (bare_long or bare_long_hex)) or not (bare or zero_hex):
+                raise PrimarySemanticUnavailable('logger finite-options supports bare narrow d/u/s/x/X, bare ld/llX or zero-padded constant-width hex')
         width, precision = int(width or b'0'), None if precision is None else int(precision)
         if width > _LIMIT or (precision is not None and precision > _LIMIT):
             raise PrimaryProgramLimit('logger printf field exceeds the bounded offline domain')
