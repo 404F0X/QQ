@@ -281,7 +281,7 @@ def respond(runtime, output, source, mode, metadata, status, extra_output=0):
         return finish(0)
     metadata_value = _String.read(runtime, metadata)
     archived = memory.read(_pointer(metadata_value, metadata), 32) != memory.read(base + 0x677D0E8, 32)
-    state = _MaterialState(runtime, frame)
+    state = _MaterialState(runtime, frame, frame_size=0x338)
     if outer[2]:
         error_message(runtime, rbp + 0x148, outer[2], status)
         error_value = _String.read(runtime, rbp + 0x148)

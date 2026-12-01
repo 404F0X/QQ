@@ -217,12 +217,14 @@ def produce(runtime):
 
 
 class _MaterialState(RequestMaterialState):
-    def __init__(self, runtime, frame):
+    def __init__(self, runtime, frame, *, frame_size):
+        if type(frame_size) is not int or frame_size not in (0x448, 0x338):
+            raise InputError('request material state requires a fixed encoder or response frame size')
         self.runtime, self.frame = runtime, frame
-        region,offset=runtime.memory._span(frame,0x448)
-        if offset or region.address!=frame or len(region.data)!=0x448:
-            raise InputError('request encoder requires its exact original frame')
-        self.frame_region=(frame,region,0x448)
+        region,offset=runtime.memory._span(frame,frame_size)
+        if offset or region.address!=frame or len(region.data)!=frame_size:
+            raise InputError('request material state requires its exact original frame')
+        self.frame_region=(frame,region,frame_size)
         self.random = _Random(runtime, frame + 0x258)
         self.encoded_peer = runtime.memory.read(runtime.image_base + 0x677D090, 33)
         self.cache = []
@@ -344,7 +346,7 @@ def encode(runtime, output, payload, tag, status, metadata, extra_status):
     _assign(runtime, metadata, _zero_string(runtime))
     memory.store(extra_status, 0, 4, source='1CC6E77.request_extra_status')
     memory.store(status, 1, 4, source='1CC6E7D.request_initial_status')
-    state = _MaterialState(runtime, frame)
+    state = _MaterialState(runtime, frame, frame_size=0x448)
 
     def wall():
         return _signed(_invoke(runtime, 0x3E8ED3C, 0))
