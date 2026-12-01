@@ -1154,7 +1154,7 @@
     {
       "path": "src/qq_nt_replica/primary_direct_scopes.py",
       "source_sha256": "bb7887e8f38c3051e8a47a6576bf02e0ef09461084f8a5791b1cdb149d06c1f5",
-      "sha256": "8132fac331653f4d926d0e1b23fa4c4998909ac993eade5a24708525d19952ec",
+      "sha256": "f51043924cc18dde7a9155c606b5a75c647028c6aeaf7e7d8f86a8e2150cac57",
       "classification": "project_source"
     },
     {
@@ -2466,7 +2466,7 @@
     {
       "path": "src/qq_nt_replica/primary_signer.py",
       "source_sha256": "857b691a4e3b28d2645c0f5cfead5e7af8ea19c57ba11e7d0b6ce4da3932d18f",
-      "sha256": "392b8a226c670acbd1c7768b383261e3d3b1c2af02dcfff8eda41c35b7451aa3",
+      "sha256": "00512e355018b3ddd82066667995e078c1aaf4871494d7019d78f80833001cf4",
       "classification": "project_source"
     },
     {
@@ -2652,7 +2652,7 @@
     {
       "path": "src/qq_nt_replica/primary_uin_family_direct.py",
       "source_sha256": "a96c8fa2e03c27e901354fa0fe7a36e4127a8f6780aa543957dd0ac285d309bb",
-      "sha256": "a96c8fa2e03c27e901354fa0fe7a36e4127a8f6780aa543957dd0ac285d309bb",
+      "sha256": "a62c745f47fee4761d6aa30986963671d7fd7b7254cbb1028ca93360c2694761",
       "classification": "project_source"
     },
     {
@@ -3051,7 +3051,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_signer.py",
       "source_sha256": "52611c0393a64bb0e2d45421dbe691af03533f1d804f1cbb05a4e7691fd26753",
-      "sha256": "90d7df6a65b84f14260820abb3ff177f594ca70f84a8f92e53297bd1090e485f",
+      "sha256": "871d3106c7a574de50ffe1075e845c62ca5f65f745fec417644006473212175a",
       "classification": "project_source"
     },
     {
@@ -3358,6 +3358,13 @@
       "sha256": "c72a69ef860807e12c1e67538535ccd3b639ee902f7f0ba484b426c5c86a707b",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_confirmed_uin.py",
+      "source_sha256": "73376bfdbc69f13624990386872b1a7a8c133868df30d080748380dfe53a0d72",
+      "sha256": "73376bfdbc69f13624990386872b1a7a8c133868df30d080748380dfe53a0d72",
+      "classification": "fixed_source_derived",
+      "origin": "MATERIAL-B-UIN-INTEGRATE/a1 authored fixed52230 projection of BBB730/BBA000/BBAD07/1BE2600; derived from main96-independent-confirmed-uin-owner-20261119 overlay, adapted to current core"
     }
   ],
   "excluded_pending_assets": [

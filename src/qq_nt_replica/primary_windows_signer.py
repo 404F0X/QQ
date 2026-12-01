@@ -522,12 +522,26 @@ class WindowsSigner:
     def initialize_sdk(self):
         return self._operation('initialize_sdk')
 
+    def confirm_uin(self, value):
+        result = self._operation('confirm_uin', value)
+        if getattr(self, '_own_business_initialized', False):
+            self._read_own_business_uin()
+        return result
+
+    def _read_own_business_uin(self):
+        from .primary_logger import _String
+        from .primary_confirmed_uin import decimal_uin
+        runtime = self._signer.runtime
+        value = decimal_uin(_String.read(runtime, runtime.image_base + 0x67516B8).value())
+        self._own_business_uin = value
+        return value
+
     def own_business_identity(self):
         self._check_owner()
-        if (self._state != 'open' or self._busy or
+        if (self._state != 'open' or self._busy or self._signer.failed or
                 not getattr(self, '_own_business_initialized', False)):
             raise InputError('OWN_SESSION_BUSINESS_OWNER_REQUIRED')
-        return self._own_business_uin, self._own_business_machine_id
+        return self._read_own_business_uin(), self._own_business_machine_id
 
     def set_own_session_id(self, session_id, *, sender):
         return self._operation('set_own_session_id', session_id, sender=sender)

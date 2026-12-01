@@ -62,11 +62,39 @@ def _authorize_setter(vm):
             len(calls) != 2 or calls[0] is not window.root_call or tuple(row['name'] for row in calls) != ('source2582', 'setter3592244') or
             calls[0]['hosts'] is not None or calls[1]['hosts'] != (0x3592178, 0x3592430, 0x3EB2680) or
             runtime._execute_thread != get_ident() or runtime._execute_depth != 2 or runtime._active_main is not None or
-            runtime._active_failed or runtime.__dict__.get('_primary_public_direct_owner') is not None or
-            runtime.__dict__.get('_primary_direct_scope') is not None or getattr(runtime, '_consumed_mgf', None) is not None):
+            runtime._active_failed or (not _public_active(runtime) and
+            (runtime.__dict__.get('_primary_public_direct_owner') is not None or
+             runtime.__dict__.get('_primary_direct_scope') is not None)) or getattr(runtime, '_consumed_mgf', None) is not None):
         raise PrimarySemanticUnavailable('UIN setter requires its actual one-use root115 wrapper fixture and source ABI; production phase is unavailable')
     window.child = vm
     return window
+
+
+def _public_active(runtime):
+    from .primary_confirmed_uin import _NotifyClaim
+    claim = runtime.__dict__.get('_primary_uin_notify_claim')
+    return type(claim) is _NotifyClaim and claim.valid()
+
+
+def _authorize_root(vm):
+    from .primary_sign import PrimaryRuntime
+    from .primary_tokens import dispatch_local
+    runtime = vm.runtime
+    if not _public_active(runtime):
+        raise PrimarySemanticUnavailable('UIN root requires its actual public confirmed holder lifetime')
+    claim = runtime._primary_uin_notify_claim
+    calls = runtime._program_calls
+    dispatch = _source_frame(dispatch_local.__code__, runtime=runtime, pointer=claim.pointer,
+                             kind=claim.length, key=0x2582)
+    wrapper = _source_frame(PrimaryRuntime.invoke.__code__, self=runtime, rva=0x35A2B8C)
+    if (claim.root is not None or len(calls) != 1 or calls[0]['name'] != 'source2582' or
+            calls[0]['hosts'] is not None or calls[0]['arguments'] !=
+            (runtime.image_base + 0x6D88D74, claim.pointer, claim.length) or
+            dispatch is None or wrapper is None or runtime._execute_depth != 1 or
+            runtime._execute_thread != get_ident() or runtime._active_main is not None or runtime._active_failed or
+            not runtime.vms or runtime.vms[-1] is not vm or getattr(runtime, '_consumed_mgf', None) is not None):
+        raise PrimarySemanticUnavailable('UIN root lost its one-use registry dispatch ABI or reader')
+    claim.root, claim.root_call = vm, calls[0]
 
 
 def execute_primary_uin_family(vm, name, *, max_steps=1_000_000, execution_report=None):
@@ -74,9 +102,10 @@ def execute_primary_uin_family(vm, name, *, max_steps=1_000_000, execution_repor
         raise InputError('max_steps must be a positive integer')
     _require_fresh(vm, name)
     if name == 'source2582':
-        raise PrimarySemanticUnavailable('UIN root public production phase and original object lifetime are not bound')
-    _authorize_setter(vm)
-    state = dict(program=name, backend='DIRECT_UIN_LITERAL_WRAPPER_FIXTURE', completed=False, referenceRecordCount=0,
+        _authorize_root(vm)
+    else:
+        _authorize_setter(vm)
+    state = dict(program=name, backend='DIRECT_UIN_LITERAL_PUBLIC_HOLDER', completed=False, referenceRecordCount=0,
                  traceComplete=False, publicUinQualified=False, completeIndependentMain=False, final96Qualified=False)
     if execution_report is not None:
         execution_report.clear()
@@ -90,7 +119,7 @@ def execute_primary_uin_family(vm, name, *, max_steps=1_000_000, execution_repor
             raise PrimaryProgramLimit(f'Python execution limit after{max_steps} instructions at word{vm.pc}')
         state['referenceRecordCount'] += 1
         vm.pc = word + 1
-    _setter3592244(vm, tick)
+    (_source2582 if name == 'source2582' else _setter3592244)(vm, tick)
     state['completed'] = True
     return vm.result
 
@@ -107,7 +136,8 @@ def _host(vm, word, callee, arguments, signature, destination):
         if (reader is not None and wrapper is not None and len(runtime._program_calls) == 1 and
                 runtime._program_calls[0]['name'] == 'source2582' and runtime._program_calls[0]['hosts'] is None and
                 runtime._execute_thread == get_ident() and runtime._execute_depth == 1 and runtime._active_main is None and
-                runtime.__dict__.get('_primary_direct_scope') is None and runtime.__dict__.get('_primary_public_direct_owner') is None):
+                (_public_active(runtime) or (runtime.__dict__.get('_primary_direct_scope') is None and
+                 runtime.__dict__.get('_primary_public_direct_owner') is None))):
             window = _RootWindow(vm, _WINDOW_FACTORY)
             vm._primary_uin_window = window
             vm._primary_uin_active_call = (window.nonce, word, callee, arguments, signature, destination)

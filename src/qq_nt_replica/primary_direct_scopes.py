@@ -1667,6 +1667,13 @@ class PrimaryDirectScope:
             segment = dict(program=name, completed=False, referenceRecordCount=0)
             self.report.setdefault('source2581Programs', []).append(segment)
             return execute_primary_source2581(vm, name, execution_report=segment)
+        if name in ('source2582', 'setter3592244'):
+            from .primary_uin_family_direct import execute_primary_uin_family, _public_active
+            if not self._valid_public() or not _public_active(runtime):
+                raise PrimarySemanticUnavailable('UIN program lacks its actual confirmed holder phase')
+            segment = dict(program=name, completed=False, referenceRecordCount=0)
+            self.report.setdefault('uinPrograms', []).append(segment)
+            return execute_primary_uin_family(vm, name, execution_report=segment)
         return self._auxiliary_program(name, vm)
 
     def allow_close_program(self, name, arguments, hosts):

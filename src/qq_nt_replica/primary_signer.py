@@ -1224,6 +1224,14 @@ class PrimarySigner:
         with public_call(self):
             return component.cancel_device_request(request)
 
+    def confirm_uin(self, value):
+        """Apply canonical UIN core configuration; this does not authenticate an account."""
+        from .primary_confirmed_uin import decimal_uin, confirm
+        from .primary_sign_lifecycle import public_call
+        value = decimal_uin(value)
+        with public_call(self):
+            return confirm(self.runtime, value)
+
     def initialize_provider(self, metadata, *, private_context_tail=_PROVIDER_TAIL_FROM_ENVIRONMENT):
 
         if self.failed:
