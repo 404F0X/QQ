@@ -229,15 +229,31 @@ def _fls_get(observations,slot,token,native):
         record.ptd['last_get']=(observations,slot,token,native)
 
 
-def _closing_ids(service):
+def _quiescent_ids(service,*,closing):
     record=_for_service(service)
     if record is None:return set()
     if record.state=='terminal':return set()
-    record.validate(lease=False,closing=True)
+    record.validate(lease=False,closing=closing)
+    if not closing:
+        from .primary_windows_crt import WindowsCRTObservations
+        crt=record.owner._crt
+        if (record.state!='issued' or record.owner._state!='open' or record.owner._busy or
+                service._closing or service._failure is not None or record.registrar._failure is not None or
+                service._active_owner or service._execution.locked() or service._execution_tid is not None or
+                service._module_pending or service._holder_active or service._holder_failure is not None or
+                service._owner!=(record.thread[0],record.thread[2]) or
+                (record.owner._pid,record.owner._thread)!=service._owner or
+                type(crt) is not WindowsCRTObservations or crt._closed or crt._runtime is not record.runtime or
+                crt._owner!=service._owner or record.failures or record.receipts or
+                getattr(record,'close_lease',None) is not None):
+            raise PrimarySemanticUnavailable('open drain requires its idle live creator without failure debt')
     if getattr(record,'pending_unpublished',None) is not None:raise PrimarySemanticUnavailable('creator retains unknown partial services/aliases')
     item=record.ptd
     if item and (item['state'] in ('published_partial','retained_native_publication') or any(x['exception'] is not None for x in item['fls'])):
         raise PrimarySemanticUnavailable('creator PTD publication/initialization remains partial or unknown')
+    if not closing and item is not None and (item['state']!='initialized' or not item['initialized'] or
+            item['cleanup'] or item['consumed'] or item['failure'] is not None):
+        raise PrimarySemanticUnavailable('open drain requires complete unconsumed creator PTD')
     if record.domain is None:
         crt=record.owner._crt
         if item is None or item['state']=='failed_unpublished':return set()
@@ -260,12 +276,28 @@ def _closing_ids(service):
             item is None or not item['initialized']):
         raise PrimarySemanticUnavailable('creator is not quiescent/fully initialized for ordered close')
     identity=item.get('native_identity')
+    if not closing:
+        region,offset=r.memory._span(item['pointer'],0x3c8)
+        if (d['failure'] is not None or d['services_exit'] or domain['tls']!=d['tls'] or
+                r.allocations.get(d['tls'])!=0xd78 or region is not item['allocation'][0] or offset or
+                identity is None or identity[2][1:]!=(item['pointer'],record.thread[2],item['slot'])):
+            raise PrimarySemanticUnavailable('open creator domain/PTD backing or native association changed')
     if item['consumed']:
         cleared=any(x['value']==0 and x['result'] for x in item['fls']) or item.get('callback_returned')
         if not cleared or crt._values.get((record.thread[2],item['slot'])):raise PrimarySemanticUnavailable('consumed creator PTD native retirement unknown')
     elif item['cleanup'] or identity is None or identity[0] is not crt or crt._values.get((record.thread[2],item['slot']))!=identity[1] or crt._tokens.get(identity[1]) is not identity[2]:
         raise PrimarySemanticUnavailable('creator PTD borrow identity unknown')
     return {record.thread[2]}
+
+
+def _closing_ids(service):
+    return _quiescent_ids(service,closing=True)
+
+
+def _open_ids(service):
+    # An idle creator remains alive across public calls; only ordered close
+    # may consume its PTD and retire its services/TLS backing.
+    return _quiescent_ids(service,closing=False)
 
 
 def _close_lease_active(service):

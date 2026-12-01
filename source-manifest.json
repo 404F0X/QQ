@@ -896,7 +896,7 @@
     {
       "path": "src/qq_nt_replica/primary_creator_domain.py",
       "source_sha256": "45104107165948b2129482381154f5a1ef71454544eebe1e3151a28846ca7c17",
-      "sha256": "45104107165948b2129482381154f5a1ef71454544eebe1e3151a28846ca7c17",
+      "sha256": "422a1f8d95fdc7a32fcd0d2cc40e0fe9bf7e4dccc6c4ef622a87c362d369071f",
       "classification": "project_source",
       "origin": "MAT-SIGN-CREATOR-DOMAIN-REPAIR/a1 limited MODEL creator qualification/PTD journal; first retained authored snapshot: creator-domain-repair-a1/first-retained-source/primary_creator_domain.py"
     },
@@ -3063,7 +3063,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "49e888423eade8d8b7e3d909495b6c574f6a854292cb5b19bd2c2bd02752fa12",
+      "sha256": "ccef8ab62f2829efbbd1f3d446013f7ca8b7904572009aab06839f1ddb6be831",
       "classification": "project_source"
     },
     {

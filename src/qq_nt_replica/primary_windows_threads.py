@@ -1527,8 +1527,8 @@ class WindowsSDKThreadService(WorkerObservations):
         if consume:
             resident_ids.update(row['thread_id'] for row in self._secondary
                                 if row.get('_kind') == 'heartbeat' and not row['joined'])
-        from .primary_creator_domain import _closing_ids
-        creator_ids=_closing_ids(self) if self._closing else set()
+        from .primary_creator_domain import _closing_ids, _open_ids
+        creator_ids=_closing_ids(self) if self._closing else _open_ids(self)
         if crt is not None and (crt.snapshot()['callback_failure'] is not None or
                                 crt.snapshot()['callbacks_active'] or set(self._crt_domains) - resident_ids - creator_ids):
             if self._failure is None:
