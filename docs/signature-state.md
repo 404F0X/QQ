@@ -1,5 +1,7 @@
 ﻿# 签名业务状态机、当前进度与验收
 
+SDK 等待策略增量（SDK-DRAIN-WAIT-IMPLEMENT/a1）：公开 `WindowsSigner.drain(*, timeout_ms=None)` 与线程服务 drain 可为本次各 Host wait 指定有限 DWORD 毫秒值（仅严格 int，0≤值<0xFFFFFFFF）；None 沿用服务配置每 wait 默认10000ms，close仍用原配置。覆盖 primary wait、secondary 两次 checkpoint 与 launch.join，非整体 deadline，不能抢占 native body 或 execution lock；超时原异常及 draining 保留，未清 failure／重试或改 Source heartbeat。有限 MODEL 检查不能证明真实 warm 更新闭环；a3 10s 当刻及 close 后晚到错误的证据边界保持，尚无本增量真实 warm 验证。
+
 唯一权威标识：`SIGNATURE-STATE`；更新日期：2026-12-01。
 
 Qimei 应用装配增量（QIMEI-COMPOSITION-IMPLEMENT/a1）：新增显式入口 `primary_windows_qimei_composition.open_windows_qimei_signer`，返回原 `WindowsSigner`，可直接用于 `with`／原公开签名接口。调用方必须显式提供 caller／SDK worker／Qimei worker helper 路径及其既有 manifest（两 worker DLL 须不同加载路径，可来自同一合法 build）、signer／Qimei Own 存储根、业务 UIN／machine_id、`QimeiApplicationInputs`（含实际原始 startup observations、同一 codec／context producer）、Own epoch／accessor／permit、IPC／schedule namespace、counter 命名 tag、ANSI conversion、CRT 初态、签名开关和有限 `readiness_timeout`。本入口显式选择现有 Qimei WinInet／Own 文件写入路径，必须由调用方授权实际执行；不会加载原 Tencent Qimei DLL。counter tag 是非空无 NUL 的 caller 命名输入，不要求与 appid 相等。其他原 signer 选项可按关键字传递，业务配置及构造接缝由该入口管理。

@@ -1472,12 +1472,20 @@ class WindowsSDKThreadService(WorkerObservations):
         self._execution_tid = None
         self._execution.release()
 
-    def drain(self):
+    def drain(self, *, timeout_ms=None):
         if self._closing:
             raise InputError('explicit SDK drain is unavailable after close preparation')
-        return self._quiesce(consume=True)
+        return self._quiesce(consume=True, timeout_ms=timeout_ms)
 
-    def _quiesce(self, *, consume):
+    def _drain_timeout(self, timeout_ms):
+        if timeout_ms is None:
+            return self._timeout_ms
+        if type(timeout_ms) is not int or not 0 <= timeout_ms < 0xFFFFFFFF:
+            raise InputError('SDK thread join requires a bounded DWORD timeout')
+        return timeout_ms
+
+    def _quiesce(self, *, consume, timeout_ms=None):
+        timeout_ms = self._drain_timeout(timeout_ms)
         self._check_owner()
         if self._active_owner:
             raise InputError('SDK owner cannot join while holding execution ownership')
@@ -1488,23 +1496,23 @@ class WindowsSDKThreadService(WorkerObservations):
         for ordinal, row in enumerate(self._threads):
             if row.get('_kind') == 'heartbeat':
                 if not consume:
-                    self._join_secondary(row, report_failure=False)
+                    self._join_secondary(row, report_failure=False, timeout_ms=timeout_ms)
                     if row.get('source_handle') and not row.get('source_handle_closed'):
                         if not self._kernel.CloseHandle(row['source_handle']):
                             raise PrimarySemanticUnavailable('heartbeat retained source handle close failed')
                         row['source_handle_closed'] = True
                 continue
             if row.get('_kind') in ('secondary', 'client_loop'):
-                self._drain_secondary(row, consume=consume)
+                self._drain_secondary(row, consume=consume, timeout_ms=timeout_ms)
                 continue
             if not row['handle'] or row['handle_closed']:
                 continue
-            result = self._kernel.WaitForSingleObject(row['handle'], self._timeout_ms)
+            result = self._kernel.WaitForSingleObject(row['handle'], timeout_ms)
             error = ctypes.get_last_error()
             if result != 0:
                 row['wait_result'], row['wait_error'] = result, error
                 if self._wait_failure_details is None:
-                    self._wait_failure_details = self._safe_wait_failure(ordinal, row)
+                    self._wait_failure_details = self._safe_wait_failure(ordinal, row, timeout_ms=timeout_ms)
                 raise PrimarySemanticUnavailable('SDK native worker termination is unproved: ' + str(result))
             row['signaled'] = row['joined'] = True
             code = ctypes.c_uint32()
@@ -1547,11 +1555,12 @@ class WindowsSDKThreadService(WorkerObservations):
         if consume and self._failure is not None:
             raise self._failure_for_raise()
 
-    def _drain_secondary(self, row, *, consume):
+    def _drain_secondary(self, row, *, consume, timeout_ms=None):
+        timeout_ms = self._drain_timeout(timeout_ms)
         if row['handle_closed'] or not row['handle']:
             return
         row.get('_start_gate', self._gate).set()
-        if not row['_checkpoint'].wait(self._timeout_ms / 1000):
+        if not row['_checkpoint'].wait(timeout_ms / 1000):
             raise PrimarySemanticUnavailable('secondary has not reached a proved resident checkpoint or native termination')
         if row['state'] == 'parked_at_BD4B60':
             with self._execution:
@@ -1559,12 +1568,12 @@ class WindowsSDKThreadService(WorkerObservations):
                     empty = self._queues_empty(row['task'])
                     if consume and not empty:
                         self._issue_ticket(row, 'drain')
-            if not row['_checkpoint'].wait(self._timeout_ms / 1000):
+            if not row['_checkpoint'].wait(timeout_ms / 1000):
                 raise PrimarySemanticUnavailable('secondary continuation has not returned to its source checkpoint')
         if row['state'] == 'parked_at_BD4B60':
             self._prove_resident(row)
             return
-        self._join_secondary(row, report_failure=consume)
+        self._join_secondary(row, report_failure=consume, timeout_ms=timeout_ms)
 
     def _prove_resident(self, row):
         code = ctypes.c_uint32()
@@ -1593,9 +1602,10 @@ class WindowsSDKThreadService(WorkerObservations):
         row['_checkpoint'].clear()
         row['_resume'].set()
 
-    def _join_secondary(self, row, *, report_failure=True):
+    def _join_secondary(self, row, *, report_failure=True, timeout_ms=None):
+        timeout_ms = self._drain_timeout(timeout_ms)
         launch = row['_launch']
-        launch.join(self._timeout_ms)
+        launch.join(timeout_ms)
         row['signaled'], row['joined'], row['handle_closed'], row['exit_code'] = launch.joined, launch.joined, launch.handle_closed, launch.exit_code
         if launch.failure is not None:
             self._remember_failure(launch.failure, row)
@@ -1857,7 +1867,8 @@ class WindowsSDKThreadService(WorkerObservations):
             raise PrimarySemanticUnavailable('resident workers require source destructor shutdown before finish_close')
         self.finish_close()
 
-    def _safe_wait_failure(self, ordinal, row):
+    def _safe_wait_failure(self, ordinal, row, *, timeout_ms=None):
+        timeout_ms = self._drain_timeout(timeout_ms)
         roles = ('bootstrap', 'notification', 'secondary', 'heartbeat')
         states = ('creating', 'create_failed', 'duplicate_failed', 'created_pending',
                   'create_failed_source_cleanup_missing', 'running', 'returned', 'host_failed',
@@ -1868,7 +1879,7 @@ class WindowsSDKThreadService(WorkerObservations):
         role = row.get('_kind') if row.get('_kind') in ('notification', 'secondary', 'heartbeat') else row.get('_diagnostic_role')
         state, failure = row.get('state'), row.get('host_failure')
         result = {'ordinal': ordinal, 'role': role if role in roles else 'unknown',
-                  'state': state if state in states else 'unknown', 'timeout_ms': self._timeout_ms,
+                  'state': state if state in states else 'unknown', 'timeout_ms': timeout_ms,
                   'execution_locked': self._execution.locked(), 'owner_active': self._active_owner,
                   'closing': self._closing, 'draining': self._draining,
                   'retained_crt_domains': len(self._crt_domains),

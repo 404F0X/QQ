@@ -511,13 +511,13 @@ class WindowsSigner:
                 self._threads.after_public_operation()
             self._busy = False
 
-    def drain(self):
+    def drain(self, *, timeout_ms=None):
         self._check_owner()
         from .primary_outer_init import require_selected_outer_ready
         require_selected_outer_ready(self._signer.runtime)
         if self._busy or self._threads is None:
             raise InputError('Windows signer cannot drain during an active operation or without thread service')
-        return self._threads.drain()
+        return self._threads.drain(timeout_ms=timeout_ms)
 
     def initialize_sdk(self):
         return self._operation('initialize_sdk')

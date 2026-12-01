@@ -3051,7 +3051,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_signer.py",
       "source_sha256": "52611c0393a64bb0e2d45421dbe691af03533f1d804f1cbb05a4e7691fd26753",
-      "sha256": "2b6fd73dab6426da6dd455b5b846c39072f310f07227a59f4e8fa2d6373522c8",
+      "sha256": "90d7df6a65b84f14260820abb3ff177f594ca70f84a8f92e53297bd1090e485f",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "ccef8ab62f2829efbbd1f3d446013f7ca8b7904572009aab06839f1ddb6be831",
+      "sha256": "4317871ab3f8bb33a67077e5fb87da533371ecc2dc92e82abbb7c5e49fcabe56",
       "classification": "project_source"
     },
     {
