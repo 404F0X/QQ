@@ -188,7 +188,10 @@ class OwnQimeiModuleBackend:
             # Own location observations are supplied explicitly. Never invoke
             # Registry20 binding or Original Shell data paths in this host.
             self.startup.start(inputs.startup_observations, selector=self.creator_io.selector,
-                               selector_observations=self.creator_io.selector_observations)
+                               selector_observations=self.creator_io.selector_observations,
+                               **(dict(reader=lambda store: self.creator_io.read_startup(store, inputs.startup_observations),
+                                       observe=self.creator_io.cold_observe)
+                                  if hasattr(self.creator_io, 'read_startup') else {}))
             self.pipeline.material_producer.globals.refresh_config(io=self.creator_io)
             self._publish_provider()
             if self.executor is None:

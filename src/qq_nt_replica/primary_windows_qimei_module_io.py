@@ -188,6 +188,68 @@ class WindowsQimeiModuleIO:
             self.writers[store.name] = writer, observations
         return self.writers[store.name]
 
+    def read_startup(self, store, startup_observations):
+        """Read owned ciphertext without constructing a writer or creating a cache."""
+        import os
+        from pathlib import Path
+        from .primary_qimei_records import RecordObservations
+        self.check()
+        if store is not self.startup.main and store is not self.startup.identity1:
+            raise QimeiRequestBoundary('unbound startup Store')
+        if store.name not in ('main', 'identity1'):
+            raise QimeiRequestBoundary('unbound startup Store name')
+        root = Path(self.factory.root) / store.name
+        physical = root / 'QimeiMain.cache'
+        if root.resolve() != root or physical.resolve().parent != root or physical.is_symlink():
+            raise QimeiRequestBoundary('Own startup path substitution')
+        if physical.exists() and physical.stat().st_nlink != 1:
+            raise QimeiRequestBoundary('Own startup hardlink rejected')
+        path = store.read_path()
+        try:
+            try:
+                with physical.open('rb') as stream:
+                    length = os.fstat(stream.fileno()).st_size
+                    raw = stream.read(length)
+                    if len(raw) != length:
+                        raise QimeiRequestBoundary('short startup cache read')
+                missing = False
+            except FileNotFoundError:
+                # Missing parent directories are a cold owned cache as well.
+                raw, length, missing = b'', 0, True
+            if self.provenance_enabled:
+                self.provenance('startup-read', dict(store=store.name, path=bytes(path),
+                    physical_path=str(physical), missing=missing, ciphertext=bytes(raw),
+                    ciphertext_length=length, ciphertext_sha256=hashlib.sha256(raw).hexdigest()))
+            io = self
+            class ObservedCodec:
+                def decode_payload(self, *args, **kwargs):
+                    result = io.factory.cache_codec.decode_payload(*args, **kwargs)
+                    if io.provenance_enabled:
+                        io.provenance('startup-decode', dict(store=store.name, path=bytes(path),
+                            source_code=result.source_code, accepted=result.accepted,
+                            payload_length=result.payload_length))
+                    return result
+            observations = RecordObservations({
+                ('open', store.name, path): not missing,
+                ('file-length', store.name, path): length,
+                ('allocate', store.name, length): True,
+                ('allocate', store.name, store.capacity_sum()): True,
+                ('ciphertext', store.name, path): raw},
+                codec=ObservedCodec(), context_producer=self.factory.context_producer,
+                context_observations=self.context_observations)
+            result = store.read(observations, self.cold_observe)
+            if self.provenance_enabled:
+                self.provenance('startup-store-return', dict(store=store.name, path=bytes(path),
+                    result=result, records=tuple((r.id, bytes(r.value)) for r in store.vector())))
+            return result
+        except BaseException as error:
+            try:
+                if self.provenance_enabled:
+                    self.provenance('startup-error', dict(store=store.name, exception_type=type(error).__name__))
+            except BaseException as secondary:
+                error.add_note('provenance observer also failed: ' + repr(secondary))
+            raise
+
     def persist(self, store):
         writer, observations = self._writer(store)
         def previous(path):
