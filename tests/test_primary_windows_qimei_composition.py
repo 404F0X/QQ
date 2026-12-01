@@ -46,7 +46,8 @@ def test_material_wait_does_not_treat_initialize_return_as_ready(missing):
     assert failed.value.exceptions[0] is task.errors[0]
 
 
-def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_path):
+@pytest.mark.parametrize('receiver_mode', ['none', 'setup', 'failure'])
+def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_path, receiver_mode):
     events = []
     runtime, epoch = object(), object()
     codec = composition.QimeiCacheCodec()
@@ -55,6 +56,7 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
     settings = NS(_lock=nullcontext(), flag=lambda *a, **k: 1)
     sdk = NS(get=lambda appid: object())
     values = {'main': b''}
+    observer = None if receiver_mode == 'none' else Mock()
     startup = NS(main=NS(get=lambda i: values['main']), identity1=NS(get=lambda i: b'aux'))
     monkeypatch.setattr(composition.StartupState, 'cold', lambda: startup)
     monkeypatch.setattr(composition, 'QimeiSdkContexts', lambda: sdk)
@@ -77,6 +79,7 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
             assert (r, e) == (runtime, epoch)
             assert kwargs['startup'] is startup and kwargs['settings'] is settings
             assert kwargs['context_producer'] is observations.context_producer
+            assert kwargs['provenance_observer'] is observer
         def __call__(self, app): return io
     monkeypatch.setattr(composition, 'WindowsQimeiModuleIOFactory', Factory)
     for name in ('QimeiRequestProducer', 'QimeiTransportMaterialProducer', 'QimeiTransportGlobals',
@@ -109,10 +112,27 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
         assert getter.get() == b'new-qimei'
     monkeypatch.setattr(composition, '_wait_for_material', wait)
     owner = NS(signer=NS(runtime=runtime))
+    binding = object()
+    failure = ValueError('receiver setup failure')
+    def receiver(actual):
+        assert actual is owner
+        events.append('receiver')
+        if receiver_mode == 'failure':
+            raise failure
     def open_model(**kwargs):
         assert kwargs['worker_bridge_path'] == tmp_path/'worker.dll'
         getter = kwargs['own_business_config']['qimei_owner']
         assert getter.status == 'UNINITIALIZED'
+        assert kwargs['request_transport'] is binding
+        if receiver_mode == 'failure':
+            try:
+                kwargs['construction_setup'](owner)
+            except ValueError as caught:
+                assert caught is failure and events == ['receiver']
+                # The original factory retains the paired cleanup responsibility.
+                kwargs['construction_cleanup']()
+                raise
+            pytest.fail('receiver failure swallowed')
         kwargs['construction_setup'](owner)
         metadata = business_metadata(**kwargs['own_business_config'])
         events.append('first-copy')
@@ -120,7 +140,8 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
         kwargs['construction_cleanup']()
         return owner
     monkeypatch.setattr(composition, 'open_windows_signer', open_model)
-    assert composition.open_windows_qimei_signer(bridge_path=tmp_path/'caller.dll',
+    def invoke():
+        return composition.open_windows_qimei_signer(bridge_path=tmp_path/'caller.dll',
         worker_bridge_path=tmp_path/'worker.dll', qimei_worker_bridge_path=qimei_bridge_path,
         storage_root=tmp_path, qimei_root=tmp_path,
         uin=1, machine_id=b'own-machine', inputs=inputs, epoch=epoch,
@@ -128,8 +149,17 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
         permit=lambda r,e: r is runtime and e is epoch, physical_namespace=b'OwnModel',
         schedule_namespace=b'a'*32, default_counter_owner=b'caller-counter',
         convert_ansi=lambda b: b, crt_initial_state=1, sign_enabled=True,
-        readiness_timeout=1) is owner
-    assert events == ['initialize', 'acquire', 'first-copy', 'qimei-close']
+        readiness_timeout=1, request_transport=binding,
+        receiver_setup=None if receiver_mode == 'none' else receiver,
+        provenance_observer=observer)
+    if receiver_mode == 'failure':
+        with pytest.raises(ValueError) as caught:
+            invoke()
+        assert caught.value is failure
+        assert events == ['receiver']
+    else:
+        assert invoke() is owner
+        assert events == ([] if receiver_mode == 'none' else ['receiver']) + ['initialize', 'acquire', 'first-copy', 'qimei-close']
     bridge.close.assert_not_called()  # Backend alone owns its dedicated bridge.
 
 
@@ -404,3 +434,18 @@ def test_partial_assembly_close_order_and_failed_module_retention():
     module = assembly.module = NS(close=fail)
     with pytest.raises(OSError) as caught: assembly.close()
     assert caught.value is failure and assembly.module is module and events == []
+
+
+@pytest.mark.parametrize('parameter', ['receiver_setup', 'provenance_observer'])
+def test_invalid_receiver_setup_precedes_factory_and_assembly(monkeypatch, tmp_path, parameter):
+    effects = Mock(side_effect=AssertionError('must validate before resources'))
+    for name in ('open_windows_signer', '_QimeiAssembly', 'WindowsQimeiIPCBackend', 'QimeiGetterOwner'):
+        monkeypatch.setattr(composition, name, effects)
+    with pytest.raises(composition.InputError, match='receiver setup|provenance observer'):
+        composition.open_windows_qimei_signer(bridge_path=None, worker_bridge_path=None,
+            qimei_worker_bridge_path=None, storage_root=None, qimei_root=None, uin=1,
+            machine_id=None, inputs=None, epoch=None, current_epoch=None, permit=None,
+            physical_namespace=None, schedule_namespace=None, default_counter_owner=None,
+            convert_ansi=None, crt_initial_state=None, sign_enabled=None, readiness_timeout=None,
+            **{parameter: 123})
+    effects.assert_not_called()

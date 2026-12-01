@@ -2010,7 +2010,7 @@
     {
       "path": "src/qq_nt_replica/primary_qimei_dispatch.py",
       "source_sha256": "3251a610ebdad80686a9f033f532514ce1ba952fdde72ecbf1f65fd0d1122e69",
-      "sha256": "382e9d22e400f74f8bffe81077833181e4953ec393d50401861509778ccef478",
+      "sha256": "89cb0c27b3e6b688586114724408df40930b493f905259416133738152fa66e8",
       "classification": "project_source",
       "origin": "KIND2-POSTPAYLOAD-DISPATCH-IMPLEMENT/a1 retained-source/primary_qimei_dispatch.py"
     },
@@ -2923,7 +2923,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_qimei_composition.py",
       "source_sha256": "728623a2e2eeed798fbed9811f9b17778a8c6633125f49ba90a10b3a544af770",
-      "sha256": "b8b053d98f779678215c975b7755bb1f9520553d5406e90cc88a011cd3acf532",
+      "sha256": "eec58688e4d959a4f5bc9ba824ee95f252a4cf8c9c0bd8cc6da9d536bee56f94",
       "classification": "project_source"
     },
     {
@@ -3278,14 +3278,14 @@
     {
       "path": "src/qq_nt_replica/primary_qimei_module_backend.py",
       "source_sha256": "2e1bb4acc927175480a5583fda0e6a3ebc3aa2c60114d23cf6da0006afe9bf71",
-      "sha256": "f6ab531fed33e1cbd7b62bf391d71622953d682c19107b13ed172742f4b20c8f",
+      "sha256": "bfe33865db9946ecf7abc2e4fb8bd85bdeca150987f5d7c07fcb90259f6c133b",
       "classification": "project_source",
       "origin": "QIMEI-A2-GETTER-VERTICAL-IMPL/a1 Source-derived authored snapshot: qimei-a2-vertical/first-authored-source/primary_qimei_module_backend.py"
     },
     {
       "path": "src/qq_nt_replica/primary_windows_qimei_module_io.py",
       "source_sha256": "950ae9576133c4f3e885f5b35801989e5870f9cb4217a6ed6064f88a7767033d",
-      "sha256": "22672d6e440eca0455f483c329119ac7ef104ddba1848a459166435625695576",
+      "sha256": "a78b7059fadace4654183568e92b92ce5b2f22928b139606299bd938bc0fcd2e",
       "classification": "project_source",
       "origin": "QIMEI-A2-GETTER-VERTICAL-IMPL/a1 Source-derived authored snapshot: qimei-a2-vertical/first-authored-source/primary_windows_qimei_module_io.py"
     },
@@ -3355,7 +3355,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "b38f4d938d537b87f3b437cba379f19d0bc33ac5e7b653d7fec73719ab0e3117",
+      "sha256": "c72a69ef860807e12c1e67538535ccd3b639ee902f7f0ba484b426c5c86a707b",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     }

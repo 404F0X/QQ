@@ -289,6 +289,8 @@ class OwnQimeiModuleBackend:
                     convert_ansi=io.convert_ansi, io=io)
             if business == '6A923':
                 value = self.startup.main.get(1).split(b'\0', 1)[0]
+                if hasattr(io, 'provenance') and getattr(io, 'provenance_enabled', True):
+                    io.provenance('material-route', dict(route='main-cached-ipc' if value else 'cold', main=bytes(value)))
                 if value:
                     return self.ipc.publish(app.appid, value[:36].ljust(36, b'\0'), len(value))
                 self.ipc._event_cleanup(app.appid)
@@ -296,7 +298,7 @@ class OwnQimeiModuleBackend:
                 return self.pipeline.run_cold_material_job(binding, startup=self.startup,
                     dispatch=self.dispatch, reply=QimeiReplyState(), source_clock=io.config_sources.clock,
                     selector=io.selector, selector_observations=io.selector_observations,
-                    persist=io.persist, io=io)
+                    persist=io.persist, io=io, **(dict(observe=io.cold_observe) if hasattr(io, "cold_observe") else {}))
             value = self.startup.main.get(1).split(b'\0', 1)[0]
             if value:
                 self.ipc._event_cleanup(app.appid)
@@ -312,11 +314,15 @@ class OwnQimeiModuleBackend:
             self._notify(app, io)
             return 0
         finally:
+            import sys
+            primary_error = sys.exception()
             try:
                 io.close()
-            except BaseException:
+            except BaseException as cleanup:
                 self.io_debt.append(io)
-                raise
+                if primary_error is None:
+                    raise
+                primary_error.add_note("worker IO cleanup also failed: " + repr(cleanup))
 
     def _fill(self, app, out, dependencies):
         with app.settings._lock:

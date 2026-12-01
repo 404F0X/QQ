@@ -97,7 +97,8 @@ class _QimeiAssembly:
 def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_bridge_path, storage_root,
         qimei_root, uin, machine_id, inputs, epoch, current_epoch, permit,
         physical_namespace, schedule_namespace, default_counter_owner,
-        convert_ansi, crt_initial_state, sign_enabled, readiness_timeout,
+        convert_ansi, crt_initial_state, sign_enabled, readiness_timeout, receiver_setup=None,
+        provenance_observer=None,
         **signer_options):
     """Return the original WindowsSigner with live Own Qimei in its first SDK copy.
 
@@ -108,8 +109,14 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
     SDK and Qimei worker helpers need different loading paths and their own valid
     sibling manifests, even when both files contain the same legitimate build.
     The caller supplies the Own epoch accessors, namespaces and counter naming tag.
+    receiver_setup, when provided, runs once on that owner before Qimei setup.
+    provenance_observer is borrowed and forwarded to the Qimei IO factory.
     Close the returned owner (or use its context manager) on the creator thread.
     """
+    if receiver_setup is not None and not callable(receiver_setup):
+        raise InputError('Own Qimei receiver setup requires a callable or None')
+    if provenance_observer is not None and not callable(provenance_observer):
+        raise InputError('Own Qimei provenance observer requires a callable or None')
     reserved = {'construction_setup', 'construction_cleanup', 'own_business_config',
                 'host_profile_string', 'primary_backend', 'outer_login_config',
                 'outer_sync_permit', 'independent_provider_metadata'}
@@ -141,6 +148,8 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
     assembly = _QimeiAssembly()
 
     def setup(owner):
+        if receiver_setup is not None:
+            receiver_setup(owner)
         runtime = owner.signer.runtime
         if current_epoch(runtime) is not epoch or not permit(runtime, epoch):
             raise QimeiRequestBoundary('Own Qimei composition requires this live signer epoch')
@@ -156,7 +165,7 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
         assembly.io_factory = WindowsQimeiModuleIOFactory(runtime, epoch, current_epoch,
             permit=permit, root=root, startup=startup, settings=settings, cache_codec=codec,
             context_producer=context, adapter_state=QimeiAdapterState(selector=context.selector),
-            convert_ansi=convert_ansi)
+            convert_ansi=convert_ansi, provenance_observer=provenance_observer)
         app = CanonicalQimeiApplication(inputs.appid, settings, sdk.get(inputs.appid), startup)
         io = assembly.creator_io = assembly.io_factory(app)
         producer = QimeiRequestProducer(inputs.appid, settings, sdk, io.system, io.extras,

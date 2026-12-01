@@ -123,7 +123,7 @@ class NormalAdapter(unittest.TestCase):
 class PostSignHandoff(unittest.TestCase):
     def test_sign_worker_handoff_preserves_original_request_and_failures(self):
         # MODEL boundaries only: no WindowsSigner factory, native thread or wire.
-        for outcome in ('returned', 'drain_failed', 'snapshot_stale'):
+        for outcome, drain_timeout_ms in ((o, t) for o in ('returned', 'drain_failed', 'snapshot_stale') for t in (None, 60000)):
             with self.subTest(outcome=outcome):
                 order = []
                 worker_lock = threading.Lock()
@@ -158,7 +158,8 @@ class PostSignHandoff(unittest.TestCase):
                     worker_lock.acquire()
                     return signature
 
-                def drain():
+                def drain(**kwargs):
+                    self.assertEqual(kwargs, {} if drain_timeout_ms is None else {"timeout_ms":60000})
                     order.append('drain')
                     self.assertTrue(worker_lock.locked())
                     self.assertIs(transport._queue[0], item)
@@ -202,14 +203,14 @@ class PostSignHandoff(unittest.TestCase):
                     with patch('qq_nt_replica.primary_normal_sdk_transport.decode_source_cold12_reply',
                                return_value=reply) as decoder:
                         if outcome == 'returned':
-                            self.assertEqual(transport.step_once(), 'dispatched')
+                            self.assertEqual(transport.step_once(drain_timeout_ms=drain_timeout_ms), 'dispatched')
                             self.assertEqual(order, ['validate', 'prepare', 'sign', 'drain',
                                 'validate', 'encode', 'exchange', 'validate', 'complete'])
                             self.assertEqual(transport.unsettled_count, 0)
                             decoder.assert_called_once_with(b'MODEL_WIRE_REPLY')
                         else:
                             with self.assertRaises(ExceptionGroup) as caught:
-                                transport.step_once()
+                                transport.step_once(drain_timeout_ms=drain_timeout_ms)
                             self.assertIs(caught.exception.exceptions[0], failure)
                             if outcome == 'drain_failed':
                                 self.assertIsInstance(caught.exception.exceptions[1], InputError)

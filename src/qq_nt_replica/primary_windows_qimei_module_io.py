@@ -1,6 +1,7 @@
 """Worker-local real Windows IO, borrowing the epoch's unique state owners."""
 import ctypes as C
 import threading
+import hashlib
 
 from .primary_qimei_adapter_sources import QimeiAdapterSources, QimeiAdapterState
 from .primary_qimei_context import QimeiContextProducer
@@ -34,7 +35,10 @@ from .primary_windows_qimei_transport_material import WindowsQimeiTransportObser
 
 class WindowsQimeiModuleIOFactory:
     def __init__(self, runtime, epoch, current_epoch, *, permit, root, startup,
-                 settings, cache_codec, context_producer, adapter_state, convert_ansi):
+                 settings, cache_codec, context_producer, adapter_state, convert_ansi,
+                 provenance_observer=None):
+        if provenance_observer is not None and not callable(provenance_observer):
+            raise QimeiRequestBoundary("provenance observer must be callable or None")
         if (not isinstance(context_producer, QimeiContextProducer) or
                 not isinstance(cache_codec, QimeiCacheCodec) or
                 not isinstance(startup, StartupState) or not isinstance(settings, QimeiSettings) or
@@ -46,6 +50,7 @@ class WindowsQimeiModuleIOFactory:
         self.startup, self.settings = startup, settings
         self.cache_codec, self.context_producer = cache_codec, context_producer
         self.adapter_state, self.convert_ansi = adapter_state, convert_ansi
+        self.provenance_observer = provenance_observer
         self.debt = []
         self.settings_acl_cache = set()
         self.store_acl_caches = {'main': set(), 'identity1': set()}
@@ -69,6 +74,30 @@ class WindowsQimeiModuleIOFactory:
 
 
 class WindowsQimeiModuleIO:
+    @property
+    def provenance_enabled(self):
+        return self.factory.provenance_observer is not None
+
+    def provenance(self, event, payload):
+        """Synchronously borrow the sink; it must be thread safe and not reenter business APIs."""
+        self.check()
+        observer = self.factory.provenance_observer
+        if observer is not None:
+            observer(event, dict(runtime=id(self.factory.runtime), appid=self.appid, **payload))
+
+    def cold_observe(self, event, source, *args):
+        if not self.provenance_enabled:
+            return
+        if event.startswith('reply-'):
+            payload = dict(values=tuple(str(v) if isinstance(v, BaseException) else v for v in args))
+        else:
+            record = args[0]
+            payload = dict(store=source.name, path=bytes(source.read_path()),
+                           record_id=record.id if record is not None else None,
+                           record1=bytes(source.get(1)))
+        if self.provenance_enabled:
+            self.provenance('cold-' + event, payload)
+
     def _own(self, resource, close='close'):
         self.resources.append((resource, close))
         return resource
@@ -81,6 +110,7 @@ class WindowsQimeiModuleIO:
 
     def initialize(self, app):
         self.check()
+        self.appid = bytes(app.appid)
         f = self.factory
         self.startup, self.settings, self.convert_ansi = f.startup, f.settings, f.convert_ansi
         self.report_sources = QimeiReportSources(self._own(WindowsQimeiReportObservations()))
@@ -165,13 +195,35 @@ class WindowsQimeiModuleIO:
             try:
                 raw = physical.read_bytes()
             except FileNotFoundError:
+                if self.provenance_enabled:
+                    self.provenance("persist-previous", dict(store=store.name, path=bytes(path), physical_path=str(physical), missing=True))
                 return None
+            if self.provenance_enabled:
+                self.provenance("persist-previous", dict(store=store.name, path=bytes(path), physical_path=str(physical), missing=False, ciphertext=bytes(raw), ciphertext_sha256=hashlib.sha256(raw).hexdigest(), ciphertext_length=len(raw)))
             f = self.factory
             return f.cache_codec.decode_payload(raw, capacity=1 << 20,
                 context=f.context_producer.produce(self.context_observations))
-        status = persist_store(store, writer, previous)
+        if self.provenance_enabled:
+            self.provenance('persist-call', dict(store=store.name, path=bytes(store.read_path()), physical_path=str(observations._main(store.read_path())), record1=bytes(store.get(1))))
+        try:
+            status = persist_store(store, writer, previous)
+        except BaseException as error:
+            try:
+                if self.provenance_enabled:
+                    self.provenance('persist-error', dict(store=store.name, exception_type=type(error).__name__))
+            except BaseException as secondary:
+                error.add_note('provenance observer also failed: ' + repr(secondary))
+            raise
         if status != 0:
-            raise QimeiRequestBoundary('Store persistence failed with status ' + str(status))
+            error = QimeiRequestBoundary('Store persistence failed with status ' + str(status))
+            try:
+                if self.provenance_enabled:
+                    self.provenance('persist-return', dict(store=store.name, status=status, record1=bytes(store.get(1))))
+            except BaseException as secondary:
+                error.add_note('provenance observer also failed: ' + repr(secondary))
+            raise error
+        if self.provenance_enabled:
+            self.provenance('persist-return', dict(store=store.name, status=status, record1=bytes(store.get(1))))
         return True
 
     def _write_main(self, store):

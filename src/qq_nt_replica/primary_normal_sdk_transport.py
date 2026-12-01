@@ -136,7 +136,7 @@ class NormalSdkTransport:
             self._queue.popleft()
         return result
 
-    def step_once(self):
+    def step_once(self, *, drain_timeout_ms=None):
         self._idle()
         if self._closed or self._stepping:
             raise InputError('NORMAL_SDK_CLOSED_OR_REENTRANT_STEP')
@@ -156,7 +156,10 @@ class NormalSdkTransport:
             prepared = self._encoder.prepare(snapshot.command, snapshot.body)
             item.wire_sequence = prepared.wire_sequence
             signature = self._owner.sign_result(snapshot.command, snapshot.body)
-            self._owner.drain()
+            if drain_timeout_ms is None:
+                self._owner.drain()
+            else:
+                self._owner.drain(timeout_ms=drain_timeout_ms)
             self._idle()
             snapshot.validate(self._owner)
             frame = self._encoder.encode_signed(prepared, options=self._options, signature_result=signature)
