@@ -3349,7 +3349,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "24ecdbe64c0e55a7915458ea38949d82c33e9f287f346c0c3748491724615866",
+      "sha256": "b38f4d938d537b87f3b437cba379f19d0bc33ac5e7b653d7fec73719ab0e3117",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     }

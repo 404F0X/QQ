@@ -156,6 +156,7 @@ class NormalSdkTransport:
             prepared = self._encoder.prepare(snapshot.command, snapshot.body)
             item.wire_sequence = prepared.wire_sequence
             signature = self._owner.sign_result(snapshot.command, snapshot.body)
+            self._owner.drain()
             self._idle()
             snapshot.validate(self._owner)
             frame = self._encoder.encode_signed(prepared, options=self._options, signature_result=signature)
