@@ -908,7 +908,20 @@ def _complete(runtime, receiver, command, pointer, count, success, sequence, err
         wire = _String.construct(runtime, memory.read(pointer, count & 0xFFFFFFFF))
         wire.write_to(rbp + 496)
         _zero_string(runtime).write_to(rbp + 392)
-        _invoke(runtime, 0x1CD3CB0, rbp + 392, rbp + 496, mode, record + 72, rbp + 444)
+        try:
+            _invoke(runtime, 0x1CD3CB0, rbp + 392, rbp + 496, mode, record + 72, rbp + 444)
+        except BaseException as failure:
+            for name, cleanup in (
+                    ('wire', wire.destroy),
+                    ('temporary record reference', lambda: release_record(runtime, record)),
+                    ('receiver lock', lambda: _invoke(runtime, 0x75B0A0, gate + 56)),
+                    ('local audit event', lambda: audit.destroy(runtime, event)),
+                    ('frame', lambda: memory.unmap(frame))):
+                try:
+                    cleanup()
+                except BaseException as cleanup_error:
+                    failure.add_note('request pre-callback ' + name + ' cleanup failed: ' + repr(cleanup_error))
+            raise
         result = _String.read(runtime, rbp + 392)
         status = memory.load(rbp + 444, 4)
         result_pointer = result.get(16, 8) if result.get(0, 1) & 1 else rbp + 393

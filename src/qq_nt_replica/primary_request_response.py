@@ -281,7 +281,24 @@ def respond(runtime, output, source, mode, metadata, status, extra_output=0):
         return finish(0)
     metadata_value = _String.read(runtime, metadata)
     archived = memory.read(_pointer(metadata_value, metadata), 32) != memory.read(base + 0x677D0E8, 32)
-    state = _MaterialState(runtime, frame, frame_size=0x338)
+    try:
+        state = _MaterialState(runtime, frame, frame_size=0x338)
+    except BaseException as failure:
+        for local in reversed(locals):
+            try:
+                local.destroy()
+            except BaseException as cleanup_error:
+                failure.add_note('response pre-material String cleanup failed: ' + repr(cleanup_error))
+        try:
+            runtime.locks[lock] -= 1
+            runtime.events.append(('LeaveCriticalSection', lock))
+        except BaseException as cleanup_error:
+            failure.add_note('response pre-material lock cleanup failed: ' + repr(cleanup_error))
+        try:
+            memory.unmap(frame)
+        except BaseException as cleanup_error:
+            failure.add_note('response pre-material frame cleanup failed: ' + repr(cleanup_error))
+        raise
     if outer[2]:
         error_message(runtime, rbp + 0x148, outer[2], status)
         error_value = _String.read(runtime, rbp + 0x148)

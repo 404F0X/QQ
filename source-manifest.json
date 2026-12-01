@@ -2279,7 +2279,7 @@
     {
       "path": "src/qq_nt_replica/primary_request_response.py",
       "source_sha256": "cf9d12117ba57cd6bbf020053a3d379283cae0891ce59ca78761c808dc74afa3",
-      "sha256": "0496a3c335742eb82146a7065638d0c6e6dbc22460f9d7df348b1213cf35174c",
+      "sha256": "0b9336d39970f253a018707e857fb698294ea23515f1bdc17981baaa2779260d",
       "classification": "project_source"
     },
     {
@@ -2303,7 +2303,7 @@
     {
       "path": "src/qq_nt_replica/primary_request_transport.py",
       "source_sha256": "8a3c73f980810dffe073238b59ab911618cf6d6a6258dc06c841c944183875b2",
-      "sha256": "cba46237ec5cb0763619744f5c9b024bb06cecb0f550ddfad04eaaf41326c292",
+      "sha256": "6b72eac98e3511c7ba4685ac42752d9460a7e195c87ac3292fd83f0b8dadaf0d",
       "classification": "project_source"
     },
     {
