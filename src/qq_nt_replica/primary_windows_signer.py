@@ -128,7 +128,9 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
                     host2252_pair_m_retry=False, host2252_pair_m_read_budget=4096,
                     host2252_control_m=False, independent_provider_metadata=None, common_guid=None,
                     allow_qqprotect_registry=False, allow_capi_creation=False, allow_source_cache_write=False,
-                    request_transport=None, construction_setup=None, display_environment='independent_windows', outer_login_config=None, outer_sync_permit=None, own_business_config=None):
+                    request_transport=None, construction_setup=None, construction_cleanup=None, display_environment='independent_windows', outer_login_config=None, outer_sync_permit=None, own_business_config=None):
+    if construction_cleanup is not None and (construction_setup is None or not callable(construction_cleanup)):
+        raise InputError('Windows signer construction cleanup requires its setup and a callable')
     business = None
     if own_business_config is not None:
         from .primary_windows_signer_setup import BUSINESS_QUA, validate_business_inputs
@@ -250,6 +252,7 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
         grant_creator(owner)
         owner._initialize_crt()
         if construction_setup is not None:
+            owner._construction_cleanup = construction_cleanup
             construction_setup(owner)
         owner._state = 'open'
         if outer_login_config is not None:
@@ -282,7 +285,7 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
         except BaseException as cleanup:
             failure = BaseExceptionGroup('Windows signer construction and cleanup failed', [original, cleanup])
             failure.windows_signer_diagnostics = owner.diagnostics
-            if independent_provider_metadata is not None or business is not None:
+            if independent_provider_metadata is not None or business is not None or construction_cleanup is not None:
                 failure.independent_windows_owner = owner
             failure.add_note('Windows signer storage is retained: ' + str(storage))
             raise failure
@@ -325,6 +328,7 @@ class WindowsSigner:
         self._worker_files_pending = []
         self._supplied_environment = None
         self._independent_setup = None
+        self._construction_cleanup = None
 
     def _initialize_notification_statics(self):
         if self._state != 'constructing':
@@ -614,6 +618,21 @@ class WindowsSigner:
         return self._operation('complete_request', command, response, success=success, sequence=sequence, error=error)
 
     def _release_resources(self):
+        errors = []
+        def attempt(stage, function):
+            try:
+                function()
+            except BaseException as error:
+                errors.append(error)
+                self._cleanup_outcomes.append(dict(_error_summary(error), stage=stage, status='failed'))
+                return False
+            self._cleanup_outcomes.append({'stage': stage, 'status': 'completed'})
+            return True
+        # Own Qimei workers must retire while their runtime and SDK backing live.
+        if self._construction_cleanup is not None:
+            if not attempt('construction_setup_owned', self._construction_cleanup):
+                return errors
+            self._construction_cleanup = None
         if self._threads is not None:
             try:
                 self._threads.prepare_heartbeat_close()
@@ -631,21 +650,11 @@ class WindowsSigner:
         except BaseException as error:
             self._cleanup_outcomes.append(dict(_error_summary(error), stage='client_configuration_early_debt', status='failed'))
             return [error]
-        errors = []
         from .primary_windows_mmkv_host_init import preflight_close
         try:preflight_close(self)
         except BaseException as error:
             self._cleanup_outcomes.append(dict(_error_summary(error),stage='mmkv_early_debt',status='failed'))
             return [error]
-        def attempt(stage, function):
-            try:
-                function()
-            except BaseException as error:
-                errors.append(error)
-                self._cleanup_outcomes.append(dict(_error_summary(error), stage=stage, status='failed'))
-                return False
-            self._cleanup_outcomes.append({'stage': stage, 'status': 'completed'})
-            return True
         if self._own_cold12 is not None:
             if not attempt('own_cold12_binding', self._own_cold12.close):return errors
         if self._threads is not None:

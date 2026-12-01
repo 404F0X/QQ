@@ -2921,6 +2921,12 @@
       "origin": "MAT-QIMEI-BEACON-IMPLEMENT/a1 new source-derived NORMAL implementation; first stable authoring snapshot: qimei-beacon-implementation/origins/primary_windows_qimei_beacon.py"
     },
     {
+      "path": "src/qq_nt_replica/primary_windows_qimei_composition.py",
+      "source_sha256": "728623a2e2eeed798fbed9811f9b17778a8c6633125f49ba90a10b3a544af770",
+      "sha256": "b8b053d98f779678215c975b7755bb1f9520553d5406e90cc88a011cd3acf532",
+      "classification": "project_source"
+    },
+    {
       "path": "src/qq_nt_replica/primary_windows_qimei_config.py",
       "source_sha256": "506eb8cdeed3996a7994702f682169e863b7581f00dbff8922c2a18c6a402155",
       "sha256": "cf5fcac2dfb48b1bd644da8b9a9880498ce0b628726577fdf7f1000bb28c0fd6",
@@ -3045,7 +3051,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_signer.py",
       "source_sha256": "52611c0393a64bb0e2d45421dbe691af03533f1d804f1cbb05a4e7691fd26753",
-      "sha256": "8e859a58d48f64f72f6ccc244650002826fee9f1d634895bf17a3f06aaad0fff",
+      "sha256": "2b6fd73dab6426da6dd455b5b846c39072f310f07227a59f4e8fa2d6373522c8",
       "classification": "project_source"
     },
     {
