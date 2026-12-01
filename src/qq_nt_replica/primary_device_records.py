@@ -150,14 +150,14 @@ def notify(runtime):
 def produce(runtime, owner, output):
     from .primary_device_cache import _length
     from .primary_device_collector import _converted_hardware
-    from .primary_worker_consumer import _copy_records, _destroy_tree, _invoke
+    from .primary_worker_consumer import _copy_records, _invoke
     from .primary_worker_loop import _initialize
     from .primary_worker_response import _frame
 
     memory,base = runtime.memory,runtime.image_base
     frame,rbp = _frame(runtime,0x4388,'1D332F0.record_producer_frame')
     internal = owner+8
-    _destroy_tree(runtime,internal)
+    _destroy_record_tree(runtime,memory.load(internal+8,8))
     memory.store(internal,internal+8,8,source='1D33341.empty_record_begin')
     memory.write(internal+8,bytes(16),source='1D33348.empty_record_root_count')
     snapshot = rbp-0x58

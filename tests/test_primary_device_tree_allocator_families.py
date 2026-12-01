@@ -49,3 +49,66 @@ class Components(unittest.TestCase):
         from qq_nt_replica.errors import InputError
         with self.assertRaises(InputError):_invoke(r,0xB75029,cache[0])
         with self.assertRaises(InputError):_invoke(r,0xB75029,source)
+
+    def test_produce_recycles_original_node_family_before_collecting(self):
+        from test_provider_cache_upper_delete import CacheUpperDelete
+        from qq_nt_replica.primary_custom_allocator import dispose_model_allocator
+        from qq_nt_replica.primary_memory import PrimaryMemoryLimit
+        from qq_nt_replica.errors import InputError
+        for crt in (False, True):
+            with self.subTest(crt=crt):
+                r, reg = CacheUpperDelete().fixture(crt)
+                m = r.memory
+                owner, pair, out, unrelated = (r._operator_new(size) for size in (32, 32, 16, 64))
+                head = owner + 8
+                m.write(owner, bytes(32), source='MODEL record owner')
+                m.store(head, head + 8, 8, source='MODEL empty record sentinel')
+                m.write(unrelated, b'U' * 64, source='MODEL unrelated allocation')
+                backend = r._custom_allocator_backend
+                nodes, payloads = [], []
+                stop = RuntimeError('MODEL stop before OS collector singleton')
+                try:
+                    with reg.operation():
+                        for key, value in ((2, b'short'), (1, b'long-record-payload' * 5), (3, b'tail')):
+                            m.store(pair, key, 4, source='MODEL record key')
+                            text = log._String.construct(r, value)
+                            if text.get(0, 1) & 1:
+                                payloads.append(text.get(16, 8))
+                            text.write_to(pair + 8)
+                            records.insert_record(r, head, out, pair)
+                            nodes.append(m.load(out, 8))
+                        self.assertEqual(m.load(head + 16, 8), 3)
+                        self.assertTrue(set(nodes).isdisjoint(backend.records))
+                        with patch.object(records, '_locked_singleton', side_effect=stop) as collector, \
+                             patch.object(r, '_free_allocation', wraps=r._free_allocation) as lower, \
+                             patch.object(backend, 'dispatch', wraps=backend.dispatch) as upper:
+                            with self.assertRaises(RuntimeError) as caught:
+                                records.produce(r, owner, out)
+                        self.assertIs(caught.exception, stop)
+                        collector.assert_called_once()
+                        lower_freed = [call.args[0] for call in lower.call_args_list]
+                        upper_freed = [call.args[1][0] for call in upper.call_args_list if call.args[0] == 0xB75029]
+                        self.assertCountEqual(upper_freed, payloads)
+                        self.assertTrue(set(nodes).isdisjoint(upper_freed))
+                        self.assertCountEqual(lower_freed, nodes + (payloads if crt else []))
+                        self.assertEqual(len(lower_freed), len(set(lower_freed)))
+                        self.assertEqual(len(upper_freed), len(set(upper_freed)))
+                        for pointer in nodes + payloads:
+                            with self.assertRaises(PrimaryMemoryLimit):
+                                m._span(pointer, 1)
+                        self.assertEqual((m.load(head, 8), m.load(head + 8, 8), m.load(head + 16, 8)),
+                                         (head + 8, 0, 0))
+                        self.assertEqual(m.read(unrelated, 64), b'U' * 64)
+                        self.assertIn(unrelated, r.allocations)
+                        self.assertTrue(set(nodes + payloads).isdisjoint(backend.records))
+                        with self.assertRaises(InputError):
+                            _invoke(r, 0xB75029, unrelated)
+                finally:
+                    # Only MODEL-owned resources are disposed after the intentional stop.
+                    dispose_model_allocator(r)
+                    for region in tuple(m._region_snapshot()):
+                        if region.name == '1D332F0.record_producer_frame':
+                            m.unmap(region.address)
+                    for pointer in (*nodes, owner, pair, out, unrelated):
+                        if pointer in r.allocations:
+                            r._free_allocation(pointer)
