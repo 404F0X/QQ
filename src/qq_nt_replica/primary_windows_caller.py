@@ -345,7 +345,7 @@ class WindowsCallerAPIBackend:
             size = {'GetWindowRect': 16, 'GetCursorPos': 8, 'GetWindowThreadProcessId': 4}[name]
             output = ctypes.create_string_buffer(size)
             result, error = self._call(self.user, name, u, (p,) * (len(args) + 1), (*args, output))
-            if not result and name in ('GetWindowRect', 'GetCursorPos'):
+            if not result and name == 'GetWindowRect':
                 raise PrimarySemanticUnavailable(name + ' did not initialize its native output')
             return result, output.raw if result else b'', error
         if name in ('GetForegroundWindow', 'IsWindowVisible', 'GetCurrentProcessId'):
