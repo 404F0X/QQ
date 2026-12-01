@@ -1,4 +1,6 @@
 ﻿# 签名业务状态机、当前进度与验收
+QIMEI-NATIVE-OUTPUT-IMPLEMENT/a1: Qualified current iphlpapi host success retains actual caller output/base/count and validates structure before marking the full capacity known. Generic sparse semantics are unchanged. Focused fake checks are not native API/Owner evidence. actual-first-copy/a1 MAC6 unknown failure remains historical; metadata/configure/SDK first-copy remain NOT_REACHED. No real Qimei rerun.
+
 
 SDK 等待策略增量（SDK-DRAIN-WAIT-IMPLEMENT/a1）：公开 `WindowsSigner.drain(*, timeout_ms=None)` 与线程服务 drain 可为本次各 Host wait 指定有限 DWORD 毫秒值（仅严格 int，0≤值<0xFFFFFFFF）；None 沿用服务配置每 wait 默认10000ms，close仍用原配置。覆盖 primary wait、secondary 两次 checkpoint 与 launch.join，非整体 deadline，不能抢占 native body 或 execution lock；超时原异常及 draining 保留，未清 failure／重试或改 Source heartbeat。helper 已随 e50bbf574c4b76ec4d00cce3279c0feba479a5fe 交付；11项 MODEL／close 与一次 loader bind＋close 的作者工具输出已整理于 `A/overall-signing-service/sdk-drain-wait-20261201/CHECK-EVIDENCE.json`，没有原独立日志，compile／diff 未单采退出码。有限 MODEL 不证明真实 warm 闭环；后续真实证据见下段，a3 10s 当刻与 close 后晚到错误的边界保持。
 

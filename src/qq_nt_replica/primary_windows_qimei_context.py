@@ -107,9 +107,9 @@ class WindowsQimeiContextAPIBackend:
             known = b'\1' * 11264 if initialized else bytes(11264)
             if result == 0:
                 from .primary_windows_device_hardware import adapter_buffer_effect
-                effect = adapter_buffer_effect(raw, base)
-                if not initialized:
-                    known = effect.known
+                adapter_buffer_effect(raw, base)
+                # Qualified host API clears the full caller capacity before node copies.
+                known = b'\1' * len(raw)
                 buffer, node, visited = StorageBuffer(raw, known), 0, set()
                 while node is not None:
                     if node in visited:
