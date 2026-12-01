@@ -118,11 +118,13 @@ class IndependentWindowsSetup:
         if any(value is not owner._core_observations for value in previous):
             raise InputError('independent Windows signer core binding changed')
         source = self.source
+        installed = False
         try:
             runtime._host129_serial_idle(self)
             if self.state == 'completed':
                 source = WindowsHost129Source(delegate=self.delegate)
                 runtime.raw_core_observations = environment.raw_core_observations = source
+                installed = True
                 try:
                     source.bind(runtime)
                     runtime._handoff_host129_raw_api_inputs(self, Host129RawAPIInputs(source, owns_source=False))
@@ -133,6 +135,7 @@ class IndependentWindowsSetup:
             else:
                 runtime._require_unused_host129_api_inputs(self)
                 runtime.raw_core_observations = environment.raw_core_observations = source
+                installed = True
             self._epoch_before = (owner.signer.calls, owner.signer._public_direct_serial,
                                   runtime._main_generation, len(owner._operation_outcomes))
             self._method = method
@@ -152,10 +155,11 @@ class IndependentWindowsSetup:
         finally:
             self._epoch_before = None
             self._method = None
-            competing = runtime.raw_core_observations is not source or environment.raw_core_observations is not source
-            if runtime.raw_core_observations is source:
+            expected = (source, source) if installed else previous
+            competing = runtime.raw_core_observations is not expected[0] or environment.raw_core_observations is not expected[1]
+            if installed and runtime.raw_core_observations is source:
                 runtime.raw_core_observations = previous[0]
-            if environment.raw_core_observations is source:
+            if installed and environment.raw_core_observations is source:
                 environment.raw_core_observations = previous[1]
             if competing:
                 self.state = 'failed'

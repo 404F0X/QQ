@@ -54,5 +54,57 @@ class ConfirmedUinModel(unittest.TestCase):
         self.assertEqual(owner._own_business_uin, b'111')
 
 
+
+
+class UinHandoffModel(unittest.TestCase):
+    def test_actual_exit_predicate(self):
+        import ast, inspect, textwrap
+        from qq_nt_replica.primary_sign import PrimaryRuntime
+        node = ast.parse(textwrap.dedent(inspect.getsource(PrimaryRuntime._host129_serial_idle))).body[0].body[-1]
+        code = compile(ast.fix_missing_locations(ast.Module(body=[node], type_ignores=[])), '<actual-predicate>', 'exec')
+        setup = SimpleNamespace(state='completed')
+        rows = [dict(method=m, status='completed', call_count=2) for m in ('sign_result', 'confirm_uin', 'confirm_uin')]
+        signer = SimpleNamespace(calls=2, _public_direct_serial=12)
+        runtime = SimpleNamespace(_main_generation=3, _host129_public_exit=(setup,2,10,3,0,'sign_result',rows))
+        owner = SimpleNamespace(_operation_outcomes=rows)
+        def check(): exec(code, dict(self=runtime,setup=setup,signer=signer,owner=owner,InputError=InputError,prior=runtime._host129_public_exit))
+        check()
+        for key, value in (('method','unknown'),('status','failed'),('call_count',3)):
+            old=rows[-1][key]; rows[-1][key]=value
+            with self.assertRaises(InputError): check()
+            rows[-1][key]=old
+        for obj,key in ((signer,'calls'),(signer,'_public_direct_serial'),(runtime,'_main_generation')):
+            old=getattr(obj,key);setattr(obj,key,old+1)
+            with self.assertRaises(InputError): check()
+            setattr(obj,key,old)
+
+    def test_source_installation_failure_boundaries(self):
+        from contextlib import nullcontext
+        from qq_nt_replica.primary_windows_signer_setup import IndependentWindowsSetup
+        for installed in (False,True):
+            previous,foreign=object(),object()
+            original=InputError('idle rejection')
+            def idle(setup):
+                if not installed: raise original
+            runtime=SimpleNamespace(raw_core_observations=previous,_host129_serial_idle=idle,
+                _require_unused_host129_api_inputs=lambda s:None,_main_generation=1,_finish_host129_api_epoch=lambda s:False)
+            environment=SimpleNamespace(raw_core_observations=previous)
+            setup=object.__new__(IndependentWindowsSetup);setup.state='ready'
+            setup.source=SimpleNamespace(phase=lambda p:nullcontext())
+            setup.delegate=SimpleNamespace(_lock=nullcontext(),_stack_addresses=[])
+            setup.owner=SimpleNamespace(signer=SimpleNamespace(runtime=runtime,environment=environment,calls=2,_public_direct_serial=1),
+                _core_observations=previous,_operation_outcomes=[])
+            with self.assertRaises(InputError) as caught:
+                with setup.operation('sign_result'): runtime.raw_core_observations=foreign
+            self.assertIs(environment.raw_core_observations,previous)
+            if installed:
+                self.assertIn('binding changed during operation',str(caught.exception))
+                self.assertIs(runtime.raw_core_observations,foreign)
+            else:
+                self.assertIs(caught.exception,original)
+                self.assertFalse(getattr(original,'__notes__',[]))
+                self.assertIs(runtime.raw_core_observations,previous)
+
+
 if __name__ == '__main__':
     unittest.main()

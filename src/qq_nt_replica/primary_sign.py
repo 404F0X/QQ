@@ -511,7 +511,7 @@ class PrimaryRuntime:
         prior = self._host129_public_exit
         if prior is not None and setup.state != 'signing':
             previous_setup, calls, serial, generation, index, method, outcomes = prior
-            allowed = ('complete_request', 'request_device_refresh', 'request_device_refresh_async')
+            allowed = ('complete_request', 'request_device_refresh', 'request_device_refresh_async', 'confirm_uin')
             if (previous_setup is not setup or signer.calls != calls or
                     self._main_generation != generation or owner._operation_outcomes is not outcomes or
                     len(outcomes) <= index or outcomes[index] !=
