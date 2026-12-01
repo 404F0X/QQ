@@ -310,9 +310,17 @@ class OwnPipeline(unittest.TestCase):
         from qq_nt_replica.primary_custom_allocator import dispose_model_allocator
         s,r,reg=self.fixture()
         try:
+            pair=r.image_base+0x6751840
+            # Distinct MODEL cache/request sentinels expose accidental empty refresh writes.
+            r.memory.store(pair+16,0x12345678,8,source='MODEL old cache timestamp')
+            _String.construct(r,b'old-cache').write_to(pair+24)
+            _String.construct(r,b'new-request-bound').write_to(pair+48)
             request=self.create(s)
-            _String.construct(r,b'old-cache').write_to(r.image_base+0x6751840+24)
-            result=s.complete_own_device_request(request,self.wire(request,b'\x12\x00'),transport_status=0)
+            _String.construct(r,b'old-cache-bound').write_to(pair+48)
+            r.memory.store(pair+0x64,7,4,source='MODEL prior failures')
+            self.assertEqual(s._own_sdk_request._pending,[(request,b'new-request-bound')])
+            # Empty token, timestamp 999: neither new timestamp nor request bound may install.
+            result=s.complete_own_device_request(request,self.wire(request,b'\x0a\x00\x10\xe7\x07'),transport_status=0)
             self.assertEqual(result.publication['dispatch_result'],0)
             self.assertTrue(result.publication['root_completed'])
             self.assertFalse(result.publication['setter_completed'])
@@ -322,7 +330,9 @@ class OwnPipeline(unittest.TestCase):
             self.assertTrue(all(x['completed'] for x in programs))
             self.assertEqual(r.memory.load(r.image_base+0x6751840+0x64,4),0)
             self.assertEqual(s._own_sdk_request._pending,[])
-            self.assertEqual(_String.read(r,r.image_base+0x6751840+24).value(),b'old-cache')
+            self.assertEqual(r.memory.load(pair+16,8),0x12345678)
+            self.assertEqual(_String.read(r,pair+24).value(),b'old-cache')
+            self.assertEqual(_String.read(r,pair+48).value(),b'old-cache-bound')
         finally:
             from qq_nt_replica.primary_vm import PrimarySemanticUnavailable
             try:
