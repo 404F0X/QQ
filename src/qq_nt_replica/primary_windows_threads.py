@@ -104,11 +104,26 @@ class WindowsSDKThreadService(WorkerObservations):
         if self._runtime is not None or self._closed or not callable(observer_factory):
             raise InputError('SDK thread service requires one live runtime and observer factory binding')
         self._runtime, self._registrar, self._observer_factory = runtime, registrar, observer_factory
+        from .primary_module_sync import _bind_service
+        _bind_service(self)
         registrar.authorize_thread(self._owner[1], self._close_token)
         runtime.worker_resident_checkpoint = self.resident_checkpoint
         runtime.worker_stop_checkpoint = self.stop_checkpoint
         from .primary_client_configuration_scope import bind_service
         bind_service(self)
+
+    def _sync_quiescent(self):
+        from .primary_module_sync import _quiescent
+        return _quiescent(self._runtime, sys.exception())
+
+    @contextmanager
+    def _execution_scope(self):
+        self._execution.acquire()
+        try:
+            yield
+        finally:
+            if self._sync_quiescent():
+                self._execution.release()
 
     def observations(self, fallback):
         return _WorkerServiceObservations(self, fallback)
@@ -812,7 +827,7 @@ class WindowsSDKThreadService(WorkerObservations):
         try:
             row['callback_thread_id'] = threading.get_native_id()
             row.get('_start_gate', self._gate).wait()
-            with self._execution:
+            with self._execution_scope():
                 with self._registrar.operation(token=self._close_token):
                     self._execution_tid = threading.get_native_id()
                     row['state'] = 'running'
@@ -842,7 +857,8 @@ class WindowsSDKThreadService(WorkerObservations):
                         row['source_completed'] = True
                         row['state'] = 'source_terminated'
                     finally:
-                        self._execution_tid = None
+                        if self._sync_quiescent():
+                            self._execution_tid = None
             return row['_exit_request']
         except BaseException as error:
             self._remember_failure(error, row)
@@ -1141,13 +1157,13 @@ class WindowsSDKThreadService(WorkerObservations):
                 with self._registrar.operation(token=self._close_token):
                     yield
             else:
-                with self._execution:
+                with self._execution_scope():
                     with self._registrar.operation(token=self._close_token):
                         yield
             return
         if tid not in self._crt_domains:
             raise InputError('CRT callback requires its retained original native thread domain')
-        with self._execution:
+        with self._execution_scope():
             with self._registrar.operation(token=self._close_token):
                 saved = self._save_domain()
                 self._restore_domain(self._crt_domains[tid]['state'])
@@ -1355,7 +1371,7 @@ class WindowsSDKThreadService(WorkerObservations):
         try:
             row['callback_thread_id'] = self._kernel.GetCurrentThreadId()
             self._gate.wait()
-            with self._execution:
+            with self._execution_scope():
                 with self._registrar.operation():
                     self._execution_tid = threading.get_native_id()
                     row['state'] = 'running'
@@ -1369,7 +1385,8 @@ class WindowsSDKThreadService(WorkerObservations):
                                 if type(result) is not int or result != 0:
                                     raise PrimarySemanticUnavailable('SDK bootstrap did not return source DWORD zero')
                     finally:
-                        self._execution_tid = None
+                        if self._sync_quiescent():
+                            self._execution_tid = None
                     row['source_completed'] = True
                     row['state'] = 'returned'
                     return 0
@@ -1383,7 +1400,7 @@ class WindowsSDKThreadService(WorkerObservations):
         try:
             row['callback_thread_id'] = self._kernel.GetCurrentThreadId()
             self._gate.wait()
-            with self._execution:
+            with self._execution_scope():
                 with self._registrar.operation():
                     self._execution_tid = threading.get_native_id()
                     row['state'] = 'running'
@@ -1409,7 +1426,8 @@ class WindowsSDKThreadService(WorkerObservations):
                                 if type(result) is not int or result != 1:
                                     raise PrimarySemanticUnavailable('notification callback did not return source DWORD one')
                     finally:
-                        self._execution_tid = None
+                        if self._sync_quiescent():
+                            self._execution_tid = None
                     row['source_completed'], row['state'] = True, 'returned'
                     return 1
         except BaseException as error:
@@ -1468,6 +1486,8 @@ class WindowsSDKThreadService(WorkerObservations):
         self._check_owner()
         if not self._active_owner:
             raise InputError('SDK owner operation was not entered')
+        if not self._sync_quiescent():
+            return
         self._active_owner = False
         self._execution_tid = None
         self._execution.release()
@@ -1563,7 +1583,7 @@ class WindowsSDKThreadService(WorkerObservations):
         if not row['_checkpoint'].wait(timeout_ms / 1000):
             raise PrimarySemanticUnavailable('secondary has not reached a proved resident checkpoint or native termination')
         if row['state'] == 'parked_at_BD4B60':
-            with self._execution:
+            with self._execution_scope():
                 with self._registrar.operation(token=self._close_token):
                     empty = self._queues_empty(row['task'])
                     if consume and not empty:
@@ -1701,8 +1721,9 @@ class WindowsSDKThreadService(WorkerObservations):
                             self._heartbeat_close_waiter(self._runtime, obj)
                     self._heartbeat_stop_synced = True
         finally:
-            self._active_owner, self._execution_tid = False, None
-            self._execution.release()
+            if self._sync_quiescent():
+                self._active_owner, self._execution_tid = False, None
+                self._execution.release()
 
     def finish_heartbeat_close(self):
         scheduler = getattr(self._runtime, '_feature4_scheduler', None)
@@ -1751,8 +1772,9 @@ class WindowsSDKThreadService(WorkerObservations):
                 with self._creator_closing_context():yield
             else:yield
         finally:
-            self._active_owner, self._execution_tid = False, None
-            self._execution.release()
+            if self._sync_quiescent():
+                self._active_owner, self._execution_tid = False, None
+                self._execution.release()
 
     def stop_checkpoint(self, runtime, task):
         rows = [row for row in self._secondary if row['task'] == task and not row['joined']]

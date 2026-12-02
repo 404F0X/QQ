@@ -56,6 +56,9 @@ class _ModuleSync:
         self.sealed = False
         self.terminal = False
         self.held = False
+        self.holder = None
+        self.service = None
+        self.poisoned = False
         self.callbacks = 0
         self.origin = 'MODEL_LOADER_BIRTH'
         self._backend = MODEL_ONLY
@@ -110,6 +113,80 @@ class _ModuleSync:
         self._validate_birth(runtime)
         if self.thread != _thread():
             raise InputError('module synchronization birth/runtime identity changed')
+
+
+def _bind_service(service):
+    from .primary_windows_threads import WindowsSDKThreadService
+    frame = sys._getframe(1)
+    runtime = service._runtime
+    resource = _resource(runtime)
+    if (frame.f_code is not WindowsSDKThreadService.bind.__code__ or
+            frame.f_locals.get('self') is not service or resource.service is not None or
+            resource.held or resource.callbacks or service._owner != resource.thread):
+        raise InputError('module synchronization requires its original service binding')
+    resource.service = service
+    _RESOURCES[runtime] = (*_RESOURCES[runtime], service)
+
+
+def _quiescent(runtime, primary=None):
+    if runtime is None:
+        return True
+    record = _RESOURCES.get(runtime)
+    resource = None if record is None else record[0]()
+    if resource is None or len(record) < 4:
+        return True
+    if getattr(resource, 'service', None) is not record[3]:
+        resource.poisoned = True
+    if resource.held or resource.callbacks or resource.poisoned:
+        resource.poisoned = True
+        message = 'module synchronization debt: held/callback/poison prevents execution lease transfer'
+        if primary is not None:
+            primary.add_note(message)
+            return False
+        raise InputError(message)
+    return True
+
+
+def _consumer(runtime):
+    record = _RESOURCES.get(runtime)
+    resource = None if record is None else record[0]()
+    if type(resource) is not _ModuleSync:
+        raise PrimarySemanticUnavailable('missing module synchronization birth')
+    resource._validate_birth(runtime)
+    if resource.poisoned:
+        raise InputError('module synchronization poisoned by outstanding execution debt')
+    service = record[3] if len(record) > 3 else None
+    if getattr(resource, 'service', None) is not service:
+        raise InputError('module synchronization service binding changed')
+    creator = resource.thread == _thread()
+    if service is None:
+        resource.validate(runtime)
+        return resource, (None, None, resource.thread)
+    from .primary_host_services import _ExecutionLease
+    from .primary_windows_threads import WindowsSDKThreadService
+    tid = threading.get_native_id()
+    lease = service._registrar.current_lease()
+    if (type(service) is not WindowsSDKThreadService or service._runtime is not runtime or service._closed or
+            service._registrar._runtime is not runtime or service._execution_tid != tid or not service._execution.locked() or
+            type(lease) is not _ExecutionLease or lease.registrar is not service._registrar or
+            lease.thread_id != tid or not lease.active or lease.suspended):
+        raise InputError('module synchronization requires current serialized execution lease')
+    if creator:
+        resource.validate(runtime)
+        service._check_owner()
+        return resource, (service, lease, resource.thread)
+    from .primary_sign_lifecycle import _NotificationWorkerOwner
+    from .primary_shared_locale import _SharedLocaleSource
+    owner = getattr(runtime, '_primary_notification_worker_owner', None)
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_code is not _SharedLocaleSource.initialize_identifier.__code__:
+        frame = frame.f_back
+    if (resource.backend != MODEL_ONLY or type(owner) is not _NotificationWorkerOwner or
+            owner.service is not service or owner.runtime is not runtime or not owner.valid() or
+            frame is None or frame.f_locals.get('self') is not resource.locale or
+            frame.f_locals.get('runtime') is not runtime):
+        raise InputError('module synchronization requires original notification identifier consumer')
+    return resource, (service, lease, owner)
 
 
 def _stdio_options_mode(runtime, owner):
@@ -182,7 +259,7 @@ def dispose_terminal(owner):
     if type(owner) is not WindowsSigner or owner._state != 'closing' or owner._busy:
         raise InputError('module synchronization requires terminal owner cleanup')
     resource = _resource(owner._signer.runtime)
-    if resource.callbacks:
+    if resource.held or resource.callbacks or resource.poisoned:
         raise InputError('module synchronization callback remains active')
     if resource.port is not None:
         resource.port.dispose_terminal()
@@ -190,29 +267,34 @@ def dispose_terminal(owner):
 
 
 def shared_acquire(runtime):
-    resource = _resource(runtime)
+    resource, actor = _consumer(runtime)
     if resource.backend == MODEL_NATIVE:
         return _native(resource).acquire()
     if resource.held or runtime.memory.load(resource.base + 0x674D4D0, 8):
         raise PrimarySemanticUnavailable('source787840 contended SRW unsupported')
     resource.held = True
+    resource.holder = actor
     return 0
 
 
 def shared_release(runtime):
-    resource = _resource(runtime)
+    resource, actor = _consumer(runtime)
     if resource.backend == MODEL_NATIVE:
         return _native(resource).release()
-    if not resource.held:
-        raise InputError('module SRW release without acquisition')
+    if not resource.held or resource.holder != actor:
+        raise InputError('module SRW release without matching actor and lease')
     resource.held = False
+    resource.holder = None
     return 0
 
 
 def shared_wake(runtime):
-    resource = _resource(runtime)
+    resource, actor = _consumer(runtime)
     if resource.backend == MODEL_NATIVE:
         return _native(resource).wake()
+    # Fixed wrapper returns zero; only the no-modeled-waiter domain is supported.
+    if resource.held or runtime.memory.load(resource.base + 0x674D4D8, 8):
+        raise PrimarySemanticUnavailable('module condition wake with held lock or modeled waiters unsupported')
     return 0
 
 

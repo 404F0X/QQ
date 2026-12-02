@@ -44,6 +44,10 @@ class _ExecutionLease:
 
     def __exit__(self, *exception):
         owner = self.registrar
+        from .primary_module_sync import _quiescent
+        primary = exception[1] if len(exception) > 1 else None
+        if not _quiescent(owner._runtime, primary):
+            return False
         with owner._lock:
             stack = owner._leases.get(self.thread_id, [])
             if get_native_id() != self.thread_id or not self.active or self.suspended or not stack or stack[-1] is not self:
@@ -58,6 +62,8 @@ class _ExecutionLease:
     @contextmanager
     def suspend(self):
         owner = self.registrar
+        from .primary_module_sync import _quiescent
+        _quiescent(owner._runtime)
         with owner._lock:
             stack = tuple(owner._leases.get(self.thread_id, ()))
             if get_native_id() != self.thread_id or not self.active or self.suspended or not stack or stack[-1] is not self:
