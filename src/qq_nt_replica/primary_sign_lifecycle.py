@@ -677,6 +677,9 @@ class _NotificationWorkerOwner:
         return self._serial
 
     def valid(self):
+        return self._valid(self.generation)
+
+    def _valid(self, generation):
         from .primary_windows_threads import WindowsSDKThreadService, _LIVE_SERVICES
         from .primary_host_services import _ExecutionLease
         import os
@@ -713,11 +716,37 @@ class _NotificationWorkerOwner:
                 self.lease.token is None and self.lease.active and
                 not self.lease.suspended and not self.lease.closing and bool(leases) and leases[-1] is self.lease and
                 runtime._active_main is None and not runtime._active_failed and
-                runtime._main_generation == self.generation and
+                runtime._main_generation == generation and
                 runtime.__dict__.get('_primary_notification_worker_owner') is self and
                 all(runtime.__dict__.get(key) is None for key in ('_primary_public_direct_owner',
                     '_primary_close_direct_owner', '_primary_provider_initialization_owner', '_primary_sdk_worker_owner',
                     '_primary_secondary_postfetch_owner')))
+
+
+    def _resume_caller_acquire(self, service, port, domain):
+        from .primary_windows_threads import WindowsSDKThreadService
+        source = sys._getframe(1)
+        runtime = self.runtime
+        saved = source.f_locals.get('saved', {})
+        if (source.f_code is not WindowsSDKThreadService.caller_mode1_srw_acquire.__code__ or
+                source.f_locals.get('self') is not service or
+                source.f_locals.get('notification') is not self or
+                source.f_locals.get('port') is not port or
+                source.f_locals.get('domain') is not domain or
+                not source.f_locals.get('acquired') or service is not self.service or
+                service._crt_domains.get(self.native_thread) is not domain or
+                domain['state'] is not saved or
+                saved.get('_primary_notification_worker_owner') is not self or
+                saved.get('_primary_direct_scope') is None or
+                saved.get('_primary_direct_scope') is not runtime.__dict__.get('_primary_direct_scope') or
+                self.generation != domain.get('main_generation') or
+                type(runtime._main_generation) is not int or runtime._main_generation < self.generation or
+                service.__dict__.get('_caller_mode1_ports', {}).get(port.task) is not port or
+                port.held != self.native_thread or port.state != 'held' or
+                service._registrar.current_lease() is not self.lease or
+                not self._valid(runtime._main_generation)):
+            raise InputError('notification caller acquire lost its original native owner, scope or held SRW')
+        self.generation = runtime._main_generation
 
 
 @contextmanager

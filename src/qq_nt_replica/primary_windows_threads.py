@@ -792,14 +792,54 @@ class WindowsSDKThreadService(WorkerObservations):
                 self._execution_tid != tid or not self._execution.locked() or
                 lease.registrar is not self._registrar or lease.thread_id != tid or
                 not lease.active or lease.suspended or
-                (lease.closing and not (self._closing and self._active_owner)) or
-                lease.token is not self._close_token):
+                (lease.closing and not (self._closing and self._active_owner))):
             raise InputError('caller SRW requires its current serialized source execution lease')
         if self._caller_mode1_identity(port.task, port.control) != port.identity:
             raise InputError('caller pinned consumer identity changed')
         domain = self._crt_domains.get(tid)
         if domain is None:
             raise PrimarySemanticUnavailable('caller SRW requires its retained native CRT domain')
+        from .primary_sign_lifecycle import _NotificationWorkerOwner
+        notification = runtime.__dict__.get('_primary_notification_worker_owner')
+        secondary = runtime.__dict__.get('_primary_secondary_postfetch_owner')
+        public = runtime.__dict__.get('_primary_public_direct_owner')
+        close = runtime.__dict__.get('_primary_close_direct_owner')
+        if notification is not None:
+            if (type(notification) is not _NotificationWorkerOwner or notification.service is not self or
+                    notification.runtime is not runtime or notification.lease is not lease or
+                    notification.domain.gen.gi_frame is None or
+                    notification.domain.gen.gi_frame.f_locals.get('self') is not self or
+                    notification.source.f_locals.get('domain') is not notification.domain or
+                    domain.get('tls') != runtime.tls_base_address or
+                    runtime.tls_epoch_address != domain.get('tls', 0) + 0xA8 or
+                    domain.get('services_closed') is not False or lease.token is not None or
+                    self._closing or not notification.valid()):
+                raise InputError('caller SRW requires its original notification producer')
+        elif secondary is not None:
+            if secondary.service is not self or secondary.lease is not lease or lease.token is not self._close_token or not secondary.valid():
+                raise InputError('caller SRW requires its original secondary owner')
+        elif close is not None:
+            if (not self._closing or not self._active_owner or tid != self._owner[1] or
+                    not close.valid()):
+                raise InputError('caller SRW requires its original close owner')
+        elif self._closing and self._active_owner and tid == self._owner[1]:
+            from .primary_creator_domain import _close_lease_active, _for_service
+            source = sys._getframe(1)
+            while source is not None and source.f_code is not WindowsSDKThreadService.stop_checkpoint.__code__:
+                source = source.f_back
+            record = _for_service(self)
+            if (source is None or source.f_locals.get('self') is not self or
+                    source.f_locals.get('runtime') is not runtime or
+                    source.f_locals.get('task') != port.task or source.f_locals.get('port') is not port or
+                    not source.f_locals.get('caller') or record is None or
+                    getattr(record, 'close_lease', None) is not lease or
+                    not lease.closing or lease.token is not None or not _close_lease_active(self)):
+                raise InputError('caller stop SRW requires its original source stop and creator close lease')
+        elif public is not None:
+            if tid != self._owner[1] or lease.token is not None or not public.valid():
+                raise InputError('caller SRW requires its original public owner')
+        else:
+            raise InputError('caller SRW requires an exact source execution owner')
         return tid, lease, domain
 
     def caller_mode1_srw_acquire(self, runtime, port):
@@ -808,6 +848,7 @@ class WindowsSDKThreadService(WorkerObservations):
             raise InputError('caller SRW pin is failed or recursively acquired')
         owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
         row = owner.row if owner is not None else None
+        notification = runtime.__dict__.get('_primary_notification_worker_owner')
         if owner is not None and not owner.valid():
             raise InputError('caller acquire lost its actual secondary owner')
         domain['main_generation'] = runtime._main_generation
@@ -837,6 +878,8 @@ class WindowsSDKThreadService(WorkerObservations):
             domain['owner_state'] = self._save_domain()
             self._restore_retained_domain(saved, tid)
         try:
+            if notification is not None:
+                notification._resume_caller_acquire(self, port, domain)
             if owner is not None:
                 owner._resume(self, row, domain, None)
             self._caller_mode1_context(runtime, port)

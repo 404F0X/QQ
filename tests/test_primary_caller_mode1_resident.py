@@ -452,3 +452,30 @@ class CallerPortModelTests(unittest.TestCase):
                 service.caller_mode1_sleep(service._runtime, port, 20)
         finally:
             service._execution.release()
+
+    def test_token_none_without_notification_owner_is_rejected(self):
+        from contextlib import contextmanager
+        import threading
+        service, values, pins = self.fixture()
+        port = service._caller_mode1_port(0x1000, 0x3000)
+        tid = threading.get_native_id()
+        service._closed, service._closing, service._active_owner = False, False, False
+        service._close_token = object()
+        service._execution = threading.Lock()
+        service._execution.acquire()
+        service._execution_tid = tid
+        lease = NS(registrar=None, thread_id=tid, active=True, suspended=False, closing=False, token=None)
+        service._registrar = NS(current_lease=lambda: lease)
+        lease.registrar = service._registrar
+        service._crt_domains = {tid: {}}
+        try:
+            with self.assertRaisesRegex(InputError, 'exact source execution owner'):
+                service._caller_mode1_context(service._runtime, port)
+            service._runtime._primary_notification_worker_owner = NS(valid=lambda: True)
+            with self.assertRaisesRegex(InputError, 'original notification'):
+                service._caller_mode1_context(service._runtime, port)
+            lease.suspended = True
+            with self.assertRaisesRegex(InputError, 'serialized'):
+                service._caller_mode1_context(service._runtime, port)
+        finally:
+            service._execution.release()
