@@ -89,6 +89,40 @@ class ByteVectorChecks(unittest.TestCase):
                         with self.assertRaises(PrimarySemanticUnavailable):
                             _query_object(runtime, 99, 1, descriptor, 24, 0)
                         self.assertEqual(memory.read(descriptor, 24), bytes(24))
+                        from qq_nt_replica.primary_notification_process_handles import (
+                            _WideTree, _wide_units, _write_wide, _path_predicate, _PATH_NEEDLES)
+                        tree_address = signer.addresses.allocation(24, False)[2]
+                        memory.map(tree_address, bytearray(24), name='explicit wide tree', initialized=True)
+                        memory.store(tree_address, tree_address + 8, 8, source='explicit empty tree')
+                        tree = _WideTree(runtime, tree_address)
+                        for needle in _PATH_NEEDLES:
+                            payload = b''.join(x.to_bytes(2, 'little') for x in needle)
+                            _write_wide(runtime, output, bytes(2) + payload, len(payload) + 2)
+                            self.assertFalse(_path_predicate(runtime, output))
+                            _destroy_wide(runtime, output)
+                            swapped = tuple(x ^ 32 if 65 <= x <= 90 or 97 <= x <= 122 else x for x in needle)
+                            payload = b''.join(x.to_bytes(2, 'little') for x in swapped)
+                            _write_wide(runtime, output, payload, len(payload))
+                            self.assertTrue(_path_predicate(runtime, output))
+                            _destroy_wide(runtime, output)
+                        for payload in (b'', b'a\0'):
+                            _write_wide(runtime, output, payload, len(payload))
+                            self.assertTrue(_path_predicate(runtime, output))
+                        keys = [(0xE000,), (0xD800, 0xDC00), (0,), (65,), (), (65, 0), tuple(range(70, 90))]
+                        before = set(runtime._custom_allocator_backend.records)
+                        for key in keys:
+                            payload = b''.join(x.to_bytes(2, 'little') for x in key)
+                            _write_wide(runtime, output, payload, len(payload))
+                            node, inserted = tree.insert_wide(output)
+                            self.assertTrue(inserted)
+                            allocated = set(runtime._custom_allocator_backend.records)
+                            self.assertEqual(tree.insert_wide(output), (node, False))
+                            self.assertEqual(set(runtime._custom_allocator_backend.records), allocated)
+                            _destroy_wide(runtime, output)
+                        self.assertEqual([_wide_units(runtime, node + 32) for node in tree.nodes()], sorted(keys))
+                        self.assertEqual(memory.load(tree_address + 16, 8), len(keys))
+                        tree.destroy_nodes()
+                        self.assertEqual(set(runtime._custom_allocator_backend.records), before)
                         del runtime.notification_process_handle_observations
                         _resize(runtime, descriptor, 4)
                         first = memory.load(descriptor, 8)
@@ -127,6 +161,110 @@ class ByteVectorChecks(unittest.TestCase):
                         self.assertTrue(any(region.address == second for region in memory._regions))
                         _invoke(runtime, 0xB75029, second)
                         dispose_model_allocator(runtime)
+        finally:
+            core.close()
+
+
+    def test_collect_reference(self):
+        core = load_core()
+        try:
+            with core.activate():
+                from test_primary_notification_parent_complete import parent_fixture
+                from qq_nt_replica.primary_notification_process_handles import collect, HandleAPIResult, ProcessQueryResult, ObjectQueryResult
+                from qq_nt_replica.primary_logger import _String
+                for crt in (False, True):
+                    for mode in ('init', 'exports', 'fail', 'retry', 'wrap', 'names', 'hit'):
+                        with self.subTest(crt=crt, mode=mode):
+                            r, reg, frames, command, command_pointer = parent_fixture(crt)
+                            m = r.memory
+                            for off in (0x6D891D0, 0x6D891D8):
+                                m.map(r.image_base + off, bytearray(8), name='explicit targets', initialized=True)
+                            out = r._operator_new(24)
+                            calls = []
+                            names = {1: 'z-long-file-path-value|end', 2: 'a-long-file-path-value', 3: 'z-long-file-path-value|end', 6: 'b-long-file-path-value'+chr(0)+'tail', 4: chr(92)+'Windows'+chr(92)+'excluded-long-file-path', 5: 'not-a-file'}
+                            if mode == 'hit': names = {1: 'NaPcAt'}
+                            class OS:
+                                def api(self, rt, req):
+                                    calls.append((req.name, req.arguments))
+                                    if req.name == 'GetModuleHandleW': return HandleAPIResult(0 if mode == 'init' else 100)
+                                    if req.name == 'GetProcAddress': return HandleAPIResult(0 if mode == 'exports' and req.arguments[1] == 'NtQueryInformationProcess' else 101)
+                                    if req.name == 'GetCurrentProcess': return HandleAPIResult((1 << 64) - 1)
+                                    raise AssertionError(req)
+                                def query_process(self, rt, req):
+                                    calls.append(('query', req))
+                                    assert req.information_class == 0x33
+                                    if mode == 'wrap': return ProcessQueryResult(0xC0000004, 0xFFFFF000 if req.size else 0, req.preimage)
+                                    if mode == 'retry': return ProcessQueryResult(0xC0000004, 20000, req.preimage)
+                                    if mode == 'fail': return ProcessQueryResult(0xC0000001, 0, req.preimage)
+                                    raw = bytearray(req.size); raw[:8] = len(names).to_bytes(8, 'little')
+                                    for i, handle in enumerate(names): raw[16+i*40:24+i*40] = handle.to_bytes(8, 'little')
+                                    return ProcessQueryResult(0, 0, bytes(raw))
+                                def query_object(self, rt, req):
+                                    calls.append(('object', req.handle, req.information_class))
+                                    value = ('Event' if req.handle == 5 else 'File') if req.information_class == 2 else names[req.handle]
+                                    payload = value.encode('utf-16-le'); raw = bytearray(req.size)
+                                    raw[:2] = len(payload).to_bytes(2, 'little'); raw[8:16] = (req.buffer+32).to_bytes(8, 'little'); raw[32:32+len(payload)] = payload
+                                    return ObjectQueryResult(0, 0, bytes(raw))
+                            r.notification_process_handle_observations = OS()
+                            records_before = set(r._custom_allocator_backend.records)
+                            write_start = len(m.writes)
+                            with reg.operation(): collect(r, out)
+                            value = _String.read(r, out)
+                            expected = {'init': b'init error', 'exports': b'init error', 'fail': b'error status: -1073741823', 'retry': b'error status: -1073741820', 'wrap': b'error status: -1073741820', 'names': b'"a-long-file-path-value","b-long-file-path-value","z-long-file-path-value-end"', 'hit': b'"NaPcAt"'}
+                            self.assertEqual(value.value(), expected[mode])
+                            self.assertEqual(sum(x[0]=='query' for x in calls), 0 if mode in ('init','exports') else 2 if mode in ('retry','wrap') else 1)
+                            self.assertEqual(sum(x[0]=='GetCurrentProcess' for x in calls), 0 if mode in ('init','exports') else 1)
+                            if mode == 'exports': self.assertEqual(sum(x[0]=='GetProcAddress' for x in calls), 2)
+                            query_calls = [x[1] for x in calls if x[0] == 'query']
+                            if mode == 'wrap': self.assertEqual([q.size for q in query_calls], [0x4000, 0])
+                            if mode == 'retry': self.assertEqual([q.size for q in query_calls], [0x4000, 24096])
+                            if mode == 'hit':
+                                updates = [row for row in m.writes[write_start:] if row[2] == '2DE8E75.material_control_seed']
+                                self.assertEqual(len(updates), 1)
+                                encoded = [row for row in m.writes[write_start:] if row[2] in ('2DE8F10.material_encoded_value', '2DE8F37.material_encoded_value')]
+                                self.assertEqual(len(encoded), 32)
+                            value.destroy()
+                            self.assertEqual(set(r._custom_allocator_backend.records), records_before)
+                            from qq_nt_replica.primary_custom_allocator import dispose_model_allocator
+                            dispose_model_allocator(r)
+        finally:
+            core.close()
+
+
+    def test_paired_reference(self):
+        core = load_core()
+        try:
+            with core.activate():
+                from test_primary_notification_parent_complete import parent_fixture
+                from qq_nt_replica.primary_notification_process_handles import HandleAPIResult, ProcessQueryResult
+                from qq_nt_replica.primary_notification_environment_values import ModelEnvironmentValues, EnvironmentReply, NAMES
+                from qq_nt_replica.primary_worker_consumer import _invoke
+                for empty in (True, False):
+                    with self.subTest(empty=empty):
+                        r, reg, frames, command, command_pointer = parent_fixture(False)
+                        for off in (0x6D891D0, 0x6D891D8):
+                            r.memory.map(r.image_base + off, bytearray(8), name='explicit targets', initialized=True)
+                        class OS:
+                            def api(self, rt, req): return HandleAPIResult(100 if empty else 0)
+                            def query_process(self, rt, req): return ProcessQueryResult(0, 0, bytes(req.size))
+                        r.notification_process_handle_observations = OS()
+                        r.notification_environment_values_observations = ModelEnvironmentValues([((name, 'probe', 0), EnvironmentReply(0)) for name in NAMES])
+                        with reg.operation():
+                            _invoke(r, 0x2E09FD0)
+                        self.assertTrue(r.notification_environment_values_observations.closed)
+                        accepted = [event for event in r.events if event[0] == 'request.audit_accepted']
+                        self.assertEqual(len(accepted), 0 if empty else 1)
+                        if not empty:
+                            self.assertEqual(r.memory.read(r.image_base + 0x6D86864, 11), b'env_detect'+bytes(1))
+                            from qq_nt_replica.primary_logger import _String
+                            cached = r.memory.load(r.image_base + 0x67519B8 + 8, 8)
+                            self.assertEqual(_String.read(r, cached + 8).value(), b'env_detect')
+                            columns = r.memory.load(cached + 200, 8)
+                            self.assertEqual([_String.read(r, columns + 24*i).value() for i in range(3)], [b'1020', b'init error', b'null'])
+                            guards = [w for w in r.memory.writes if w[2] == 'BCE5C5.telemetry_owner_guard']
+                            self.assertEqual(len(guards), 1)
+
+
         finally:
             core.close()
 

@@ -2424,7 +2424,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign.py",
       "source_sha256": "87df23dd8d9565cc3ef4c2715e50f37b0440a9a3994d0dda071f60306ed37b9b",
-      "sha256": "115046829cdefb5f99924022ab2d72599a98f330f2e878c48a83875990769cbe",
+      "sha256": "28014d08d62e2bc8806eb031eae462fb549f797426173b0d9b51ccfa3f6cbdd5",
       "classification": "project_source"
     },
     {
@@ -3369,9 +3369,16 @@
     {
       "path": "src/qq_nt_replica/primary_notification_process_handles.py",
       "source_sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
-      "sha256": "43eb1d34055ae10c010feb617320ecddb86a78a29ad81a728b3eff1cec0ebf5f",
+      "sha256": "3111cecc11683eeb65246ec0f2917e625f90987caf30798bf3ec9157054ca4d9",
       "classification": "fixed_source_derived",
       "origin": "QUERY-BYTE-VECTOR-IMPLEMENT/a1 internal 10024/11262 byte-vector resize projection; not collector route"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_notification_paired_collect.py",
+      "source_sha256": "0b717c24b89ec75c5af4225d95e7c5eb27511dadf905b2528108a8077e8cc123",
+      "sha256": "5f25ca7d938a939c3bcc1535443298f40c7be519aa523528fa4545969faf8053",
+      "classification": "fixed_source_derived",
+      "origin": "PROCESS-HANDLES-MAIN/a1 paired 2E09FD0 reference projection; physical window pending"
     }
   ],
   "excluded_pending_assets": [

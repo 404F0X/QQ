@@ -2148,6 +2148,21 @@ class PrimaryRuntime:
         if rva in (0x1CF64E0, 0x48A5E, 0x2E09A50):
             from .primary_notification_collectors import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
+        if rva in (0x35D1140, 0x35D0E00, 0x35D0FA0, 0x35CD280, 0x2E09FD0):
+            if self.primary_backend != 'reference':
+                raise PrimarySemanticUnavailable('process handles source window is not bound')
+            expected = {0x35D1140: 1, 0x35D0E00: 2, 0x35D0FA0: 2, 0x35CD280: 1,
+                        0x2E09FD0: 0}[rva]
+            if len(cells) != expected:
+                raise InputError('process handles source argument count mismatch')
+            values = tuple(arg(n) for n in range(len(cells)))
+            if rva == 0x2E09FD0:
+                from .primary_notification_paired_collect import invoke
+                return invoke(self, rva, values)
+            from .primary_notification_process_handles import collect, _object_type, _object_name, _path_predicate
+            function = {0x35D1140: collect, 0x35D0E00: _object_type,
+                        0x35D0FA0: _object_name, 0x35CD280: _path_predicate}[rva]
+            return function(self, *values)
         if rva == 0x2E0F5F0:
             from .primary_notification_timezone import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
