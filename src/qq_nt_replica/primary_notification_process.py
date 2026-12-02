@@ -3,6 +3,7 @@ from .primary_logger import _cstring
 from .primary_memory import UnknownMemory
 from .primary_vm import PrimarySemanticUnavailable
 from .primary_worker_response import _frame
+from .primary_worker_consumer import _invoke
 
 
 _IMPORTS = {'GetModuleHandleW': 0x490FF10, 'GetProcAddress': 0x490FF40,
@@ -107,7 +108,7 @@ def parent_image(runtime, destination):
             pointer = destination + 1
         else:
             capacity = (length + 16) & ~15
-            pointer = runtime._operator_new(capacity)
+            pointer = _invoke(runtime, 0xB75000, capacity)
             memory.store(destination + 16, pointer, 8, source='35BFC2C.parent_long_pointer')
             memory.store(destination, capacity | 1, 8, source='35BFC34.parent_long_capacity')
             memory.store(destination + 8, length, 8, source='35BFC37.parent_long_length')
