@@ -99,7 +99,22 @@ def _first_prefix(runtime):
             consumed.pop_all()
         _invoke(runtime, 0x1D20B30)
         _invoke(runtime, 0x2E09FD0)
-        raise PrimarySemanticUnavailable('1C225D8 device notification next source call 2E0C3F0 is not implemented')
+        _invoke(runtime,0x2E0C3F0)
+        _invoke(runtime,0x1D2CE60)
+        _invoke(runtime,0x2E0F5F0)
+        context=memory.load(base+0x677CEF8,8)
+        if not context:
+            context=_invoke(runtime,0xB75000,0xF8)
+            try:_invoke(runtime,0x2DE94F0,context)
+            except BaseException as primary:
+                try:_invoke(runtime,0xB75029,context)
+                except BaseException as cleanup:raise primary from cleanup
+                raise
+            memory.store(base+0x677CEF8,context,8,source='1C22612.publish_notification_context')
+        from contextlib import nullcontext
+        scope=runtime.__dict__.get('_primary_direct_scope')
+        refresh_domain=scope.worker_refresh(context) if scope is not None and scope.notification_owner is not None else nullcontext()
+        with refresh_domain:_invoke(runtime,0x2DE9910,context)
 
 
 def collect(runtime):

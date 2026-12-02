@@ -51,12 +51,12 @@ def _name(runtime):
     return _cstring(runtime, marker + 2)
 
 
-def _timezone_api(runtime, destination):
+def _timezone_api(runtime, destination, observer=None):
     memory = runtime.memory
     expected = runtime.worker_imports.get('GetTimeZoneInformation')
     if expected is None or memory.load(runtime.image_base + _IMPORTS['GetTimeZoneInformation'], 8) != expected:
         raise PrimarySemanticUnavailable('timezone current import is not bound: GetTimeZoneInformation')
-    observer = getattr(runtime, 'notification_environment_observations', None)
+    if observer is None:observer = getattr(runtime, 'notification_environment_observations', None)
     if observer is None:
         observer = runtime.worker_observations
     if observer is None:
@@ -74,7 +74,7 @@ def _move(runtime, destination, source):
     runtime.memory.store(source, 0, 2, source='2E0F901.timezone_moved_temporary')
 
 
-def collect(runtime):
+def _collect(runtime, observer=None):
     memory, base = runtime.memory, runtime.image_base
     frame, rbp = _frame(runtime, 0x2F8, '2E0F5F0.timezone_frame')
     event, converted, wide = rbp + 0x68, rbp + 0x220, rbp + 0x258
@@ -84,7 +84,7 @@ def collect(runtime):
     metadata_ready = False
     try:
         memory.store(rbp + 0x270, (1 << 64) - 2, 8, source='2E0F607.timezone_frame_sentinel')
-        if _timezone_api(runtime, rbp - 0x48) == 0xFFFFFFFF:
+        if _timezone_api(runtime, rbp - 0x48, observer) == 0xFFFFFFFF:
             return
         temporary = _String.construct(runtime, _name(runtime))
         temporary.write_to(rbp + 0x208)
@@ -143,3 +143,51 @@ def invoke(runtime, rva, values):
     if rva != 0x2E0F5F0 or values:
         raise InputError('timezone collector requires its source entry and zero logical arguments')
     return collect(runtime)
+
+
+from contextlib import contextmanager
+import sys
+from threading import get_ident
+
+
+class _TimezoneClaim:
+    def __init__(self,runtime,scope,source):
+        self.runtime,self.scope,self.source=runtime,scope,source
+        self.owner=scope.notification_owner
+        self.thread,self.serial,self.lease=get_ident(),self.owner.serial,self.owner.lease
+        self.active=True
+    def valid(self):
+        frame=sys._getframe(1)
+        while frame is not None and frame is not self.source:frame=frame.f_back
+        return (self.active and frame is self.source and self.source.f_code is collect.__code__ and
+                self.source.f_locals.get('runtime') is self.runtime and self.thread==get_ident() and
+                self.runtime.__dict__.get('_primary_direct_scope') is self.scope and self.scope._valid_notification() and
+                self.owner is self.scope.notification_owner and self.owner.serial==self.serial and self.owner.lease is self.lease)
+
+
+@contextmanager
+def _timezone_window(runtime):
+    if runtime.primary_backend!='direct':yield None;return
+    from .primary_device_notification_worker import _first_prefix
+    scope=runtime.__dict__.get('_primary_direct_scope');source=sys._getframe(2);caller=source.f_back
+    while caller is not None and caller.f_code is not _first_prefix.__code__:caller=caller.f_back
+    if scope is None or not scope._valid_notification() or caller is None or caller.f_locals.get('runtime') is not runtime:
+        raise PrimarySemanticUnavailable('timezone requires original current notification source')
+    claim=_TimezoneClaim(runtime,scope,source)
+    parent=runtime.notification_environment_observations
+    service=None
+    try:
+        service=parent.timezone_environment(runtime,claim)
+        yield service
+    finally:
+        primary=sys.exception()
+        try:
+            if service is not None:parent.release_timezone_environment(service)
+        except BaseException as cleanup:
+            if primary is None:raise
+            raise primary from cleanup
+        finally:claim.active=False
+
+
+def collect(runtime):
+    with _timezone_window(runtime) as observer:return _collect(runtime,observer)

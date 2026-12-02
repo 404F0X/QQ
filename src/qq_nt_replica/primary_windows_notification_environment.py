@@ -145,7 +145,7 @@ class _ParentEnvironment:
 
 
 class WindowsNotificationEnvironmentObservations:
-    def __init__(self, *, ownimage_module=None, capability=None, backend=None, process_backend=None, integrity_backend=None, mandatory_backend=None, mandatory_capture_sink=None, parent_backend=None, module_capability=None, module_backend=None, process_handles_backend=None, process_handles_capture_sink=None):
+    def __init__(self, *, ownimage_module=None, capability=None, backend=None, process_backend=None, integrity_backend=None, mandatory_backend=None, mandatory_capture_sink=None, parent_backend=None, module_capability=None, module_backend=None, process_handles_backend=None, process_handles_capture_sink=None, module_enumeration_backend=None, module_enumeration_capture_sink=None):
         if C.sizeof(C.c_void_p) != 8:
             raise PrimarySemanticUnavailable('notification environment requires pointer width8')
         self._owner = os.getpid(), threading.get_native_id()
@@ -160,6 +160,10 @@ class WindowsNotificationEnvironmentObservations:
                                         capture_status='full', business_status='ok', released_count=0)
         self._constructor_delegates = set()
         self._module_delegates = set()
+        self._module_enumeration_delegates=set()
+        self._timezone_delegates=set()
+        self._module_enumeration_backend=module_enumeration_backend
+        self._module_enumeration_capture_sink=module_enumeration_capture_sink
         self._process_handles_delegates = set()
         self._process_handles_backend = process_handles_backend
         self._process_handles_capture_sink = process_handles_capture_sink
@@ -286,6 +290,42 @@ class WindowsNotificationEnvironmentObservations:
             raise InputError('process delegate belongs to a different parent')
         delegate.close()
         self._process_handles_delegates.remove(delegate)
+
+    def timezone_environment(self,runtime,claim):
+        import sys
+        from .primary_notification_timezone import _timezone_window,_TimezoneClaim
+        frame=sys._getframe(1)
+        if (type(claim) is not _TimezoneClaim or not claim.valid() or self._closed or self._close_failure is not None or
+                self._runtime is not runtime or self._owner[0]!=os.getpid() or self._timezone_delegates or
+                frame.f_code is not _timezone_window.__wrapped__.__code__ or frame.f_locals.get('claim') is not claim):
+            raise PrimarySemanticUnavailable('timezone delegation requires exact current source window')
+        service=_TimezoneEnvironment(self,runtime,claim)
+        self._timezone_delegates.add(service)
+        return service
+
+    def release_timezone_environment(self,service):
+        if service not in self._timezone_delegates:raise InputError('timezone delegate is not owned by this parent')
+        service.close()
+        self._timezone_delegates.remove(service)
+
+    def module_enumeration_environment(self,runtime,claim):
+        import sys
+        from .primary_notification_module_enumeration import _window
+        from .primary_windows_notification_module_enumeration import WindowsModuleEnumerationObserver
+        frame=sys._getframe(1)
+        if (self._closed or self._close_failure is not None or self._runtime is not runtime or self._owner[0]!=os.getpid() or
+                not claim.valid() or claim.parent is not self or self._module_enumeration_delegates or
+                runtime._primary_direct_scope.require_module_enumeration_phase() is not claim or
+                frame.f_code is not _window.__wrapped__.__code__ or frame.f_locals.get('claim') is not claim):
+            raise PrimarySemanticUnavailable('module enumeration delegate requires exact original source window')
+        observer=WindowsModuleEnumerationObserver(self,runtime,claim,self._module_enumeration_backend,self._module_enumeration_capture_sink)
+        self._module_enumeration_delegates.add(observer)
+        return observer
+
+    def release_module_enumeration_environment(self,observer):
+        if observer not in self._module_enumeration_delegates:raise InputError('module enumeration delegate is not owned')
+        observer.close()
+        self._module_enumeration_delegates.remove(observer)
 
     def module_collector_environment(self, runtime, owner):
         import sys
@@ -594,6 +634,10 @@ class WindowsNotificationEnvironmentObservations:
                         ((guestbase, backing.raw),))
 
     def close(self):
+        if self._timezone_delegates:
+            raise PrimarySemanticUnavailable('notification parent retains active timezone delegates')
+        if self._module_enumeration_delegates:
+            raise PrimarySemanticUnavailable('notification parent retains active module enumeration delegates')
         if self._process_handles_delegates:
             raise PrimarySemanticUnavailable('notification parent retains active process delegates')
         self._check_owner()
@@ -638,7 +682,7 @@ class WindowsNotificationEnvironmentObservations:
 
     @property
     def diagnostics(self):
-        return dict(closed=self._closed, resource_count=len(self._process_handles_delegates) + int(self._resource is not None) +
+        return dict(closed=self._closed, resource_count=len(self._timezone_delegates) + len(self._module_enumeration_delegates) + len(self._process_handles_delegates) + int(self._resource is not None) +
                     len(self._module_delegates) + len(self._mandatory_delegates) + sum(len(item.files) for item in self._mandatory_delegates) +
                     (self._process.resource_count if self._process is not None else 0) +
                     (self._integrity.resource_count if self._integrity is not None else 0),
@@ -749,3 +793,32 @@ class _ConstructorEnvironment:
         if outstanding:
             raise PrimarySemanticUnavailable('constructor closed with an unreleased source resource')
 
+
+
+class _TimezoneEnvironment:
+    def __init__(self,parent,runtime,claim):
+        self.parent,self.runtime,self.claim=parent,runtime,claim
+        self.session,self.binding=parent._session,parent._binding
+        self.closed=False
+    def take(self,runtime,name,arguments):
+        import sys
+        from .primary_notification_timezone import _timezone_api
+        frame=sys._getframe(1)
+        parent=self.parent
+        if (self.closed or runtime is not self.runtime or not self.claim.valid() or parent._runtime is not runtime or
+                parent._closed or parent._close_failure is not None or parent._session!=self.session or parent._binding!=self.binding or
+                frame.f_code is not _timezone_api.__code__ or frame.f_locals.get('observer') is not self or
+                frame.f_locals.get('runtime') is not runtime or name!='GetTimeZoneInformation' or arguments!=(172,)):
+            raise PrimarySemanticUnavailable('timezone delegate lost original172-byte API source')
+        event,summary=parent._event(runtime,name,arguments)
+        try:
+            result,effects=parent._take(runtime,name,arguments,event,summary)
+            event['status']=summary['status']='observed'
+            summary['result']=summary.pop('_safe_result',result)
+            return result,effects
+        except BaseException as error:
+            event['status']=summary['status']='failed'
+            summary['error_type']=type(error).__name__
+            summary['message_sha256']=hashlib.sha256(str(error).encode('utf-8','replace')).hexdigest()
+            raise
+    def close(self):self.closed=True

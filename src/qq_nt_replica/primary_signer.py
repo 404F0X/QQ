@@ -1612,6 +1612,8 @@ class PrimarySigner:
 
         install_cache_image(self.memory, self.image_base)
 
+        from .primary_notification_dynamic_analysis import install_image as install_dynamic_callback_image
+        install_dynamic_callback_image(self.memory,self.image_base)
         from .primary_device_refresh import install_image as install_refresh_image
 
         install_refresh_image(self.memory, self.image_base)

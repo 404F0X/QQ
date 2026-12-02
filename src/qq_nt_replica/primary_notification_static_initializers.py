@@ -12,7 +12,7 @@ _TIMEZONE_BYTES = bytes.fromhex(
     '01086b62777f7373416171677a4a777f736a6300000108756b6e617f69696d0000')
 _EXIT_HEADERS = {0x2DF7450 + index * 0x20: 0x6D86588 + index * 24 for index in range(15)}
 _EXIT_HEADERS.update({0x35A69D0 + index * 0x20: 0x6D88D78 + index * 24 for index in range(14)})
-_SUPPORTED = (0x1D27F30, 0x2E07D30, 0x2E0AB10, 0x2E0FE10, 0x35BE420, 0x35C0550)
+_SUPPORTED = (0x1D27F30, 0x2E07D30, 0x2E0AB10, 0x2E0CE70, 0x2E0FE10, 0x35BE420, 0x35C0550)
 _MODULE_PREFIX_BYTES = bytes.fromhex(
     '013e045350010003050c0a0b080000013e545152460a4815075a4e5a425e5b006355435d474019654a57695f4d534d4a'
     '0000013e4b5f4b534f4a0000013e525a525a5b535b674b5f4b534f4a0000013e4751425d68514d5f584d4d5b0000013e'
@@ -290,6 +290,8 @@ def initialize_supported(runtime):
         construct_module_startup(runtime)
         construct(runtime)
         initialize_static_unit(runtime)
+        from .primary_notification_module_enumeration import initialize_whitelist
+        initialize_whitelist(runtime)
         construct_timezone(runtime)
         construct_integrity(runtime)
         construct_process_names(runtime)

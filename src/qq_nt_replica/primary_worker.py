@@ -320,7 +320,7 @@ def _settings(runtime):
 @contextmanager
 def _refresh_status(runtime, vm, values, kind):
     scope = runtime.__dict__.get('_primary_direct_scope')
-    if scope is not None and scope.worker_owner is not None:
+    if scope is not None and (scope.worker_owner is not None or scope.notification_owner is not None):
         domain = scope.refresh_status_operation(vm, values, kind)
         with domain:
             yield scope.refresh_wrapper

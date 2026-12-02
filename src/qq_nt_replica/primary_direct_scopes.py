@@ -576,6 +576,14 @@ class PrimaryDirectScope:
             raise PrimarySemanticUnavailable('module collector requires its exact independent notification source phase')
         return claim
 
+    def require_module_enumeration_phase(self):
+        self._require_live()
+        from .primary_notification_module_enumeration import _ModuleEnumerationClaim
+        claim=self.runtime.__dict__.get('_notification_module_enumeration_claim')
+        if type(claim) is not _ModuleEnumerationClaim or claim.scope is not self or not claim.valid():
+            raise PrimarySemanticUnavailable('module enumeration requires its independent live source phase')
+        return claim
+
     def require_process_handles_phase(self):
         self._require_live()
         from .primary_notification_process_handles import _ProcessSourceClaim
@@ -603,6 +611,14 @@ class PrimaryDirectScope:
         return claim
 
     def notification_setting(self, carrier, rva, cells, *, completed):
+        if self._refresh is not None:
+            _,_,phase=self._require_refresh()
+            operation=self._refresh_operation
+            if (carrier is not operation.carrier or cells!=(0,1,2,3) or phase.get('rva')!=rva or
+                    rva not in (0x1BF75A0,0x1BF8090) or operation.status_completed is not (rva==0x1BF8090)):
+                raise PrimarySemanticUnavailable('notification refresh wrapper differs from exact operation ABI')
+            if completed and rva!=0x1BF8090:raise PrimarySemanticUnavailable('notification refresh completion is out of order')
+            return operation
         from .primary_worker_consumer import _invoke
         claim, local, bit = self._notification_claim()
         runtime = self.runtime
@@ -663,23 +679,39 @@ class PrimaryDirectScope:
         from .primary_worker import refresh_context, classify_environment, _flag, _refresh_status
         from types import GeneratorType
         runtime, claim = self.runtime, self._refresh
-        phase = _source_locals(run.__code__, runtime)
-        bootstrap = _source_locals(PrimaryRuntime.invoke.__code__, runtime, rva=0x1C1BB80)
-        owner = self.worker_owner
-        domain = None if phase is None else getattr(phase.get('refresh_domain'), 'gen', None)
-        domain_frame = None if type(domain) is not GeneratorType else domain.gi_frame
-        if (claim is None or not claim.active or not self._valid_worker() or owner.status_index != 3 or
-                not self._worker_material_ready(owner) or phase is None or phase.get('parameter') != 0 or
-                phase.get('context') != claim.context or
-                runtime.memory.load(runtime.image_base + 0x677CEF8, 8) != claim.context or
-                runtime.memory.load(runtime.image_base + 0x6D88CA0, 4) != 2 or
-                bootstrap is None or bootstrap.get('cells') != (0,) or
-                bootstrap.get('vm') is not owner.source.f_locals.get('vm') or
-                type(domain) is not GeneratorType or domain.gi_code is not type(self).worker_refresh.__wrapped__.__code__ or
-                domain_frame is None or domain_frame.f_locals.get('self') is not self or
-                domain_frame.f_locals.get('claim') is not claim or
-                runtime._active_main is not None or runtime._active_failed):
-            raise PrimarySemanticUnavailable('SDK refresh requires its original initialized worker context')
+        if self.notification_owner is not None:
+            from .primary_device_notification_worker import _first_prefix
+            owner=self.notification_owner
+            phase=_source_locals(_first_prefix.__code__,runtime)
+            domain=None if phase is None else getattr(phase.get('refresh_domain'),'gen',None)
+            domain_frame=None if type(domain) is not GeneratorType else domain.gi_frame
+            invoke=_source_locals(PrimaryRuntime.invoke.__code__,runtime,rva=0x2DE9910)
+            if (claim is None or not claim.active or not self._valid_notification() or phase is None or
+                    phase.get('context')!=claim.context or runtime.memory.load(runtime.image_base+0x677CEF8,8)!=claim.context or
+                    claim.owner is not owner or claim.serial!=owner.serial or claim.lease is not owner.lease or
+                    type(domain) is not GeneratorType or domain.gi_code is not type(self).worker_refresh.__wrapped__.__code__ or
+                    domain_frame is None or domain_frame.f_locals.get('self') is not self or domain_frame.f_locals.get('claim') is not claim or
+                    runtime._active_main is not None or runtime._active_failed or
+                    (operation and (invoke is None or invoke.get('cells')!=(0,) or invoke.get('vm').cells.value(0)!=claim.context))):
+                raise PrimarySemanticUnavailable('notification refresh requires original retained caller and current context')
+        else:
+            phase = _source_locals(run.__code__, runtime)
+            bootstrap = _source_locals(PrimaryRuntime.invoke.__code__, runtime, rva=0x1C1BB80)
+            owner = self.worker_owner
+            domain = None if phase is None else getattr(phase.get('refresh_domain'), 'gen', None)
+            domain_frame = None if type(domain) is not GeneratorType else domain.gi_frame
+            if (claim is None or not claim.active or not self._valid_worker() or owner.status_index != 3 or
+                    not self._worker_material_ready(owner) or phase is None or phase.get('parameter') != 0 or
+                    phase.get('context') != claim.context or
+                    runtime.memory.load(runtime.image_base + 0x677CEF8, 8) != claim.context or
+                    runtime.memory.load(runtime.image_base + 0x6D88CA0, 4) != 2 or
+                    bootstrap is None or bootstrap.get('cells') != (0,) or
+                    bootstrap.get('vm') is not owner.source.f_locals.get('vm') or
+                    type(domain) is not GeneratorType or domain.gi_code is not type(self).worker_refresh.__wrapped__.__code__ or
+                    domain_frame is None or domain_frame.f_locals.get('self') is not self or
+                    domain_frame.f_locals.get('claim') is not claim or
+                    runtime._active_main is not None or runtime._active_failed):
+                raise PrimarySemanticUnavailable('SDK refresh requires its original initialized worker context')
         if not operation:
             return owner, phase, None
         refresh = _source_locals(refresh_context.__code__, runtime, context=claim.context)
@@ -726,11 +758,13 @@ class PrimaryDirectScope:
     @contextmanager
     def worker_refresh(self, context):
         self._require_live()
-        if (self.worker_owner is None or self._refresh_used or self._refresh is not None or
+        if ((self.worker_owner is None and self.notification_owner is None) or (self._refresh_used and self.notification_owner is None) or self._refresh is not None or
                 type(context) is not int or
                 self._status_host is not None or self._audit is not None or self.runtime._program_calls):
             raise PrimarySemanticUnavailable('SDK refresh requires one unused worker phase')
-        claim = SimpleNamespace(context=context, active=True)
+        claim = SimpleNamespace(context=context, active=True,owner=self.notification_owner,
+                                serial=None if self.notification_owner is None else self.notification_owner.serial,
+                                lease=None if self.notification_owner is None else self.notification_owner.lease)
         self._refresh, self._refresh_used = claim, True
         try:
             self._require_refresh(operation=False)
@@ -861,6 +895,7 @@ class PrimaryDirectScope:
         if self._request_audit is not None:
             return self._request_audit.require()
         if self.notification_owner is not None:
+            if self._refresh is not None:return self._require_refresh()[0]
             return self._notification_claim()[0]
         if self.worker_owner is not None:
             return self._require_worker()[0]
@@ -1259,6 +1294,9 @@ class PrimaryDirectScope:
                 yield
             return
         if self.notification_owner is not None:
+            if self._refresh is not None:
+                with self._refresh_status_host(carrier,cells):yield
+                return
             with self._notification_status_host(carrier, cells):
                 yield
             return
@@ -1453,6 +1491,20 @@ class PrimaryDirectScope:
             self._request_audit.authorize_material(vm, claim)
             return
         if self.notification_owner is not None:
+            if self._refresh is not None:
+                from .primary_sdk import update_material_control
+                self._require_refresh()
+                operation=self._refresh_operation
+                update=_source_locals(update_material_control.__code__,self.runtime)
+                calls=self.runtime._program_calls
+                if (not operation.status_completed or getattr(operation,'material_used',False) or update is None or
+                        tuple(update.get(k) for k in ('value','bit','operation','flag'))!=operation.values or
+                        claim.get('parentCalls')!=() or len(calls)!=1 or calls[0]['name']!='material-state' or
+                        calls[0]['arguments']!=(self.runtime.image_base+0x6D88430,) or
+                        self.runtime._execute_depth!=1 or self.runtime._execute_thread!=self.thread):
+                    raise PrimarySemanticUnavailable('notification refresh lacks its original material initialization')
+                operation.material_used=True
+                return
             from .primary_sdk import update_material_control
             producer, phase, bit = self._notification_claim()
             update = _source_locals(update_material_control.__code__, self.runtime)
@@ -1569,7 +1621,10 @@ class PrimaryDirectScope:
                     type(claim) is not _HeartbeatHandoffAuditClaim or not claim.valid()):
                 raise PrimarySemanticUnavailable('heartbeat worker lacks its exact Source handoff claim: ' + name)
             claim.program(name)
-        if self.notification_owner is not None and not self._notification_handoff_program(name):
+        if self.notification_owner is not None and self._refresh is not None:
+            self._require_refresh()
+            if name not in ('status-audit','material-state'):raise PrimarySemanticUnavailable('notification refresh program is outside operation')
+        elif self.notification_owner is not None and not self._notification_handoff_program(name):
             self._notification_claim()
             if name not in ('status-audit', 'material-state'):
                 raise PrimarySemanticUnavailable('notification worker does not authorize this program: ' + name)

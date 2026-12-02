@@ -2166,6 +2166,12 @@ class PrimaryRuntime:
             function = {0x35D1140: collect, 0x35D0E00: _object_type,
                         0x35D0FA0: _object_name, 0x35CD280: _path_predicate}[rva]
             return function(self, *values)
+        if rva in (0x2E0BFD0,0x2E0C3F0,0x2E0CE70,0x2E0B170,0x2E0BD60):
+            from .primary_notification_module_enumeration import invoke
+            return invoke(self,rva,tuple(arg(n) for n in range(len(cells))))
+        if rva in (0x1D2CE60,0x1D2D770):
+            from .primary_notification_dynamic_analysis import invoke
+            return invoke(self,rva,tuple(arg(n) for n in range(len(cells))))
         if rva == 0x2E0F5F0:
             from .primary_notification_timezone import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
