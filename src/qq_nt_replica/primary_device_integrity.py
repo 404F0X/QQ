@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from .errors import InputError
-from .primary_logger import _String, _cstring, log
+from .primary_logger import _String, _cstring, log, UnobservedUInt64
 from .primary_memory import UnknownMemory
 from .primary_vm import PrimarySemanticUnavailable
 from .primary_worker_consumer import _invoke
@@ -240,9 +240,8 @@ def inspect_module(runtime, name_pointer):
             try:
                 diagnostic_value = memory.load(frame + 0x30, 8)
             except UnknownMemory:
-                _log(runtime, 0x209, b'%llx, %s', _source_address(runtime, 0x3E91B50), b'<unobserved>')
-            else:
-                _log(runtime, 0x209, b'%llx, %llx', _source_address(runtime, 0x3E91B50), diagnostic_value)
+                diagnostic_value = UnobservedUInt64('2DF9272.integrity_frame+0x30', 'source slot has no preceding write')
+            _log(runtime, 0x209, b'%llx, %llx', _source_address(runtime, 0x3E91B50), diagnostic_value)
         initial = runtime._operator_new(8)
         memory.store(initial, _source_address(runtime, 0x3E91B50), 8, source='2DF9293.initial_critical_pointer')
         module = _api(runtime, 'GetModuleHandleA', (name_pointer,))

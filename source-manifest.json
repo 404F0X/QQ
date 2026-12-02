@@ -1018,7 +1018,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_integrity.py",
       "source_sha256": "74f0adda34ce1bb3063de039acb3ea187fdcce45260718091b458efaed2c05da",
-      "sha256": "415e238a1fc4a059c44c410f2f9b9a70e59f93d67a292f68381580597e445d9f",
+      "sha256": "e5615ca719f662c00a54fa995eef54f7811c9bd41137745f7cb089759cc148c1",
       "classification": "project_source"
     },
     {
@@ -1274,7 +1274,7 @@
     {
       "path": "src/qq_nt_replica/primary_logger.py",
       "source_sha256": "cfe20373911f3894b446891f49f89f29927e0ec4fd903cd44eba69e84e73eea9",
-      "sha256": "bac17b04e809de5efa184c757aa0731a01c5a302f36247bef02918e729d32718",
+      "sha256": "81350d7e2a34da5bfa0f5b66986501f8da5233a2b998fa9837cc9cc5f6fa994c",
       "classification": "project_source"
     },
     {

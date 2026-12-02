@@ -88,7 +88,7 @@ class ColdRepair(unittest.TestCase):
             self.assertEqual(log._format(r,b'%X',(0xFFFFFFFF,)),b'FFFFFFFF')
             for arguments in ((),(None,),(True,),(2.0,),(b'2',)):
                 with self.assertRaises(UnknownMemory):log._format(r,b'%llX',arguments)
-            for template in (b'%llx',b'%lld',b'%llu',b'%lX',b'%I64X',b'%+llX',b'% llX',
+            for template in (b'%lld',b'%llu',b'%lX',b'%I64X',b'%+llX',b'% llX',
                              b'%#llX',b'%0llX',b'%16llX',b'%016llX',b'%.16llX'):
                 with self.subTest(options=options,template=template):
                     with self.assertRaises(PrimarySemanticUnavailable):log._format(r,template,(2,))
@@ -175,3 +175,19 @@ class ColdRepair(unittest.TestCase):
         self.assertNotIn(lower,r.allocations)
         self.assertTrue(set(nodes).isdisjoint(r._custom_allocator_backend.storage.live))
         self.assertLess(len(r._custom_allocator_backend.storage.live),len(live))
+
+    def test_lower_uint64_diagnostic_and_integrity_format_domain(self):
+        from qq_nt_replica.primary_memory import UnknownMemory
+        from qq_nt_replica.primary_vm import PrimarySemanticUnavailable
+        r=self.fixture()
+        marker=log.UnobservedUInt64('integrity_frame+0x30','no preceding source write')
+        for options in (0,0x18,0x24):
+            r.memory.store(r.image_base+0x6749CC0,options,8,source='MODEL options')
+            for arg,want in ((-1,b'ffffffffffffffff'),(0x10000000000000002,b'2'),(marker,b'<unobserved>')):
+                self.assertEqual(log._format(r,b'%llx',(arg,)),want)
+            for args in ((),(None,),(True,),(b'unknown',),(object(),)):
+                with self.assertRaises(UnknownMemory):log._format(r,b'%llx',args)
+            for fmt,args,want in ((b'%llx, %llx',(1,2),b'1, 2'),(b'%x',(42,),b'2a'),(b'%d',(2,),b'2'),(b'%s',(b'name',),b'name'),(b'%s, %s, %s, %s, %s',(b'a',)*5,b'a, a, a, a, a'),(b'is wrapper',(),b'is wrapper')):
+                self.assertEqual(log._format(r,fmt,args),want)
+            for fmt in (b'%x',b'%s',b'%llX'):
+                with self.assertRaises(UnknownMemory):log._format(r,fmt,(marker,))

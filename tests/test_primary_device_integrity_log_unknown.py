@@ -6,12 +6,27 @@ from qq_nt_replica.primary_memory import PrimaryMemory, UnknownMemory
 
 
 class IntegrityLogUnknown(unittest.TestCase):
-    def exercise(self, enabled=True, known=None, missing_dos=False):
-        memory = PrimaryMemory()
+    def exercise(self, enabled=True, known=None, missing_dos=False, options=0x24):
+        from test_primary_logger_bare_hex import ColdRepair
+        from qq_nt_replica import primary_logger as logger
+        from qq_nt_replica.primary_worker_loop import _ensure_logger
+        runtime = ColdRepair().fixture()
+        from qq_nt_replica.primary_custom_allocator import dispose_model_allocator
+        self.addCleanup(dispose_model_allocator, runtime)
+        memory = runtime.memory
+        base = runtime.image_base
+        _ensure_logger(runtime)
+        pointer = memory.load(base + 0x67516A8, 8)
+        for node in logger._Tree(runtime, pointer + 64).nodes():
+            if memory.load(node + 32, 4) == 3:
+                memory.store(node + 36, int(enabled), 4, source='MODEL feature configuration')
+        memory.store(base + 0x6749CC0, options, 8, source='MODEL options')
+        memory.store(base + 0x677BD88, 0x12345, 8, source='MODEL output')
+        seen = []
+        runtime.logger_output = logger.LoggerOutput(0x12345, lambda *args: seen.append(args[0]) or ())
         def mapped(address, data):
             memory.map(address, bytearray(data), name='fixture', initialized=True)
         mapped(0x1000, b'QQNT.dll\0')
-        mapped(0x67516A8, (1).to_bytes(8, 'little'))
         loaded = bytearray(0x300)
         loaded[0x3c:0x40] = (0x80).to_bytes(4, 'little')
         loaded[0x86:0x88] = (1).to_bytes(2, 'little')
@@ -25,21 +40,21 @@ class IntegrityLogUnknown(unittest.TestCase):
             if address == 0x10030: slot_reads.append((address, size))
             return original_load(address, size)
         memory.load = load
-        def allocate(size):
-            pointer = 0x100000 + len(calls) * 0x1000 + len(allocations) * 0x100
-            mapped(pointer, bytes(size))
-            allocations.add(pointer)
-            return pointer
-        def free(pointer):
-            allocations.remove(pointer)
-            memory.unmap(pointer)
-        def next_frame(*args):
-            return 0xA18, 0x10000, None
-        runtime = SimpleNamespace(memory=memory, image_base=0, events=[],
-            _temporaries=None, _next=next_frame, _operator_new=allocate, _free_allocation=free)
+        original_next = runtime._next
+        def next_frame(iterator, name, size, *extra):
+            if name == '2DF8D00.integrity_frame':
+                if known is None: return size, 0x10000, None
+                raw = bytearray(size); raw[0x30:0x38] = known.to_bytes(8, 'little')
+                return size, 0x10000, bytes(raw)
+            return original_next(iterator, name, size, *extra)
+        runtime._next = next_frame
+        before = set(runtime.allocations)
         def api(runtime, name, args, spans=()):
             calls.append(name)
-            if name == 'GetModuleHandleA': return 0x2000
+            if name == 'GetModuleHandleA':
+                if known is None:
+                    with self.assertRaises(UnknownMemory): original_load(0x10030, 8)
+                return 0x2000
             if name == 'GetModuleFileNameA':
                 memory.write(args[1], b'fixture.dll\0', source='fixture')
                 return 11
@@ -48,39 +63,34 @@ class IntegrityLogUnknown(unittest.TestCase):
                 if not missing_dos or args[2] != 64:
                     data = bytearray(args[2])
                     if args[2] == 64: data[:2] = b'MZ'
+                    if args[2] == 264: data[6:8] = (1).to_bytes(2, 'little')
+                    if args[2] == 40:
+                        data[:6] = b'.text\0'
+                        data[16:20] = (1000).to_bytes(4, 'little')
                     memory.write(args[1], bytes(data), source='fixture')
                 memory.store(args[3], args[2], 4, source='fixture')
                 return 1
             if name in ('SetFilePointer', 'CloseHandle'): return 1
             self.fail(name)
-        def ensure(runtime):
-            if known is not None: memory.store(0x10030, known, 8, source='observed')
-        def capture(runtime, line, template, *values):
-            if line == 0x209:
-                logs.append((template, values))
-                if known is None:
-                    with self.assertRaises(UnknownMemory): memory.load(0x10030, 8)
-        with patch.object(integrity, '_api', api), patch.object(integrity, '_log', capture), \
-             patch('qq_nt_replica.primary_worker_loop._ensure_logger', ensure), \
-             patch('qq_nt_replica.primary_logger.feature', return_value=int(enabled)):
+        with patch.object(integrity, '_api', api):
             if missing_dos:
                 with self.assertRaises(UnknownMemory): integrity.inspect_module(runtime, 0x1000)
             else:
                 self.assertEqual(integrity.inspect_module(runtime, 0x1000), 1)
                 self.assertEqual(calls[-1], 'CloseHandle')
-                self.assertFalse(allocations)
+                self.assertEqual(set(runtime.allocations), before)
         if not enabled: self.assertEqual(slot_reads, [])
-        return logs, calls
+        return seen, calls
 
     def test_unknown_diagnostic_allows_file_parse_and_close(self):
-        logs, calls = self.exercise()
-        self.assertEqual(logs[0][0], b'%llx, %s')
-        self.assertEqual(logs[0][1][1], b'<unobserved>')
-        self.assertEqual(calls.count('ReadFile'), 2)
+        for options in (0, 0x18, 0x24):
+            logs, calls = self.exercise(options=options)
+            self.assertTrue(any(b'<unobserved>' in item for item in logs))
+            self.assertEqual(calls.count('ReadFile'), 3)
 
     def test_known_argument_retains_value(self):
         logs, _ = self.exercise(known=0x123456789abcdef0)
-        self.assertEqual(logs[0], (b'%llx, %llx', (0x3E91B50, 0x123456789abcdef0)))
+        self.assertTrue(any(b'123456789abcdef0' in item for item in logs))
 
     def test_suppressed_diagnostic(self):
         self.assertEqual(self.exercise(enabled=False)[0], [])

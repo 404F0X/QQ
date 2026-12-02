@@ -357,6 +357,17 @@ def feature(runtime, pointer, key):
     return result
 
 
+@dataclass(frozen=True)
+class UnobservedUInt64:
+    """Diagnostic-only evidence of an unobserved uint64 variadic slot."""
+    source: str
+    reason: str
+
+    def __post_init__(self):
+        if not isinstance(self.source, str) or not self.source or not isinstance(self.reason, str) or not self.reason:
+            raise InputError('unobserved diagnostic requires source and reason')
+
+
 def _format(runtime, template, arguments):
     options = runtime.memory.load(runtime.image_base + 0x6749CC0, 8)
     if options not in (0, 0x18, 0x24) or runtime.memory.load(runtime.image_base + 0x6D8E630, 4):
@@ -379,9 +390,9 @@ def _format(runtime, template, arguments):
             bare = not flags and not width and conversion in (b'd', b'u', b's', b'x', b'X')
             zero_hex = conversion in (b'x', b'X') and flags == b'0' and bool(width)
             bare_long = not flags and not width and length == b'l' and conversion == b'd'
-            bare_long_hex = not flags and not width and length == b'll' and conversion == b'X'
+            bare_long_hex = not flags and not width and length == b'll' and conversion in (b'x', b'X')
             if precision is not None or (length and not (bare_long or bare_long_hex)) or not (bare or zero_hex):
-                raise PrimarySemanticUnavailable('logger finite-options supports bare narrow d/u/s/x/X, bare ld/llX or zero-padded constant-width hex')
+                raise PrimarySemanticUnavailable('logger finite-options supports bare narrow d/u/s/x/X, bare ld/llx/llX or zero-padded constant-width hex')
         width, precision = int(width or b'0'), None if precision is None else int(precision)
         if width > _LIMIT or (precision is not None and precision > _LIMIT):
             raise PrimaryProgramLimit('logger printf field exceeds the bounded offline domain')
@@ -394,6 +405,13 @@ def _format(runtime, template, arguments):
                 raise UnknownMemory('logger printf reads an unobserved variadic argument')
             argument = arguments[index]
             index += 1
+            if isinstance(argument, UnobservedUInt64):
+                if match.group(0) != b'%llx':
+                    raise UnknownMemory('unobserved uint64 diagnostic requires bare %llx')
+                output.extend(b'<unobserved>')
+                continue
+            if match.group(0) == b'%llx' and type(argument) is not int:
+                raise UnknownMemory('logger reads an unobserved uint64 variadic argument')
             if options in (0x18, 0x24):
                 if conversion in (b'd', b'u', b'x', b'X') and type(argument) is not int:
                     raise UnknownMemory('logger finite-options reads an unobserved integer variadic argument')
