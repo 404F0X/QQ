@@ -235,7 +235,14 @@ def inspect_module(runtime, name_pointer):
         from .primary_logger import feature
         _ensure_logger(runtime)
         if feature(runtime, memory.load(base + 0x67516A8, 8), 3) == 1:
-            _log(runtime, 0x209, b'%llx, %llx', _source_address(runtime, 0x3E91B50), memory.load(frame + 0x30, 8))
+            # Source never initializes this second variadic slot before the call.
+            # Project an unobserved diagnostic explicitly; do not invent an integer.
+            try:
+                diagnostic_value = memory.load(frame + 0x30, 8)
+            except UnknownMemory:
+                _log(runtime, 0x209, b'%llx, %s', _source_address(runtime, 0x3E91B50), b'<unobserved>')
+            else:
+                _log(runtime, 0x209, b'%llx, %llx', _source_address(runtime, 0x3E91B50), diagnostic_value)
         initial = runtime._operator_new(8)
         memory.store(initial, _source_address(runtime, 0x3E91B50), 8, source='2DF9293.initial_critical_pointer')
         module = _api(runtime, 'GetModuleHandleA', (name_pointer,))
