@@ -104,6 +104,15 @@ def _finish_drain(service, row, entry, batch):
     _revoke_drain(row)
 
 
+def _cancel_drain(service, row, ticket):
+    grant = row.get('_device_drain_grant')
+    if grant is not None:
+        if type(grant) is not _DeviceDrainGrant or grant.ticket != ticket or grant.active:
+            raise PrimarySemanticUnavailable('cancelled drain lost its original unclaimed grant')
+        row['_cancelled_drain_grant'] = grant
+        _revoke_drain(row)
+
+
 def _revoke_drain(row):
     grant = row.pop('_device_drain_grant', None)
     if grant is not None:

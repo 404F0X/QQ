@@ -877,6 +877,9 @@ class WindowsSDKThreadService(WorkerObservations):
                 port.held, port.state = tid, 'held'
             domain['owner_state'] = self._save_domain()
             self._restore_retained_domain(saved, tid)
+        if acquired and getattr(self, '_failure', None) is not None and owner is not None:
+            from .primary_sign_lifecycle import _resume_failure_cleanup
+            _resume_failure_cleanup(self, row, domain, 'acquire', port)
         try:
             if notification is not None:
                 notification._resume_caller_acquire(self, port, domain)
@@ -889,6 +892,20 @@ class WindowsSDKThreadService(WorkerObservations):
             raise
 
     def caller_mode1_srw_release(self, runtime, port):
+        owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
+        row = owner.row if owner is not None else None
+        record = row.get('_failure_cleanup_release') if row is not None else None
+        if record is not None:
+            frame = sys._getframe(1)
+            while frame is not None and frame is not record[2]:
+                frame = frame.f_back
+            if (record[0] is not port or record[1] is not owner or frame is None or
+                    record[3] != threading.get_native_id() or self._failure is not record[5] or
+                    sys.exception() is not record[5] or port.held is not None or port.state != 'idle' or
+                    owner.service is not self or self._runtime is not runtime):
+                raise InputError('compensating release lost its original cleanup operation')
+            row.pop('_failure_cleanup_release')
+            return False
         tid, lease, domain = self._caller_mode1_context(runtime, port)
         if port.state != 'held' or port.held != tid:
             raise InputError('caller SRW release requires its actual native holder')
@@ -983,6 +1000,9 @@ class WindowsSDKThreadService(WorkerObservations):
             if returned:
                 row['state'] = 'running'
                 row['_checkpoint'].clear()
+        if returned and getattr(self, '_failure', None) is not None:
+            from .primary_sign_lifecycle import _resume_failure_cleanup
+            _resume_failure_cleanup(self, row, domain, 'sleep', port)
         owner._resume(self, row, domain, None)
         self._caller_mode1_context(runtime, port)
         if type(result) is not int:
@@ -1356,15 +1376,8 @@ class WindowsSDKThreadService(WorkerObservations):
         current_owner = self._save_domain()
         domain['owner_state'].clear()
         domain['owner_state'].update(current_owner)
-        ticket = row.pop('_ticket', None)
         self._restore_domain(domain['state'])
-        if (ticket is None or ticket[1] != tid or ticket[2] not in ('drain', 'close', 'request') or
-                ticket[0] <= row.get('consumed_ticket', 0)):
-            raise InputError('resident continuation requires one fresh identity-bound service ticket')
-        row['consumed_ticket'], row['continuation_kind'] = ticket[0], ticket[2]
-        if ticket[2] == 'drain' and row['task'] == runtime.image_base + 0x6751C58:
-            from .primary_device_request import _activate_drain
-            _activate_drain(self, row, ticket)
+        ticket = self._claim_continuation(row, domain)
         row.pop('_park_witness', None)
         row['state'] = 'running'
         owner = domain['state'].get('_primary_secondary_postfetch_owner', _ABSENT)
@@ -1709,13 +1722,61 @@ class WindowsSDKThreadService(WorkerObservations):
             row['host_failure'], row['state'] = type(error).__name__, 'host_failed'
             return _HOST_FAILURE
 
-    def _remember_failure(self, error, row):
-        from .primary_device_request import _revoke_drain
-        for secondary in self._secondary:
-            _revoke_drain(secondary)
+    def _publish_failure(self, error, row):
+        from .primary_device_request import _cancel_drain, _revoke_drain
         if self._failure is None:
             self._failure = error
+            for secondary in self._secondary:
+                ticket = secondary.get('_ticket')
+                if ticket is not None:
+                    _cancel_drain(self, secondary, ticket)
+                    secondary['_cancelled_ticket'] = (ticket, self._failure)
+                    secondary.pop('_ticket')
+                    secondary['_resume'].set()
+                else:
+                    _revoke_drain(secondary)
         row['_host_exception'] = error
+
+    def _remember_failure(self, error, row):
+        tid = threading.get_native_id()
+        if self._execution_tid == tid and self._execution.locked():
+            self._publish_failure(error, row)
+            return
+        if any(port.held == tid for port in self.__dict__.get('_caller_mode1_ports', {}).values()):
+            raise InputError('failure publication cannot acquire execution while retaining native SRW') from error
+        with self._execution:
+            previous = self._execution_tid
+            self._execution_tid = tid
+            try:
+                self._publish_failure(error, row)
+            finally:
+                self._execution_tid = previous
+
+    def _claim_continuation(self, row, domain):
+        tid = threading.get_native_id()
+        if (self._execution_tid != tid or not self._execution.locked() or
+                not any(item is row for item in self._secondary) or
+                row.get('thread_id') != tid or self._crt_domains.get(tid) is not domain):
+            raise InputError('continuation claim requires its serialized original worker domain')
+        cancelled = row.get('_cancelled_ticket')
+        if cancelled is not None:
+            ticket, failure = cancelled
+            if (self._failure is not failure or ticket[1] != tid or
+                    ticket[0] <= row.get('consumed_ticket', 0) or row.get('_ticket') is not None):
+                raise InputError('continuation cancellation lost its original failure association')
+            raise failure
+        ticket = row.get('_ticket')
+        if (ticket is None or ticket[1] != tid or ticket[2] not in ('drain', 'close', 'request') or
+                ticket[0] <= row.get('consumed_ticket', 0)):
+            raise InputError('resident continuation requires one fresh identity-bound service ticket')
+        if self._failure is not None:
+            raise self._failure
+        if ticket[2] == 'drain' and row['task'] == self._runtime.image_base + 0x6751C58:
+            from .primary_device_request import _activate_drain
+            _activate_drain(self, row, ticket)
+        row.pop('_ticket')
+        row['consumed_ticket'], row['continuation_kind'] = ticket[0], ticket[2]
+        return ticket
 
     def _failure_for_raise(self):
         errors = [self._failure]
@@ -1901,6 +1962,10 @@ class WindowsSDKThreadService(WorkerObservations):
 
     def _issue_ticket(self, row, kind):
         self._check_owner()
+        if self._execution_tid != threading.get_native_id() or not self._execution.locked():
+            raise InputError('ticket issue requires current serialized execution')
+        if self._failure is not None:
+            raise self._failure
         if not any(candidate is row for candidate in self._secondary) or not row['thread_id']:
             raise InputError('resident ticket requires its registered native worker identity')
         if row['state'] != 'parked_at_BD4B60' or row.get('_ticket') is not None or kind not in ('drain', 'close', 'request'):

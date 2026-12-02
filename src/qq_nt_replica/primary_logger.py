@@ -70,7 +70,8 @@ def _srw(runtime, pointer, acquire):
                     if acquire:
                         service.caller_mode1_srw_acquire(runtime, port)
                     else:
-                        service.caller_mode1_srw_release(runtime, port)
+                        if service.caller_mode1_srw_release(runtime, port) is False:
+                            return
                     runtime.events.append(('logger.' + name, pointer))
                     return
     if not hasattr(runtime, '_logger_locks'):

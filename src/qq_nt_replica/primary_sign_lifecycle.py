@@ -460,6 +460,9 @@ class _SecondaryPostfetchOwner:
         self.generation = runtime._main_generation
 
     def _valid(self, generation):
+        return self._identity(generation, False)
+
+    def _identity(self, generation, failure_cleanup):
         from .primary_windows_threads import WindowsSDKThreadService, _LIVE_SERVICES
         from .primary_host_services import _ExecutionLease
         import os
@@ -483,7 +486,7 @@ class _SecondaryPostfetchOwner:
                 context is not None and context.f_locals.get('self') is service and
                 context.f_locals.get('runtime') is runtime and service._execution.locked() and
                 service._execution_tid == self.native_thread and not service._closed and
-                service._failure is None and any(item is row for item in service._threads) and
+                (failure_cleanup or service._failure is None) and any(item is row for item in service._threads) and
                 any(item is row for item in service._secondary) and row.get('_kind') == 'secondary' and
                 row.get('state') == 'running' and row.get('callback_thread_id') == self.native_thread and
                 row.get('thread_id') == self.native_thread and type(row.get('handle')) is int and row['handle'] > 0 and
@@ -501,6 +504,54 @@ class _SecondaryPostfetchOwner:
                 runtime.__dict__.get('_primary_secondary_postfetch_owner') is self and
                 all(runtime.__dict__.get(key) is None for key in ('_primary_public_direct_owner',
                     '_primary_close_direct_owner', '_primary_provider_initialization_owner', '_primary_sdk_worker_owner')))
+
+
+def _resume_failure_cleanup(service, row, domain, operation, port):
+    from .primary_windows_threads import WindowsSDKThreadService
+    import ctypes
+    frame = sys._getframe(1)
+    runtime = service._runtime
+    owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
+    expected = {'acquire': WindowsSDKThreadService.caller_mode1_srw_acquire,
+                'sleep': WindowsSDKThreadService.caller_mode1_sleep}
+    failure = service._failure
+    if (operation not in expected or frame.f_code is not expected[operation].__code__ or
+            frame.f_locals.get('self') is not service or frame.f_locals.get('row') is not row or
+            frame.f_locals.get('domain') is not domain or frame.f_locals.get('port') is not port or
+            not frame.f_locals.get('acquired' if operation == 'acquire' else 'returned') or
+            failure is None or type(owner) is not _SecondaryPostfetchOwner or
+            owner.service is not service or owner.row is not row or
+            service._crt_domains.get(get_native_id()) is not domain or
+            domain['state'].get('_primary_secondary_postfetch_owner') is not owner or
+            owner.generation != domain.get('main_generation') or
+            runtime._main_generation < owner.generation or
+            not owner._identity(runtime._main_generation, True) or
+            service.__dict__.get('_caller_mode1_ports', {}).get(port.task) is not port or
+            port.task != row['task'] or port.control != row['context'] or
+            service._caller_mode1_identity(port.task, port.control) != port.identity or
+            port.held != get_native_id() or port.state != 'held' or not port.pins):
+        raise InputError('failure cleanup lost its original returned native SRW identity')
+    if operation == 'sleep':
+        witness = service._caller_mode1_wait_source(runtime, port, frame.f_locals.get('milliseconds'))
+        if witness != row.get('_caller_wait_source') or witness != frame.f_locals.get('wait_source'):
+            raise InputError('failure cleanup lost its original Source wait frames')
+    try:
+        service._heartbeat_import(runtime, 'ReleaseSRWLockExclusive')(ctypes.addressof(port.pins[0][2]))
+    except BaseException as secondary:
+        port.state = 'release_unknown'
+        port.failures.append(secondary)
+        row['_failure_cleanup_secondary'] = secondary
+        failure.add_note('native SRW failure cleanup failed: ' + type(secondary).__name__)
+        raise failure from secondary
+    port.held, port.state = None, 'idle'
+    if operation == 'sleep':
+        source_wait = witness[0].f_locals
+        runtime.memory.store(source_wait['owner'] + 8, 0, 1, source='caller.SleepCV.failure_cleanup_owner')
+        source_wait['state'].lock_acquired = False
+    runtime.memory._record_native_write(port.pins[0][0], port, source='caller.SRW.failure_cleanup')
+    # The retained original Source frame may execute its one compensating finally.
+    row['_failure_cleanup_release'] = (port, owner, owner.source, get_native_id(), operation, failure)
+    raise failure
 
 
 @contextmanager

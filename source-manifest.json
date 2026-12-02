@@ -1105,7 +1105,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_request.py",
       "source_sha256": "7468e0fe8697b34b6ec6c729db186139c6b96a52eebf344ac5ea9763dccc8fae",
-      "sha256": "3d939f1f13d3a88ae931b9a84eb3aaa1e1b899a491e612cd3a217816bc915561",
+      "sha256": "e19750a00f8564bacf968334bb38c3f9afaa82778de51994cc395d936c7b24cd",
       "classification": "project_source"
     },
     {
@@ -1274,7 +1274,7 @@
     {
       "path": "src/qq_nt_replica/primary_logger.py",
       "source_sha256": "cfe20373911f3894b446891f49f89f29927e0ec4fd903cd44eba69e84e73eea9",
-      "sha256": "72b848d196a93646dd4dd809c6c4b0d5fe4979b7aa7beb57668b46ae727069f4",
+      "sha256": "81c59f0af0ce717dbda2416ac0f7a4725871aa5beb046f153e73dd82dcf4604e",
       "classification": "project_source"
     },
     {
@@ -2436,7 +2436,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign_lifecycle.py",
       "source_sha256": "c2f03038ba010c6b951fa09720f862a09d47ebcff412c1973bfd41c133b2123d",
-      "sha256": "5ec227c644798daaaaf0c5f0d4acb3289bfae8dc7aa47ed05697822723203d1c",
+      "sha256": "8212fb8112f3886932e9d21d2f919f24829b09044ce4b44b40336804c845191a",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "c2b4335276cda7cb446bb808199cf963ffa8cadd6dd50b55362944a1840ab34c",
+      "sha256": "00b0144131ac90f283c0b6f0c6f74a68c2174e45c48f55f5bf911daea0fb73ce",
       "classification": "project_source"
     },
     {
@@ -3365,6 +3365,13 @@
       "sha256": "73376bfdbc69f13624990386872b1a7a8c133868df30d080748380dfe53a0d72",
       "classification": "fixed_source_derived",
       "origin": "MATERIAL-B-UIN-INTEGRATE/a1 authored fixed52230 projection of BBB730/BBA000/BBAD07/1BE2600; derived from main96-independent-confirmed-uin-owner-20261119 overlay, adapted to current core"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_notification_process_handles.py",
+      "source_sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
+      "sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
+      "classification": "fixed_source_derived",
+      "origin": "QUERY-BYTE-VECTOR-IMPLEMENT/a1 internal 10024/11262 byte-vector resize projection; not collector route"
     }
   ],
   "excluded_pending_assets": [
