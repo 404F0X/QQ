@@ -145,7 +145,7 @@ class _ParentEnvironment:
 
 
 class WindowsNotificationEnvironmentObservations:
-    def __init__(self, *, ownimage_module=None, capability=None, backend=None, process_backend=None, integrity_backend=None, mandatory_backend=None, parent_backend=None, module_capability=None, module_backend=None):
+    def __init__(self, *, ownimage_module=None, capability=None, backend=None, process_backend=None, integrity_backend=None, mandatory_backend=None, mandatory_capture_sink=None, parent_backend=None, module_capability=None, module_backend=None):
         if C.sizeof(C.c_void_p) != 8:
             raise PrimarySemanticUnavailable('notification environment requires pointer width8')
         self._owner = os.getpid(), threading.get_native_id()
@@ -153,6 +153,11 @@ class WindowsNotificationEnvironmentObservations:
         self._process_backend, self._process = process_backend, None
         self._integrity_backend, self._integrity = integrity_backend, None
         self._mandatory_backend, self._mandatory_delegates = mandatory_backend, set()
+        self._mandatory_capture_sink = mandatory_capture_sink
+        self._mandatory_released = dict(total_api_calls=0, total_loaded_reads=0,
+                                        failed_api_calls=0, failed_loaded_reads=0,
+                                        retained_count=0, dropped_count=0,
+                                        capture_status='full', business_status='ok', released_count=0)
         self._constructor_delegates = set()
         self._module_delegates = set()
         self._module_backend = module_backend
@@ -201,7 +206,7 @@ class WindowsNotificationEnvironmentObservations:
             raise PrimarySemanticUnavailable('mandatory delegation requires its genuine notification owner and bound parent')
         view = self._provider.notification_view(runtime, owner)
         try:
-            service = WindowsNotificationMandatoryService(self, owner, view, self._mandatory_backend)
+            service = WindowsNotificationMandatoryService(self, owner, view, self._mandatory_backend, capture_sink=self._mandatory_capture_sink)
         except BaseException:
             view.close()
             raise
@@ -212,7 +217,31 @@ class WindowsNotificationEnvironmentObservations:
         if service not in self._mandatory_delegates:
             raise InputError('mandatory delegate is not owned by this notification parent')
         service.close()
+        summary = service.diagnostics
+        for key in ('total_api_calls', 'total_loaded_reads', 'failed_api_calls', 'failed_loaded_reads'):
+            self._mandatory_released[key] += summary[key]
+        self._mandatory_released['dropped_count'] += summary['total_api_calls'] + summary['total_loaded_reads']
+        self._mandatory_released['released_count'] += 1
+        self._merge_mandatory_status(self._mandatory_released, summary)
         self._mandatory_delegates.remove(service)
+
+    @staticmethod
+    def _merge_mandatory_status(target, summary):
+        rank = {'full': 0, 'not_full': 1, 'failed': 2}
+        if rank[summary['capture_status']] > rank[target['capture_status']]:
+            target['capture_status'] = summary['capture_status']
+        if summary['business_status'] == 'failed':
+            target['business_status'] = 'failed'
+
+    def _mandatory_summary(self):
+        summary = dict(self._mandatory_released)
+        for service in self._mandatory_delegates:
+            current = service.diagnostics
+            for key in ('total_api_calls', 'total_loaded_reads', 'failed_api_calls',
+                        'failed_loaded_reads', 'retained_count', 'dropped_count'):
+                summary[key] += current[key]
+            self._merge_mandatory_status(summary, current)
+        return summary
 
     def module_collector_environment(self, runtime, owner):
         import sys
@@ -568,6 +597,7 @@ class WindowsNotificationEnvironmentObservations:
                     (self._process.resource_count if self._process is not None else 0) +
                     (self._integrity.resource_count if self._integrity is not None else 0),
                     integrity_records=[] if self._integrity is None else [dict(item) for item in self._integrity.records],
+                    mandatory_capture=self._mandatory_summary(),
                     mandatory_delegates=len(self._mandatory_delegates), module_delegates=len(self._module_delegates),
                     raw_events=len(self._raw_events), safe_events=len(self.records),
                     close_failed=self._close_failure is not None, runtime_bound=self._runtime is not None,

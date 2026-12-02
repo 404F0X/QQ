@@ -96,7 +96,8 @@ def _producer(runtime, rva, output):
         claim.source = None
         if failure is not None:
             if primary is not None:
-                primary.add_note('mandatory producer cleanup failed: ' + type(failure).__name__)
+                primary.add_note('mandatory producer cleanup failed: ' + repr(failure))
+                primary.mandatory_cleanup_failure = failure
             else:
                 raise failure
 

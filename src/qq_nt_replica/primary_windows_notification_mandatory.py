@@ -2,6 +2,8 @@ import ctypes as C
 import os
 import sys
 import threading
+from types import MappingProxyType
+from collections import deque
 
 from .errors import InputError
 from .primary_device_integrity import IntegrityObservations, IntegrityObservation, IntegrityWrite, _IMPORTS
@@ -51,15 +53,20 @@ class WindowsNotificationMandatoryAPIBackend:
 
 
 class WindowsNotificationMandatoryService(IntegrityObservations):
-    def __init__(self, observer, owner, view, backend=None):
+    def __init__(self, observer, owner, view, backend=None, *, capture_sink=None):
         super().__init__(())
         self.observer, self.owner, self.view, self.backend = observer, owner, view, backend
         self.runtime, self.generation = owner.runtime, owner.runtime._main_generation
         self.thread = os.getpid(), threading.get_ident(), threading.get_native_id()
         self.session, self.binding = observer._session, observer._binding
-        self.stack, self.files, self.records = [], {}, []
+        self.stack, self.files, self.records = [], {}, deque(maxlen=8192)
         self.closed = False
         self.read_count = 0
+        self.total_api_calls = self.total_loaded_reads = self.capture_sequence = 0
+        self.capture_sink, self.capture_failure = capture_sink, None
+        self.capture_failure_seq = None
+        self.failed_api_calls = self.failed_loaded_reads = 0
+        self._attempt_result = None
 
     def _check(self, runtime, *, active=True):
         if (self.closed or runtime is not self.runtime or not self.owner.valid() or
@@ -92,16 +99,64 @@ class WindowsNotificationMandatoryService(IntegrityObservations):
         return self.backend
 
     def _call(self, name, *arguments):
+        self.total_api_calls += 1
+        self._attempt_result = None
         result = self._backend().call(name, *arguments)
+        self._attempt_result = result
         width = 64 if name in ('GetModuleHandleA', 'GetProcAddress', 'CreateFileA') else 32
         if type(result) is not int or not 0 <= result < 1 << width:
             raise InputError('mandatory raw API returned a scalar with invalid width')
-        self.records.append(dict(api=name, resultWidth=width, completed=True))
-        if len(self.records) > 8192:
-            raise PrimarySemanticUnavailable('mandatory API observation bound reached')
         return result
 
+    @property
+    def diagnostics(self):
+        total = self.total_api_calls + self.total_loaded_reads
+        return dict(failed_api_calls=self.failed_api_calls, failed_loaded_reads=self.failed_loaded_reads,
+                    business_status='failed' if self.failed_api_calls or self.failed_loaded_reads else 'ok',
+                    total_api_calls=self.total_api_calls, total_loaded_reads=self.total_loaded_reads,
+                    retained_count=len(self.records), dropped_count=total - len(self.records),
+                    capture_status='failed' if self.capture_failure is not None else
+                    ('full' if self.capture_sink is not None else 'not_full'),
+                    capture_failure_seq=self.capture_failure_seq)
+
+    def _capture(self, state, **payload):
+        self.capture_sequence += 1
+        payload.setdefault('business_status', 'ok')
+        event = MappingProxyType(dict(seq=self.capture_sequence, producer=state['rva'],
+                                     claim=id(state['claim']), **payload))
+        self.records.append(dict(api=payload.get('api'), completed=True,
+                                 resultWidth=payload.get('resultWidth')))
+        if self.capture_failure is not None:
+            raise self.capture_failure
+        if self.capture_sink is not None:
+            try:
+                self.capture_sink(event)
+            except BaseException as error:
+                self.capture_failure, self.capture_failure_seq = error, self.capture_sequence
+                raise
+
+    def _capture_error(self, state, error, **payload):
+        try:
+            self._capture(state, business_status='failed', error_type=type(error).__name__,
+                          error_message=str(error), **payload)
+        except BaseException as secondary:
+            if secondary is not error:
+                error.add_note('mandatory capture secondary: ' + repr(secondary))
+                error.mandatory_capture_failure = secondary
+
     def take(self, runtime, name, arguments):
+        before, seq = self.total_api_calls, self.capture_sequence
+        try:
+            return self._take(runtime, name, arguments)
+        except BaseException as error:
+            if self.total_api_calls != before and self.capture_sequence == seq:
+                self.failed_api_calls += 1
+                self._capture_error(self.stack[-1], error, api=name, arguments=tuple(arguments),
+                                    argumentTypes=tuple(kind.__name__ for kind in _SIGNATURES[name][1]),
+                                    result=self._attempt_result if type(self._attempt_result) is int else None)
+            raise
+
+    def _take(self, runtime, name, arguments):
         state = self._check(runtime)
         from .primary_device_integrity import _api
         frame = sys._getframe(1)
@@ -177,7 +232,15 @@ class WindowsNotificationMandatoryService(IntegrityObservations):
             result = self._call(name, *arguments)
         else:
             raise InputError('mandatory raw API is outside its finite producer domain')
-        return IntegrityObservation(name, arguments, result, tuple(writes))
+        observation = IntegrityObservation(name, arguments, result, tuple(writes))
+        failed = name == 'CloseHandle' and result == 0
+        if failed:
+            self.failed_api_calls += 1
+        self._capture(state, business_status='failed' if failed else 'ok', api=name, arguments=tuple(arguments),
+                      argumentTypes=tuple(kind.__name__ for kind in _SIGNATURES[name][1]),
+                      result=result, resultWidth=64 if name in ('GetModuleHandleA', 'GetProcAddress', 'CreateFileA') else 32,
+                      writes=tuple((write.address, bytes(write.data)) for write in writes))
+        return observation
 
     def _in_module(self, state, address, size):
         return any(module <= address and address + size <= module + 0x10000000 for module in state['modules'])
@@ -201,12 +264,19 @@ class WindowsNotificationMandatoryService(IntegrityObservations):
                 raise InputError('mandatory detector read differs from its current source byte')
         elif not self._in_module(state, address, size):
             raise PrimarySemanticUnavailable('mandatory loaded read leaves its observed module range')
-        if self.read_count >= 1 << 20:
-            raise PrimarySemanticUnavailable('mandatory loaded read count bound reached')
         self.read_count += 1
-        raw = self._backend().read_loaded(address, size)
-        if not isinstance(raw, bytes) or len(raw) != size:
-            raise PrimarySemanticUnavailable('mandatory loaded read was incomplete')
+        self.total_loaded_reads += 1
+        raw = None
+        try:
+            raw = self._backend().read_loaded(address, size)
+            if not isinstance(raw, bytes) or len(raw) != size:
+                raise PrimarySemanticUnavailable('mandatory loaded read was incomplete')
+        except BaseException as error:
+            self.failed_loaded_reads += 1
+            self._capture_error(state, error, loaded_address=address, requested_size=size,
+                                data=raw if isinstance(raw, bytes) else None)
+            raise
+        self._capture(state, loaded_address=address, data=raw)
         return raw
 
     def source_address(self, runtime, rva):
@@ -222,13 +292,23 @@ class WindowsNotificationMandatoryService(IntegrityObservations):
         failure = None
         for handle, claim in tuple(self.files.items()):
             if claim is state['claim']:
+                seq = self.capture_sequence
                 try:
-                    if not self._call('CloseHandle', handle):
+                    result = self._call('CloseHandle', handle)
+                    if not result:
                         raise PrimarySemanticUnavailable('mandatory owned comparison file close failed')
                     del self.files[handle]
+                    self._capture(state, api='CloseHandle', arguments=(handle,),
+                                  argumentTypes=('c_void_p',), result=result, resultWidth=32, writes=())
                 except BaseException as error:
+                    if self.capture_sequence == seq:
+                        self.failed_api_calls += 1
+                        self._capture_error(state, error, api='CloseHandle', arguments=(handle,),
+                                            argumentTypes=('c_void_p',), result=self._attempt_result if type(self._attempt_result) is int else None)
                     if failure is None:
                         failure = error
+                    elif error is not failure:
+                        failure.add_note('mandatory cleanup secondary: ' + repr(error))
         self.stack.pop()
         state.clear()
         if failure is not None:
