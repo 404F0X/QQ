@@ -3369,7 +3369,7 @@
     {
       "path": "src/qq_nt_replica/primary_notification_process_handles.py",
       "source_sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
-      "sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
+      "sha256": "43eb1d34055ae10c010feb617320ecddb86a78a29ad81a728b3eff1cec0ebf5f",
       "classification": "fixed_source_derived",
       "origin": "QUERY-BYTE-VECTOR-IMPLEMENT/a1 internal 10024/11262 byte-vector resize projection; not collector route"
     }
