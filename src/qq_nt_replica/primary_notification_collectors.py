@@ -4,6 +4,7 @@ from .primary_logger import _String, _cstring
 from .primary_caller import _api
 from .primary_caller_diagnostics import _columns, report
 from .primary_device_refresh import _StringVector
+from .primary_worker_consumer import _invoke
 from .primary_device_collector import _convert_call, _new_array, _delete_array
 
 
@@ -20,7 +21,7 @@ def publish(runtime, owner, scene, event, modules):
         values.at(index).destroy()
     runtime.memory.store(modules + 8, values.begin, 8, source='1CF677A.consumed_vector_end')
     if values.begin:
-        runtime._free_allocation(values.begin)
+        _invoke(runtime, 0xB75029, values.begin)
 
 
 def grow_push_copy(runtime, vector, value):
@@ -29,7 +30,7 @@ def grow_push_copy(runtime, vector, value):
     capacity = max(2 * (target.capacity - target.begin) // 24, count + 1)
     if capacity * 24 > _LIMIT:
         raise PrimaryProgramLimit('notification String vector growth exceeds the bounded domain')
-    storage = runtime._operator_new(capacity * 24)
+    storage = _invoke(runtime, 0xB75000, capacity * 24)
     _String.read(runtime, value).clone().write_to(storage + count * 24)
     for index in reversed(range(count)):
         _String.read(runtime, target.begin + index * 24).write_to(storage + index * 24)
@@ -37,7 +38,7 @@ def grow_push_copy(runtime, vector, value):
     runtime.memory.store(vector + 8, storage + (count + 1) * 24, 8, source='48B6A.notification_vector_end')
     runtime.memory.store(vector + 16, storage + capacity * 24, 8, source='48B6A.notification_vector_capacity')
     if target.begin:
-        runtime._free_allocation(target.begin)
+        _invoke(runtime, 0xB75029, target.begin)
 
 
 def wide_to_utf8(runtime, destination, source):
@@ -194,7 +195,7 @@ def _accounts_construct(runtime, destination, pointer, length, capacity=None):
         target = destination + 1
     else:
         physical = (required + 16) & ~15
-        target = runtime._operator_new(physical)
+        target = _invoke(runtime, 0xB75000, physical)
         memory.store(destination + 16, target, 8, source='accounts.construct_long_pointer')
         memory.store(destination, physical | 1, 8, source='accounts.construct_long_capacity')
         memory.store(destination + 8, length, 8, source='accounts.construct_long_length')
@@ -206,7 +207,7 @@ def _accounts_construct(runtime, destination, pointer, length, capacity=None):
 
 def _accounts_destroy(runtime, address):
     if runtime.memory.load(address, 1) & 1:
-        runtime._free_allocation(runtime.memory.load(address + 16, 8))
+        _invoke(runtime, 0xB75029, runtime.memory.load(address + 16, 8))
 
 
 def _accounts_grow_move(runtime, vector, value):
@@ -223,7 +224,7 @@ def _accounts_grow_move(runtime, vector, value):
     split = frame + 0x28
     memory.store(split + 24, 0, 8, source='48B1E.empty_split_capacity')
     memory.store(split + 32, vector + 24, 8, source='48B29.split_allocator')
-    storage = runtime._operator_new(new_capacity * 24)
+    storage = _invoke(runtime, 0xB75000, new_capacity * 24)
     for offset, pointer in ((0, storage), (16, storage + count * 24), (8, storage + count * 24), (24, storage + new_capacity * 24)):
         memory.store(split + offset, pointer, 8, source='48B14.split_bounds')
     target = memory.load(split + 16, 8)
@@ -245,7 +246,7 @@ def _accounts_grow_move(runtime, vector, value):
         memory.store(split + split_offset, previous, 8, source='48B6A.retain_previous_storage')
     memory.store(split, memory.load(split + 8, 8), 8, source='48BBC.previous_storage_begin')
     if begin:
-        runtime._free_allocation(begin)
+        _invoke(runtime, 0xB75029, begin)
     memory.unmap(frame)
 
 
@@ -691,7 +692,7 @@ def _accounts_publish_flags(runtime, vector):
     if owner:
         threshold = memory.load(owner + 12, 4)
     else:
-        owner = runtime._operator_new(0x48)
+        owner = _invoke(runtime, 0xB75000, 0x48)
         for offset in (0x38, 0x28, 0x18):
             memory.write(owner + offset, bytes(16), source='35A621E.zero_flag_block')
         memory.store(owner, 0xA00000014, 8, source='35A6234.flag_limits')

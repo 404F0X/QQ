@@ -6,6 +6,7 @@ from .primary_request_manager import hash_bytes, rehash
 from .primary_sdk_records import _MASK64, _index, _needed, _single, _unsigned_single
 from .primary_vm import PrimaryProgramLimit
 from .primary_worker_response import _frame
+from .primary_worker_consumer import _invoke
 
 
 _LIMIT = 1 << 20
@@ -230,7 +231,7 @@ def insert_variant(runtime, rva, address, output, lookup_key, source_key, value)
         construct_copy_node(runtime, address, owner, hashed, source_key, value)
         node = memory.load(owner, 8)
     else:
-        node = runtime._operator_new(64)
+        node = _invoke(runtime, 0xB75000, 64)
         memory.store(frame + 0x38, node + 0x10, 8, source='35BDDE6.saved_key_destination')
         memory.copy_disjoint(node + 0x20, source_key + 0x10, 8, label='35BDDEE.move_key_tail')
         memory.copy_disjoint(node + 0x10, source_key, 16, label='35BDDF5.move_key_head')

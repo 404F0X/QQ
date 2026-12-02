@@ -214,7 +214,7 @@ def _destroy_map(runtime, address):
         raise PrimaryProgramLimit('parent map cleanup exceeds the bounded source domain')
     buckets = memory.load(address, 8)
     if buckets:
-        runtime._free_allocation(buckets)
+        _invoke(runtime, 0xB75029, buckets)
     memory.store(address, 0, 8, source='2E031A0.clear_map_buckets')
 
 
@@ -224,7 +224,7 @@ def _destroy_vector(runtime, address):
         for pointer in range(target.end - 24, target.begin - 1, -24):
             _String.read(runtime, pointer).destroy()
         runtime.memory.store(address + 8, target.begin, 8, source='2E031A0.clear_vector_end')
-        runtime._free_allocation(target.begin)
+        _invoke(runtime, 0xB75029, target.begin)
 
 
 def optional_fields(runtime, command):
@@ -234,7 +234,7 @@ def optional_fields(runtime, command):
     address = runtime.image_base + 0x6751D70
     owner = memory.load(address, 8)
     if not owner:
-        owner = runtime._operator_new(72)
+        owner = _invoke(runtime, 0xB75000, 72)
         for offset in (0x38, 0x28, 0x18):
             memory.write(owner + offset, bytes(16), source='2E03F95.zero_state_block')
         memory.store(owner, 0xA00000014, 8, source='2E03FAE.state_limits')

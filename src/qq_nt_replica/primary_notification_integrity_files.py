@@ -110,7 +110,7 @@ def _key(runtime):
     if not guard & 1:
         memory.store(base + 0x6D88EE0, guard | 1, 4, source='35B12F5.integrity_key_guard')
         memory.write(base + 0x6D88EC8, bytes(24), source='35B12FB.integrity_key_zero_vector')
-        pointer = runtime._operator_new(len(raw))
+        pointer = _invoke(runtime, 0xB75000, len(raw))
         memory.store(base + 0x6D88EC8, pointer, 8, source='35B1317.integrity_key_begin')
         memory.store(base + 0x6D88ED8, pointer + len(raw), 8, source='35B1328.integrity_key_capacity')
         memory.write(pointer, raw, source='35B133F.integrity_key_copy')
@@ -237,7 +237,7 @@ def invoke(runtime, rva, values):
         if pointer:
             runtime.memory.store(runtime.image_base + 0x6D88ED0, pointer, 8,
                                  source='35BDB6C.integrity_key_vector_end')
-            runtime._free_allocation(pointer)
+            _invoke(runtime, 0xB75029, pointer)
         return None
     if rva in _FIELDS and len(values) == 1:
         return produce(runtime, rva, values[0])

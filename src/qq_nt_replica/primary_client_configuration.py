@@ -59,7 +59,7 @@ def destroy_set(runtime, address):
     buckets = memory.load(address, 8)
     memory.store(address, 0, 8, source='1C52109.configuration_set_bucket_clear')
     if buckets:
-        runtime._free_allocation(buckets)
+        _invoke(runtime, 0xB75029, buckets)
 
 
 def copy_set(runtime, destination, source):

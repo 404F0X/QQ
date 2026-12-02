@@ -157,11 +157,11 @@ def raw_rehash(runtime, address, count):
         raise PrimarySemanticUnavailable('3CFC9 manager bucket allocation requires original2439 length exception')
     if count > _LIMIT:
         raise PrimaryProgramLimit('request manager bucket count exceeds the bounded source domain')
-    buckets = runtime._operator_new(count * 8) if count else 0
+    buckets = _invoke(runtime, 0xB75000, count * 8) if count else 0
     previous = memory.load(address, 8)
     memory.store(address, buckets, 8, source='3CF8E.request_manager_bucket_publish')
     if previous:
-        runtime._free_allocation(previous)
+        _invoke(runtime, 0xB75029, previous)
     memory.store(address + 8, count, 8, source='3CE18.request_manager_bucket_count')
     if not count:
         memory.unmap(frame)

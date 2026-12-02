@@ -12,9 +12,9 @@ from qq_nt_replica.primary_sign_lifecycle import cleanup_main_allocations, regio
 from qq_nt_replica.errors import InputError
 
 class CacheUpperDelete(unittest.TestCase):
-    def fixture(self, crt=False):
+    def fixture(self, crt=False, primary_backend='direct'):
         reg=GuestExitRegistrar()
-        s=PrimarySigner(SigningEnvironment(cursor=None,process_path=b'C:/explicit/p.exe',module_path=b'C:/explicit/m.dll',stack_modules=(),exit_registration=reg),initial_stack=None,primary_backend='direct')
+        s=PrimarySigner(SigningEnvironment(cursor=None,process_path=b'C:/explicit/p.exe',module_path=b'C:/explicit/m.dll',stack_modules=(),exit_registration=reg),initial_stack=None,primary_backend=primary_backend)
         r=s.runtime;reg.bind(r)
         raw=b'explicit --notcmalloc\0' if crt else b'explicit-model-custom\0'
         p=0x7600000000;initial=bytes(2)

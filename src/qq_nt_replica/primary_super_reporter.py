@@ -706,7 +706,7 @@ def destroy_snapshot(runtime, table):
     buckets = runtime.memory.load(table, 8)
     runtime.memory.store(table, 0, 8, source='2DE0950.super_reporter_snapshot_bucket_reset')
     if buckets:
-        runtime._free_allocation(buckets)
+        _invoke(runtime, 0xB75029, buckets)
 
 
 def _limited(runtime, owner, key):
