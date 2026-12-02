@@ -128,9 +128,19 @@ def digest_string(runtime, source, destination, requested):
 
 
 def ensure_classic_locale(runtime):
+    from .primary_shared_locale import _SharedLocaleSource
+    source=getattr(runtime,'_shared_locale_source',None)
+    if type(source) is not _SharedLocaleSource:
+        raise InputError('basic C holder requires original shared locale source')
+    return source.basic_holder(runtime)
+
+
+def _produce_classic_locale(runtime):
     memory, base = runtime.memory, runtime.image_base
+    from .primary_shared_locale import resolve_current_module_tls
+    receipt = resolve_current_module_tls(runtime)
     guard = base + 0x674DDE8
-    if memory.load(guard, 4, signed=True) > memory.load(runtime.tls_epoch_address, 4, signed=True):
+    if memory.load(guard, 4, signed=True) > memory.load(receipt.epoch_address, 4, signed=True):
         runtime._thread_header(guard)
         if memory.load(guard, 4, signed=True) == -1:
             frame, _ = _frame(runtime, 272, '3E824C8.locale_conversion_frame')

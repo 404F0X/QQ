@@ -10,7 +10,7 @@ class _Creator:
         if sys._getframe(1).f_code is not grant.__code__:raise InputError('creator issuer is factory-private')
         self.owner=owner;self.service=owner._threads;self.runtime=owner.signer.runtime
         self.registrar=owner._registrar;self.memory=self.runtime.memory;self.base=self.runtime.image_base
-        self.source=self.runtime._shared_locale_source;self.epoch=self.source.epoch;self.kind=self.source.source_kind
+        self.source=self.runtime._shared_locale_source;self.epoch=self.source.epoch;self.kind=self.source.origin
         self.thread=(os.getpid(),threading.get_ident(),threading.get_native_id())
         self.allocator_epoch=self.runtime._primary_allocator_selector.epoch
         self.domain=None;self.receipts={};self.ptd=None;self.failures=[];self.state='issued';self.events=[]
@@ -25,10 +25,16 @@ class _Creator:
                 o._signer.runtime is not r or o._threads is not s or o._registrar is not self.registrar or
                 s._runtime is not r or s._registrar is not self.registrar or s._closed or
                 r.memory is not self.memory or r.image_base!=self.base or r._shared_locale_source is not self.source or
-                self.source.epoch is not self.epoch or self.source.source_kind!=self.kind or
+                self.source.epoch is not self.epoch or self.source.origin is not self.kind or
                 r._primary_allocator_selector.epoch is not self.allocator_epoch or
                 getattr(s._observer_factory,'__self__',None) is not o or getattr(s._observer_factory,'__func__',None) is not WindowsSigner._worker_services):
             raise InputError('creator issuer identity/epoch/thread changed')
+        from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+        issuer=getattr(r,'_primary_allocator_issuer',None)
+        if (type(issuer) is not WindowsAllocatorIssuer or self.kind!=('windows',issuer) or
+                issuer.runtime is not r or issuer.owner is not o or
+                self.source.source_kind not in (None,'captured-raw-input')):
+            raise InputError('creator stable locale origin/issuer changed')
         self.source.validate_image(r)
         if closing:
             if o._state!='closing' or o._busy or not s._closing:raise InputError('creator closing role not active')
@@ -53,6 +59,13 @@ def grant(owner):
     r=owner.signer.runtime;s=owner._threads
     if id(r) in _CREATORS or s._runtime is not r or s._registrar is not owner._registrar or s._owner!=(owner._pid,owner._thread) or s._threads or s._secondary or s._crt_domains or s._closed:
         raise InputError('creator grant cannot adopt existing service/domain')
+    from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+    issuer=getattr(r,'_primary_allocator_issuer',None)
+    source=r._shared_locale_source
+    if (type(issuer) is not WindowsAllocatorIssuer or issuer.runtime is not r or issuer.owner is not owner or
+            source.origin is not None or source.source_kind is not None or source.model_input is not None):
+        raise InputError('creator locale origin requires original Windows allocator issuer')
+    source.origin=('windows',issuer)
     record=_Creator(owner);_CREATORS[id(r)]=record
     record.validate(lease=False)
 

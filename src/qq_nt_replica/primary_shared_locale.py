@@ -130,6 +130,7 @@ class _SharedLocaleSource:
             raise InputError('shared locale image source requires its original fixed-profile constructor')
         self.signer=signer;self.runtime=None;self.memory=signer.memory;self.base=signer.image_base
         self.regions=regions;self.epoch=object();self.complete=False;self.poisoned=False;self.started=False
+        self.origin=None;self.holder_state="empty";self.holder_record=None;self.holder_producer=None
         self.source_kind=None;self.model_input=None;self.operation=threading.Lock();self.installed=[]
 
     def validate_image(self,runtime):
@@ -145,6 +146,7 @@ class _SharedLocaleSource:
         if self.poisoned:raise PrimarySemanticUnavailable('shared locale producer failed and cannot restart')
         self.validate_image(runtime)
         if self.model_input is not None:
+            if self.origin!=('synthetic-test-input',self.model_input):raise InputError('shared locale model origin changed')
             self.model_input.validate(runtime,self)
             resolve_current_module_tls(runtime)
             return
@@ -159,6 +161,7 @@ class _SharedLocaleSource:
         if type(domain) is not dict or domain['tls']!=runtime.tls_base_address or runtime.tls_epoch_address!=domain['tls']+0xA8:
             raise InputError('shared locale current native CRT/TLS domain changed')
         if self.source_kind not in (None,'captured-raw-input'):raise InputError('shared locale model provenance cannot upgrade')
+        if self.origin!=('windows',issuer):raise InputError('shared locale origin changed')
         self.source_kind='captured-raw-input'
         resolve_current_module_tls(runtime)
 
@@ -192,15 +195,80 @@ class _SharedLocaleSource:
             if memory.load(guard,4,signed=True)==-1:
                 construct();runtime._locale_thread_footer(guard)
 
+    def _validate_holder(self,runtime):
+        if self.poisoned or self.holder_state=='failed':
+            raise PrimarySemanticUnavailable('shared C holder producer failed and cannot restart')
+        self.validate_image(runtime)
+        resolve_current_module_tls(runtime)
+        if self.origin is None:raise InputError('shared C holder lacks bound source origin')
+        if self.model_input is None:
+            from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+            issuer=getattr(runtime,'_primary_allocator_issuer',None)
+            if (type(issuer) is not WindowsAllocatorIssuer or self.origin!=('windows',issuer) or
+                    issuer.runtime is not runtime or issuer.owner.signer is not self.signer or
+                    self.source_kind not in (None,'captured-raw-input')):
+                raise InputError('shared C holder stable Windows origin changed')
+        holder=self.base+0x674DDD0
+        if self.holder_state=='complete':
+            raw,pointer,region,offset,descriptor=self.holder_record
+            if self.memory.read(holder,32)!=raw:
+                raise InputError('shared C holder fields or guard changed')
+            if pointer:
+                current,current_offset=self.memory._span(pointer,16)
+                if current is not region or current_offset!=offset or self.memory.read(pointer,16)!=descriptor:
+                    raise InputError('shared C holder descriptor region or content changed')
+        elif self.holder_state!='empty' or self.memory.read(holder,32)!=bytes(32):
+            raise PrimarySemanticUnavailable('shared C holder lacks completed source production')
+
+    def _produce_holder(self,runtime,producer):
+        import sys
+        frame=sys._getframe(1)
+        if frame.f_code not in (type(self).basic_holder.__code__,type(self).holder.__code__) or frame.f_locals.get('self') is not self:
+            raise InputError('C holder completion requires original source producer')
+        self._validate_holder(runtime)
+        if self.holder_state=='complete':
+            producer()  # Retain the original C++ guard header/epoch path on borrow.
+            self._validate_holder(runtime)
+            return
+        self.holder_state='producing'
+        try:
+            producer()
+            holder=self.base+0x674DDD0
+            if (self.memory.load(holder+8,8)!=self.base+0x48A38AB or
+                    self.memory.load(holder+16,8) or self.memory.load(holder+24,4,signed=True)>=0):
+                raise InputError('shared C holder original producer did not complete')
+            pointer=self.memory.load(holder,8)
+            region,offset=self.memory._span(pointer,16) if pointer else (None,0)
+            descriptor=self.memory.read(pointer,16) if pointer else b''
+            self.holder_record=(self.memory.read(holder,32),pointer,region,offset,descriptor)
+            receipt=resolve_current_module_tls(runtime)
+            self.holder_producer=('basic-observed' if frame.f_code is type(self).basic_holder.__code__ else 'full-owned',receipt.origin,threading.get_ident(),True)
+            self.holder_state='complete'
+        except BaseException:
+            self.holder_state='failed';self.poisoned=True
+            raise
+
+    def basic_holder(self,runtime):
+        import sys
+        from .primary_device_identifiers import ensure_classic_locale,_produce_classic_locale
+        frame=sys._getframe(1)
+        if frame.f_code is not ensure_classic_locale.__code__ or frame.f_locals.get('runtime') is not runtime:
+            raise InputError('basic C holder requires its original production entry')
+        if not self.operation.acquire(False):raise PrimarySemanticUnavailable('shared C holder concurrent producer unsupported')
+        try:self._produce_holder(runtime,lambda:_produce_classic_locale(runtime))
+        finally:self.operation.release()
+
     def holder(self,runtime):
         memory=self.memory;base=self.base;holder=base+0x674DDD0
-        def construct():
-            header=_invoke(runtime,0x3E824C8,0,base+0x48A38AB)
-            memory.store(holder,header,8,source='D46D00.C_core_header')
-            memory.store(holder+8,base+0x48A38AB,8,source='D46D00.original_C_name_pointer')
-            memory.store(holder+16,0,8,source='D46D00.no_owned_String_container')
-            _invoke(runtime,0x3E680B4,base+0x77DFE0)
-        self._guard(runtime,0x674DDE8,construct)
+        def guarded():
+            def construct():
+                header=_invoke(runtime,0x3E824C8,0,base+0x48A38AB)
+                memory.store(holder,header,8,source='D46D00.C_core_header')
+                memory.store(holder+8,base+0x48A38AB,8,source='D46D00.original_C_name_pointer')
+                memory.store(holder+16,0,8,source='D46D00.no_owned_String_container')
+                _invoke(runtime,0x3E680B4,base+0x77DFE0)
+            self._guard(runtime,0x674DDE8,construct)
+        self._produce_holder(runtime,guarded)
         return holder
 
     def _construct(self,runtime):
@@ -251,14 +319,14 @@ class _SharedLocaleSource:
         for rva,size in _ZERO_SPANS+tuple((identifier,12) for _,_,_,identifier in FACETS):
             if self.memory.read(self.base+rva,size)!=bytes(size):
                 raise PrimarySemanticUnavailable('shared locale source changed before its original producer; warm adoption unsupported')
-        if self.memory.read(self.base+0x674DDD0,32)!=bytes(32):
-            raise PrimarySemanticUnavailable('shared C holder was produced outside current supported source epoch')
+        self._validate_holder(self.runtime)
         self.started=True
 
     def prepare_stream_guard(self,runtime):
         self.validate(runtime)
         if not self.operation.acquire(False):raise PrimarySemanticUnavailable('shared locale concurrent/reentrant producer unsupported')
         try:
+            self._validate_holder(runtime)
             self._claim_fresh_production()
             self._guard(runtime,0x674DE18,lambda:self.memory.store(self.base+0x674DE10,self.default_wrapper(runtime),8,source='781270.publish_shared_wrapper'))
             if (self.memory.load(self.base+0x674DE10,8)!=self.base+0x674DE08 or
@@ -351,7 +419,8 @@ class _ModelCurrentLocaleInput:
     def validate(self,runtime,source):
         from .primary_custom_allocator import ModelAllocatorIssuer
         issuer=getattr(runtime,'_primary_allocator_issuer',None)
-        if (runtime is not self.runtime or threading.get_ident()!=self.thread or
+        if (source.origin!=('synthetic-test-input',self) or
+                runtime is not self.runtime or threading.get_ident()!=self.thread or
                 type(issuer) is not ModelAllocatorIssuer or source.source_kind!='synthetic-test-input' or
                 issuer.source.origin!='synthetic' or issuer.source.phase!='complete' or
                 runtime.crt_thread_address!=self.current_thread or runtime.tls_base_address!=self.tls_base or
@@ -379,6 +448,8 @@ def install_model_shared_locale_source(runtime,*,current_crt_thread,tls_base):
     if type(current_crt_thread) is not int or type(tls_base) is not int:
         raise InputError('model locale input requires explicit current CRT and separate TLS addresses')
     value=_ModelCurrentLocaleInput(runtime,current_crt_thread,tls_base)
+    if source.origin is not None:raise InputError('shared locale origin already bound')
+    source.origin=('synthetic-test-input',value)
     source.source_kind='synthetic-test-input';source.model_input=value
     try:
         _activate_model_module_tls(runtime,value)

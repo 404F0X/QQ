@@ -41,7 +41,14 @@ def model_creator():
     owner._pid, owner._thread = os.getpid(), tid
     owner._signer, owner._threads, owner._registrar = NS(runtime=runtime), service, service._registrar
     service._observer_factory = WindowsSigner._worker_services.__get__(owner, WindowsSigner)
-    runtime._shared_locale_source = NS(epoch=object(), source_kind='explicit-MODEL',
+    # Explicit MODEL issuer identity only: bypass physical construction, never
+    # validate/capture Windows allocation or claim an observed native issuer.
+    from qq_nt_replica.primary_windows_allocator_issuer import WindowsAllocatorIssuer
+    issuer = object.__new__(WindowsAllocatorIssuer)
+    issuer.runtime, issuer.owner = runtime, owner
+    runtime._primary_allocator_issuer = issuer
+    runtime._shared_locale_source = NS(epoch=object(), source_kind=None,
+                                        origin=('windows', issuer),
                                         validate_image=lambda actual: None)
     runtime._primary_allocator_selector = NS(epoch=object())
     tls, pointer = runtime._operator_new(0xd78), runtime._operator_new(0x3c8)
@@ -64,7 +71,7 @@ def model_creator():
     record.owner, record.service, record.runtime = owner, service, runtime
     record.registrar, record.memory, record.base = service._registrar, runtime.memory, runtime.image_base
     record.source = runtime._shared_locale_source
-    record.epoch, record.kind = record.source.epoch, record.source.source_kind
+    record.epoch, record.kind = record.source.epoch, record.source.origin
     record.allocator_epoch = runtime._primary_allocator_selector.epoch
     record.thread = os.getpid(), threading.get_ident(), tid
     record.state, record.failures, record.receipts = 'issued', [], {}
