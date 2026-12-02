@@ -78,6 +78,28 @@ def initialize_registry_module(runtime):
     return result
 
 
+def destroy_joint_alphabet(runtime):
+    header = runtime.image_base + 0x6D86540
+    if runtime.memory.load(header, 1) & 1:
+        _invoke(runtime, 0xB75029, runtime.memory.load(header + 16, 8))
+
+
+def destroy_joint_commands(runtime):
+    memory = runtime.memory
+    header = runtime.image_base + 0x6D86558
+    node = memory.load(header + 16, 8)
+    while node:
+        successor = memory.load(node, 8)
+        if memory.load(node + 16, 1) & 1:
+            _invoke(runtime, 0xB75029, memory.load(node + 32, 8))
+        _invoke(runtime, 0xB75029, node)
+        node = successor
+    buckets = memory.load(header, 8)
+    memory.store(header, 0, 8, source='2DF2AE7.joint_command_bucket_clear')
+    if buckets:
+        _invoke(runtime, 0xB75029, buckets)
+
+
 def initialize_joint_module(runtime):
     memory, base = runtime.memory, runtime.image_base
     install_image(memory, base)
@@ -897,7 +919,7 @@ def run_iteration(runtime, owner):
 
 
 def invoke(runtime, rva, arguments):
-    definitions = {0x2DF48F0: (initialize_joint_module, 0), 0x2DE0E00: (initialize_worker_module, 0),
+    definitions = {0x2DF2A70: (destroy_joint_alphabet, 0), 0x2DF2A90: (destroy_joint_commands, 0), 0x2DF48F0: (initialize_joint_module, 0), 0x2DE0E00: (initialize_worker_module, 0),
                    0x3591650: (initialize_registry_module, 0),
                    0x1BF3780: (construct, 0), 0x2DE0A90: (start, 1),
                    0x2DE0B00: (construct_registry, 0), 0x358B3F0: (reset_pending, 1),

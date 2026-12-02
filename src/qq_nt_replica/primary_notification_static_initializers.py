@@ -369,13 +369,13 @@ def destroy_process_names(runtime):
                 break
             following = memory.load(node, 8)
             _String.read(runtime, node + 16).destroy()
-            runtime._free_allocation(node)
+            _invoke(runtime, 0xB75029, node)
             node = following
         else:
             raise PrimaryProgramLimit('process-name destructor exceeds its bounded source domain')
         buckets = memory.load(address, 8)
         if buckets:
-            runtime._free_allocation(buckets)
+            _invoke(runtime, 0xB75029, buckets)
         memory.store(address, 0, 8, source='35CB7F9.clear_process_names_buckets')
     except BaseException:
         runtime.notification_process_names_initializer_state = (base, 'destroy_failed')
@@ -470,14 +470,14 @@ def _destroy_module_set(runtime, rva, state_name, clear_site):
                 break
             following = memory.load(node, 8)
             _String.read(runtime, node + 16).destroy()
-            runtime._free_allocation(node)
+            _invoke(runtime, 0xB75029, node)
             node = following
         else:
             raise PrimaryProgramLimit('notification module destructor exceeds its bounded source domain')
         buckets = memory.load(address, 8)
         memory.store(address, 0, 8, source=f'{clear_site:X}.clear_module_buckets')
         if buckets:
-            runtime._free_allocation(buckets)
+            _invoke(runtime, 0xB75029, buckets)
     except BaseException:
         setattr(runtime, state_name, (base, 'destroy_failed'))
         raise

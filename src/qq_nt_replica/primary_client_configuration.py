@@ -55,7 +55,7 @@ def destroy_set(runtime, address):
     memory = runtime.memory
     for pointer in list(_nodes(runtime, address)):
         _String.read(runtime, pointer + 16).destroy()
-        runtime._free_allocation(pointer)
+        _invoke(runtime, 0xB75029, pointer)
     buckets = memory.load(address, 8)
     memory.store(address, 0, 8, source='1C52109.configuration_set_bucket_clear')
     if buckets:

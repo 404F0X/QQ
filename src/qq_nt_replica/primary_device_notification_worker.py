@@ -49,7 +49,11 @@ def _environment(runtime):
 
 
 def _destroy_vector(runtime, address):
-    _StringVector(runtime, address).destroy()
+    values = _StringVector(runtime, address)
+    for item in range(values.end - 24, values.begin - 1, -24):
+        _String.read(runtime, item).destroy()
+    if values.begin:
+        _invoke(runtime, 0xB75029, values.begin)
 
 
 def _first_prefix(runtime):
@@ -69,7 +73,7 @@ def _first_prefix(runtime):
         _invoke(runtime, 0x48A5E, vector, rbp + 0x40)
         diagnostic = memory.load(base + 0x6751D88, 8)
         if not diagnostic:
-            diagnostic = runtime._operator_new(24)
+            diagnostic = _invoke(runtime, 0xB75000, 24)
             memory.write(diagnostic, bytes(24), source='1C21F66.empty_diagnostic_owner')
             memory.store(base + 0x6751D88, diagnostic, 8, source='1C21F71.diagnostic_owner_publish')
         memory.write(copied, bytes(24), source='1C21F7B.empty_copied_vector')
@@ -78,7 +82,7 @@ def _first_prefix(runtime):
             values = _StringVector(runtime, vector)
             size = values.end - values.begin
             if size:
-                storage = runtime._operator_new(size)
+                storage = _invoke(runtime, 0xB75000, size)
                 for offset, value in ((0, storage), (8, storage), (16, storage + size)):
                     memory.store(copied + offset, value, 8, source='1C21FC4.copied_vector_storage')
                 for source in range(values.begin, values.end, 24):

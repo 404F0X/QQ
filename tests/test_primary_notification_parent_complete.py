@@ -12,8 +12,7 @@ from qq_nt_replica.primary_notification_vectors import ParentObservation, Parent
 from qq_nt_replica.primary_device_integrity import IntegrityObservation
 from qq_nt_replica.primary_worker_consumer import _invoke
 
-@pytest.mark.parametrize('crt',[False,True])
-def test_complete_parent_lifetime(crt):
+def parent_fixture(crt):
     r,reg=fixtures.CacheUpperDelete().fixture(crt,primary_backend='reference')
     m=r.memory; frames=[]; address=0x7800000000
     def temporary(size):
@@ -84,6 +83,13 @@ def test_complete_parent_lifetime(crt):
     with reg.operation(): initialize_supported(r)
     from qq_nt_replica.primary_worker_loop import _ensure_logger
     with reg.operation(): _ensure_logger(r)
+    return r, reg, frames, command, command_pointer
+
+
+@pytest.mark.parametrize('crt',[False,True])
+def test_complete_parent_lifetime(crt):
+    r, reg, frames, command, command_pointer = parent_fixture(crt)
+    m = r.memory
     output=r._operator_new(24);before=set(r.allocations);records=set(r._custom_allocator_backend.records)
     try:
         with reg.operation():

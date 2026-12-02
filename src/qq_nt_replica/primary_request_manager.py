@@ -245,7 +245,7 @@ def insert(runtime, address, output, key_pointer, source):
         current = memory.load(current, 8)
     else:
         raise PrimaryProgramLimit('request manager lookup exceeds the bounded source domain')
-    node = runtime._operator_new(40)
+    node = _invoke(runtime, 0xB75000, 40)
     _String.read(runtime, source).clone().write_to(node + 16)
     memory.store(node + 8, hashed, 8, source='93310.request_manager_node_hash')
     memory.store(node, 0, 8, source='93314.request_manager_node_next')

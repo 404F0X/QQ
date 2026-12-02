@@ -352,6 +352,7 @@ def _directory_candidates(runtime, rbp, directories):
 
 
 def _destroy_directories(runtime, address):
+    from .primary_worker_consumer import _invoke
     from .primary_logger import _String
     memory = runtime.memory
     current = memory.load(address + 16, 8)
@@ -362,12 +363,12 @@ def _destroy_directories(runtime, address):
         visited.add(current)
         following = memory.load(current, 8)
         _String.read(runtime, current + 16).destroy()
-        runtime._free_allocation(current)
+        _invoke(runtime, 0xB75029, current)
         current = following
     buckets = memory.load(address, 8)
     memory.store(address, 0, 8, source='1D2331F.directory_buckets_clear')
     if buckets:
-        runtime._free_allocation(buckets)
+        _invoke(runtime, 0xB75029, buckets)
 
 
 def _destroy_parent(runtime, parent):
