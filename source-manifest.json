@@ -1049,7 +1049,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_notification_worker.py",
       "source_sha256": "6b2d1dfe6556b842818cddfd712a0ba3ab07b7c24020218d284498721cd66e01",
-      "sha256": "147350f2c93a1f0121acf3fb7265db1171a1df7a32c110c3c3cd100665def5a5",
+      "sha256": "91ac64d78ece43c27836a93b02c5c79c36931bb06f0eea420cc33564c1ff908d",
       "classification": "project_source"
     },
     {
@@ -1154,7 +1154,7 @@
     {
       "path": "src/qq_nt_replica/primary_direct_scopes.py",
       "source_sha256": "bb7887e8f38c3051e8a47a6576bf02e0ef09461084f8a5791b1cdb149d06c1f5",
-      "sha256": "f51043924cc18dde7a9155c606b5a75c647028c6aeaf7e7d8f86a8e2150cac57",
+      "sha256": "57c08e0b2c786e65f171b96f503271d22b7f2fb89de6d0abe1c9a47378b38bf1",
       "classification": "project_source"
     },
     {
@@ -1690,7 +1690,7 @@
     {
       "path": "src/qq_nt_replica/primary_notification_environment_values.py",
       "source_sha256": "e4c16dfe7756894298e7a4602de3f8b7508c28396ee01f56bcfb118046b83a1e",
-      "sha256": "e4c16dfe7756894298e7a4602de3f8b7508c28396ee01f56bcfb118046b83a1e",
+      "sha256": "f412fc7546699ae0f074e06f5e34d893bba46a17d64116b67918258153f6cac0",
       "classification": "project_source"
     },
     {
@@ -2424,7 +2424,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign.py",
       "source_sha256": "87df23dd8d9565cc3ef4c2715e50f37b0440a9a3994d0dda071f60306ed37b9b",
-      "sha256": "28014d08d62e2bc8806eb031eae462fb549f797426173b0d9b51ccfa3f6cbdd5",
+      "sha256": "9486eeb83e136d0f967f481783b8fddd13c51a80d7ce86d4dc2bd24921b52510",
       "classification": "project_source"
     },
     {
@@ -2825,13 +2825,13 @@
     {
       "path": "src/qq_nt_replica/primary_windows_notification_environment.py",
       "source_sha256": "459a5e64ee678892f0c58835e31b04fa354b02bded19940e4cc40cfcdb89369c",
-      "sha256": "9c9e3adff781508ef36162e074b652ff98019505b8d45155b246e121d89cf341",
+      "sha256": "c212f4e0bea83cd86fa9a8a774ec836f51adf463d1f98974969d9c963221c0ed",
       "classification": "project_source"
     },
     {
       "path": "src/qq_nt_replica/primary_windows_notification_environment_values.py",
       "source_sha256": "6e33f1ef1359ba8c9c71a2f55e6ad05e21f8a1719e98ca61097a7755ec8b79ff",
-      "sha256": "6e33f1ef1359ba8c9c71a2f55e6ad05e21f8a1719e98ca61097a7755ec8b79ff",
+      "sha256": "fb440b164557ee028a55aacd73691ae06f4345759533e094f5760905d4ae3ca0",
       "classification": "project_source"
     },
     {
@@ -3051,7 +3051,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_signer.py",
       "source_sha256": "52611c0393a64bb0e2d45421dbe691af03533f1d804f1cbb05a4e7691fd26753",
-      "sha256": "68b7ae96445c6886d6825506913e08a80fa9b59236a06a0deb01c0be0d6d7741",
+      "sha256": "63e272afb9fa574e6b7fa5b64ded9c18a069264a567fa35b47979e720e067864",
       "classification": "project_source"
     },
     {
@@ -3369,16 +3369,23 @@
     {
       "path": "src/qq_nt_replica/primary_notification_process_handles.py",
       "source_sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
-      "sha256": "3111cecc11683eeb65246ec0f2917e625f90987caf30798bf3ec9157054ca4d9",
+      "sha256": "987f5f0c36cac1bbda49f9114c7b54f72af8ae765c269f0e5fe69845265913e6",
       "classification": "fixed_source_derived",
       "origin": "QUERY-BYTE-VECTOR-IMPLEMENT/a1 internal 10024/11262 byte-vector resize projection; not collector route"
     },
     {
       "path": "src/qq_nt_replica/primary_notification_paired_collect.py",
       "source_sha256": "0b717c24b89ec75c5af4225d95e7c5eb27511dadf905b2528108a8077e8cc123",
-      "sha256": "5f25ca7d938a939c3bcc1535443298f40c7be519aa523528fa4545969faf8053",
+      "sha256": "d06d173475b39d9a3a3b7c4738976067db4404642a6152ff0d655c9349d5b550",
       "classification": "fixed_source_derived",
       "origin": "PROCESS-HANDLES-MAIN/a1 paired 2E09FD0 reference projection; physical window pending"
+    },
+    {
+      "path": "src/qq_nt_replica/primary_windows_notification_process_handles.py",
+      "source_sha256": "d07c7e323a6f569e37ea77af9584fe75687cc0d35071367af0c20dca62041273",
+      "sha256": "60ef952b4e6646dd6e1ee9adb48c3370a61f6f1635cb7a364ac489a4ce747cc7",
+      "classification": "project_source",
+      "origin": "HANDLE-COLLECTOR-DIRECT-IMPLEMENT/a1 finite native process handle observations"
     }
   ],
   "excluded_pending_assets": [

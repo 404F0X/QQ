@@ -28,45 +28,53 @@ def _name(runtime):
     return _cstring(runtime, address + 2)
 
 
-def collect(runtime):
+def _collect(runtime):
     memory = runtime.memory
     frame, _ = _frame(runtime, 536, '2E09FD0.paired_frame')
-    first, second, event, pair = frame, frame + 24, frame + 48, frame + 440
-    metadata_first, metadata_second = frame + 488, frame + 512
-    _invoke(runtime, 0x35D1140, first)
-    _invoke(runtime, 0x35D4630, second)
-    first_value, second_value = _String.read(runtime, first), _String.read(runtime, second)
-    log(runtime, b'reportenvifo.cpp', 0x22, b'rhd %d, ev %d', b'[FGESDK]', 1,
-        len(first_value.value()), len(second_value.value()))
-    if not first_value.value() and not second_value.value():
-        second_value.destroy()
-        first_value.destroy()
-        memory.unmap(frame)
-        return
-    temporary = _String.construct(runtime, _name(runtime))
-    temporary.clone().write_to(event + 8)
-    temporary.destroy()
-    for offset in range(32, 200, 24):
-        memory.store(event + offset, 0, 2, source='2E09FD0.empty_base_field')
-    memory.write(event + 200, bytes(24), source='2E09FD0.empty_base_vector')
-    memory.store(event, runtime.image_base + 0x41498D8, 8, source='2E09FD0.record_vtable')
-    memory.write(event + 224, bytes(168), source='2E09FD0.empty_columns')
-    _String.construct(runtime, b'1020').write_to(event + 224)
-    for source, destination in ((first, event + 248), (second, event + 272)):
-        value = _String.read(runtime, source)
-        (value.clone() if value.value() else _String.construct(runtime, b'null')).write_to(destination)
-    _owner(runtime, _image())
-    for address in (metadata_first, metadata_second):
-        _String.construct(runtime, b'').write_to(address)
-    _String.read(runtime, metadata_first).clone().write_to(pair)
-    _String.read(runtime, metadata_second).clone().write_to(pair + 24)
-    _invoke(runtime, 0x1BEFC10, runtime.image_base + 0x67519B8, event, pair, 1, 10, 0)
-    for address in (pair + 24, pair, metadata_first, metadata_second):
-        _String.read(runtime, address).destroy()
-    _invoke(runtime, 0x1C2D0F0, event)
-    second_value.destroy()
-    first_value.destroy()
-    memory.unmap(frame)
+    from .primary_notification_process_handles import _cleanup_scope
+    with _cleanup_scope() as cleanup:
+        cleanup.callback(memory.unmap, frame)
+        first, second, event, pair = frame, frame + 24, frame + 48, frame + 440
+        metadata_first, metadata_second = frame + 488, frame + 512
+        _invoke(runtime, 0x35D1140, first)
+        cleanup.callback(lambda: _String.read(runtime, first).destroy())
+        _invoke(runtime, 0x35D4630, second)
+        cleanup.callback(lambda: _String.read(runtime, second).destroy())
+        first_value, second_value = _String.read(runtime, first), _String.read(runtime, second)
+        log(runtime, b'reportenvifo.cpp', 0x22, b'rhd %d, ev %d', b'[FGESDK]', 1,
+            len(first_value.value()), len(second_value.value()))
+        if not first_value.value() and not second_value.value():
+            return
+        temporary = _String.construct(runtime, _name(runtime))
+        try:
+            temporary.clone().write_to(event + 8)
+        finally:
+            temporary.destroy()
+        name_cleanup = cleanup.enter_context(_cleanup_scope())
+        name_cleanup.callback(lambda: _String.read(runtime, event + 8).destroy())
+        for offset in range(32, 200, 24):
+            memory.store(event + offset, 0, 2, source='2E09FD0.empty_base_field')
+        memory.write(event + 200, bytes(24), source='2E09FD0.empty_base_vector')
+        memory.store(event, runtime.image_base + 0x41498D8, 8, source='2E09FD0.record_vtable')
+        memory.write(event + 224, bytes(168), source='2E09FD0.empty_columns')
+        cleanup.callback(_invoke, runtime, 0x1C2D0F0, event)
+        name_cleanup.pop_all()
+        _String.construct(runtime, b'1020').write_to(event + 224)
+        for source, destination in ((first, event + 248), (second, event + 272)):
+            value = _String.read(runtime, source)
+            (value.clone() if value.value() else _String.construct(runtime, b'null')).write_to(destination)
+        _owner(runtime, _image())
+        for address in (metadata_first, metadata_second):
+            _String.construct(runtime, b'').write_to(address)
+        cleanup.callback(lambda: _String.read(runtime, metadata_second).destroy())
+        cleanup.callback(lambda: _String.read(runtime, metadata_first).destroy())
+        _String.read(runtime, metadata_first).clone().write_to(pair)
+        cleanup.callback(lambda: _String.read(runtime, pair).destroy())
+        _String.read(runtime, metadata_second).clone().write_to(pair + 24)
+        cleanup.callback(lambda: _String.read(runtime, pair + 24).destroy())
+        _invoke(runtime, 0x1BEFC10, runtime.image_base + 0x67519B8, event, pair, 1, 10, 0)
+
+
 
 
 def invoke(runtime, rva, values):
@@ -75,3 +83,9 @@ def invoke(runtime, rva, values):
     if rva == 0x2E09FD0:
         return collect(runtime)
     raise InputError('unknown paired source entry')
+
+
+def collect(runtime):
+    from .primary_notification_process_handles import _process_window
+    with _process_window(runtime):
+        return _collect(runtime)

@@ -122,7 +122,7 @@ def _validated_paths(bridge_path, storage_root, host_profile_string, initial_sta
 
 def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initial_stack=None, scalar_sse_state=None,
                         primary_backend='reference', retain_diagnostics=False, worker_bridge_path=None, raw_event_tap=None, ownimage_module=None,
-                        notification_environment=False, mandatory_capture_sink=None, host2252_stage1_retry=False, host2252_m_read_budget=4096,
+                        notification_environment=False, mandatory_capture_sink=None, process_handles_capture_sink=None, host2252_stage1_retry=False, host2252_m_read_budget=4096,
                         host2252_stage2_g_retry=False, host2252_g_read_budget=4096,
                     host2252_final_f_retry=False, host2252_f_read_budget=4096,
                     host2252_pair_m_retry=False, host2252_pair_m_read_budget=4096,
@@ -240,7 +240,7 @@ def open_windows_signer(*, bridge_path, storage_root, host_profile_string, initi
         if notification_environment:
             owner._notification_environment = WindowsNotificationEnvironmentObservations(
                 ownimage_module=owner._ownimage_module, capability=owner._ownimage_module.capability_w_snapshot(),
-                module_capability=owner._ownimage_module.capability_snapshot(), mandatory_capture_sink=mandatory_capture_sink)
+                module_capability=owner._ownimage_module.capability_snapshot(), mandatory_capture_sink=mandatory_capture_sink, process_handles_capture_sink=process_handles_capture_sink)
             owner._notification_environment.bind(owner._signer.runtime)
             owner._signer.runtime.notification_environment_observations = owner._notification_environment
         owner._registrar.bind(owner._signer.runtime)

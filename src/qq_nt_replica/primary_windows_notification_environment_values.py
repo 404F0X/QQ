@@ -20,7 +20,8 @@ class WindowsEnvironmentValuesService(ModelEnvironmentValues):
     def __init__(self,parent,runtime,facade,backend=None):
         from .primary_windows_notification_environment import WindowsNotificationEnvironmentObservations
         from .primary_windows_notification_parent import WindowsNotificationParentObservations
-        if type(parent) is not WindowsNotificationEnvironmentObservations or type(facade) is not WindowsNotificationParentObservations:
+        from .primary_notification_process_handles import _ProcessSourceClaim
+        if type(parent) is not WindowsNotificationEnvironmentObservations or type(facade) not in (WindowsNotificationParentObservations, _ProcessSourceClaim):
             raise InputError('environment delegate requires original parent and facade types')
         super().__init__(())
         self.parent=parent;self.facade=facade;self.bound_runtime=runtime;self.owner=facade.owner
@@ -32,7 +33,11 @@ class WindowsEnvironmentValuesService(ModelEnvironmentValues):
         if (runtime is not self.bound_runtime or runtime._primary_allocator_selector_epoch is not self.bound_epoch or self.parent._session!=self.session or
             self.parent._binding!=self.binding or self.facade.parent is not self.parent):
             raise InputError('environment delegate parent session changed')
-        self.parent._parent_check(runtime,self.owner);self.facade._installed(runtime)
+        from .primary_notification_process_handles import _ProcessSourceClaim
+        if type(self.facade) is _ProcessSourceClaim:
+            self.parent._process_handles_check(runtime,self.facade)
+        else:
+            self.parent._parent_check(runtime,self.owner);self.facade._installed(runtime)
     def begin(self,runtime,names=NAMES):
         from .primary_notification_environment_values import _window
         frame=sys._getframe(1)

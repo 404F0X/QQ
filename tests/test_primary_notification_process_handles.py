@@ -169,7 +169,11 @@ class ByteVectorChecks(unittest.TestCase):
         core = load_core()
         try:
             with core.activate():
-                from test_primary_notification_parent_complete import parent_fixture
+                import importlib
+                import test_provider_cache_upper_delete as upper_fixtures
+                import test_primary_notification_parent_complete as parent_fixtures
+                importlib.reload(upper_fixtures)
+                parent_fixture = importlib.reload(parent_fixtures).parent_fixture
                 from qq_nt_replica.primary_notification_process_handles import collect, HandleAPIResult, ProcessQueryResult, ObjectQueryResult
                 from qq_nt_replica.primary_logger import _String
                 for crt in (False, True):
@@ -235,7 +239,11 @@ class ByteVectorChecks(unittest.TestCase):
         core = load_core()
         try:
             with core.activate():
-                from test_primary_notification_parent_complete import parent_fixture
+                import importlib
+                import test_provider_cache_upper_delete as upper_fixtures
+                import test_primary_notification_parent_complete as parent_fixtures
+                importlib.reload(upper_fixtures)
+                parent_fixture = importlib.reload(parent_fixtures).parent_fixture
                 from qq_nt_replica.primary_notification_process_handles import HandleAPIResult, ProcessQueryResult
                 from qq_nt_replica.primary_notification_environment_values import ModelEnvironmentValues, EnvironmentReply, NAMES
                 from qq_nt_replica.primary_worker_consumer import _invoke
@@ -265,6 +273,83 @@ class ByteVectorChecks(unittest.TestCase):
                             self.assertEqual(len(guards), 1)
 
 
+        finally:
+            core.close()
+
+
+    def test_capture_failure_cleanup(self):
+        core = load_core()
+        try:
+            with core.activate():
+                import importlib
+                import test_provider_cache_upper_delete as upper_fixtures
+                import test_primary_notification_parent_complete as parent_fixtures
+                importlib.reload(upper_fixtures)
+                parent_fixture = importlib.reload(parent_fixtures).parent_fixture
+                from qq_nt_replica.primary_notification_process_handles import collect, HandleAPIResult, ProcessQueryResult, ObjectQueryResult, _object_name
+                from qq_nt_replica.primary_notification_environment_values import ModelEnvironmentValues
+                from qq_nt_replica.primary_worker_consumer import _invoke
+                from qq_nt_replica.primary_vm import PrimarySemanticUnavailable
+                for mode in ('process', 'secondary', 'name', 'paired', 'audit', 'effects'):
+                    with self.subTest(mode=mode):
+                        r, reg, frames, command, command_pointer = parent_fixture(False)
+                        memory = r.memory
+                        for offset in (0x6D891D0,0x6D891D8):
+                            memory.map(r.image_base+offset,bytearray((100).to_bytes(8,'little')),name='explicit target',initialized=True)
+                        out = r._operator_new(24)
+                        if mode=='audit':
+                            from qq_nt_replica.primary_worker_response import _owner, _image
+                            from qq_nt_replica.primary_request_audit import _metadata
+                            with reg.operation():
+                                _owner(r,_image())
+                                _metadata(r)
+                            memory.store(r.image_base+0x677DE28,123,8,source='explicit unavailable metadata callback')
+                        records = set(r._custom_allocator_backend.records)
+                        regions = {region.address for region in memory._region_snapshot()}
+                        primary = RuntimeError('unique capture boundary failure: '+mode)
+                        def sink(): raise primary
+                        class OS:
+                            def api(self, rt, req): return HandleAPIResult(100)
+                            def query_process(self, rt, req):
+                                raw=bytearray(req.size);raw[:8]=(2).to_bytes(8,'little')
+                                raw[16:24]=(1).to_bytes(8,'little');raw[56:64]=(2).to_bytes(8,'little')
+                                result=ProcessQueryResult(0,0,bytes(raw))
+                                if mode in ('process','secondary'):sink()
+                                return result
+                            def query_object(self, rt, req):
+                                value='File' if req.information_class==2 else 'long-file-path-value-for-tree'
+                                payload=value.encode('utf-16-le');raw=bytearray(req.size)
+                                raw[:2]=len(payload).to_bytes(2,'little');raw[8:16]=(req.buffer+32).to_bytes(8,'little');raw[32:32+len(payload)]=payload
+                                result=ObjectQueryResult(0,0,bytes(raw))
+                                if mode=='name' and req.handle==2 and req.information_class==1:sink()
+                                if mode=='effects':return ObjectQueryResult(0,0,bytes(raw),((out,b'x'),))
+                                return result
+                        r.notification_process_handle_observations=OS()
+                        if mode in ('paired','audit'):
+                            def environment_events():
+                                if mode=='paired':sink()
+                                from qq_nt_replica.primary_notification_environment_values import NAMES, EnvironmentReply
+                                for name in NAMES:yield ((name,'probe',0),EnvironmentReply(0))
+                            r.notification_environment_values_observations=ModelEnvironmentValues(environment_events())
+                        secondary = RuntimeError('unique free failure')
+                        from contextlib import nullcontext
+                        failing_free = patch.object(r._custom_allocator_backend.storage.hooks, 'before_free', side_effect=secondary) if mode=='secondary' else nullcontext()
+                        try:
+                            with failing_free, reg.operation():
+                                if mode in ('paired','audit'):_invoke(r,0x2E09FD0)
+                                elif mode=='effects':_object_name(r,out,1)
+                                else:collect(r,out)
+                        except BaseException as error:
+                            if mode in ('effects','audit'):self.assertIsInstance(error,PrimarySemanticUnavailable)
+                            else:self.assertIs(error,primary)
+                            if mode=='secondary':self.assertIs(error.__cause__,secondary)
+                        else:self.fail('expected real query-boundary failure')
+                        if mode=='secondary':
+                            retained = set(r._custom_allocator_backend.records)-records
+                            self.assertEqual(len(retained),1)
+                            for pointer in retained:_invoke(r,0xB75029,pointer)
+                        self.assertEqual(set(r._custom_allocator_backend.records),records)
+                        self.assertEqual({region.address for region in memory._region_snapshot()},regions)
         finally:
             core.close()
 

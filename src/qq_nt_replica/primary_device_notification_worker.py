@@ -98,7 +98,8 @@ def _first_prefix(runtime):
             _invoke(runtime, 0x1CF64E0, diagnostic, rbp - 0x50, rbp - 0x38, copied)
             consumed.pop_all()
         _invoke(runtime, 0x1D20B30)
-        raise PrimarySemanticUnavailable('1C225D8 device notification next source call 2E09FD0 is not implemented')
+        _invoke(runtime, 0x2E09FD0)
+        raise PrimarySemanticUnavailable('1C225D8 device notification next source call 2E0C3F0 is not implemented')
 
 
 def collect(runtime):

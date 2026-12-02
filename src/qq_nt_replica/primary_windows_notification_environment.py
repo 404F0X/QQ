@@ -145,7 +145,7 @@ class _ParentEnvironment:
 
 
 class WindowsNotificationEnvironmentObservations:
-    def __init__(self, *, ownimage_module=None, capability=None, backend=None, process_backend=None, integrity_backend=None, mandatory_backend=None, mandatory_capture_sink=None, parent_backend=None, module_capability=None, module_backend=None):
+    def __init__(self, *, ownimage_module=None, capability=None, backend=None, process_backend=None, integrity_backend=None, mandatory_backend=None, mandatory_capture_sink=None, parent_backend=None, module_capability=None, module_backend=None, process_handles_backend=None, process_handles_capture_sink=None):
         if C.sizeof(C.c_void_p) != 8:
             raise PrimarySemanticUnavailable('notification environment requires pointer width8')
         self._owner = os.getpid(), threading.get_native_id()
@@ -160,6 +160,9 @@ class WindowsNotificationEnvironmentObservations:
                                         capture_status='full', business_status='ok', released_count=0)
         self._constructor_delegates = set()
         self._module_delegates = set()
+        self._process_handles_delegates = set()
+        self._process_handles_backend = process_handles_backend
+        self._process_handles_capture_sink = process_handles_capture_sink
         self._module_backend = module_backend
         self._module_capability = None if module_capability is None else freeze_capability(module_capability)
         if module_capability is not None and ownimage_module is None:
@@ -242,6 +245,47 @@ class WindowsNotificationEnvironmentObservations:
                 summary[key] += current[key]
             self._merge_mandatory_status(summary, current)
         return summary
+
+    def _process_handles_check(self, runtime, claim):
+        if (not claim.valid() or claim.parent is not self or self._runtime is not runtime or
+                claim.parent_session != self._session or claim.parent_binding != self._binding or
+                self._owner[0] != os.getpid() or self._closed or self._close_failure is not None or
+                runtime._primary_direct_scope.require_process_handles_phase() is not claim):
+            raise PrimarySemanticUnavailable('process delegation lost its exact current worker source')
+
+    def paired_environment_values_service(self, runtime, claim):
+        import sys
+        from .primary_notification_environment_values import _window
+        from .primary_windows_notification_environment_values import WindowsEnvironmentValuesService
+        from .primary_notification_paired_collect import collect
+        self._process_handles_check(runtime, claim)
+        frame = sys._getframe(1)
+        if (claim.source.f_code is not collect.__code__ or
+                frame.f_code is not _window.__wrapped__.__code__ or frame.f_locals.get('runtime') is not runtime):
+            raise PrimarySemanticUnavailable('paired environment values lack exact collector window')
+        return WindowsEnvironmentValuesService(self, runtime, claim)
+
+    def process_handles_environment(self, runtime, claim):
+        import sys
+        from .primary_notification_process_handles import _process_window
+        from .primary_windows_notification_process_handles import WindowsNotificationProcessHandlesObserver
+        frame = sys._getframe(1)
+        if (not claim.valid() or claim.parent is not self or self._runtime is not runtime or
+                claim.parent_session != self._session or claim.parent_binding != self._binding or
+                self._owner[0] != os.getpid() or self._closed or self._close_failure is not None or
+                self._process_handles_delegates or frame.f_code is not _process_window.__wrapped__.__code__ or
+                frame.f_locals.get('claim') is not claim):
+            raise PrimarySemanticUnavailable('process delegate requires its genuine source window and parent')
+        delegate = WindowsNotificationProcessHandlesObserver(runtime, claim, self._process_handles_backend,
+                                                            self._process_handles_capture_sink)
+        self._process_handles_delegates.add(delegate)
+        return delegate
+
+    def release_process_handles_environment(self, delegate):
+        if delegate not in self._process_handles_delegates:
+            raise InputError('process delegate belongs to a different parent')
+        delegate.close()
+        self._process_handles_delegates.remove(delegate)
 
     def module_collector_environment(self, runtime, owner):
         import sys
@@ -550,6 +594,8 @@ class WindowsNotificationEnvironmentObservations:
                         ((guestbase, backing.raw),))
 
     def close(self):
+        if self._process_handles_delegates:
+            raise PrimarySemanticUnavailable('notification parent retains active process delegates')
         self._check_owner()
         if self._closed:
             if self._close_failure is not None:
@@ -592,7 +638,7 @@ class WindowsNotificationEnvironmentObservations:
 
     @property
     def diagnostics(self):
-        return dict(closed=self._closed, resource_count=int(self._resource is not None) +
+        return dict(closed=self._closed, resource_count=len(self._process_handles_delegates) + int(self._resource is not None) +
                     len(self._module_delegates) + len(self._mandatory_delegates) + sum(len(item.files) for item in self._mandatory_delegates) +
                     (self._process.resource_count if self._process is not None else 0) +
                     (self._integrity.resource_count if self._integrity is not None else 0),

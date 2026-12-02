@@ -533,7 +533,8 @@ class PrimaryDirectScope:
     def notification_handoff_setting(self, carrier, rva, cells, *, completed):
         from .primary_notification_handoff_audit import _NotificationHandoffAuditClaim
         claim = self._request_audit
-        if type(claim) is not _NotificationHandoffAuditClaim:
+        from .primary_notification_process_handles import _ProcessSourceClaim
+        if type(claim) not in (_NotificationHandoffAuditClaim, _ProcessSourceClaim):
             return False
         claim.setting(carrier, rva, cells, completed=completed)
         return True
@@ -541,7 +542,8 @@ class PrimaryDirectScope:
     def _notification_handoff_program(self, name):
         from .primary_notification_handoff_audit import _NotificationHandoffAuditClaim
         claim = self._request_audit
-        if type(claim) is not _NotificationHandoffAuditClaim:
+        from .primary_notification_process_handles import _ProcessSourceClaim
+        if type(claim) not in (_NotificationHandoffAuditClaim, _ProcessSourceClaim):
             return False
         claim.program(name)
         return True
@@ -572,6 +574,14 @@ class PrimaryDirectScope:
                 claim.runtime is not self.runtime or claim.scope is not self or
                 claim.owner is not self.notification_owner or not claim.valid()):
             raise PrimarySemanticUnavailable('module collector requires its exact independent notification source phase')
+        return claim
+
+    def require_process_handles_phase(self):
+        self._require_live()
+        from .primary_notification_process_handles import _ProcessSourceClaim
+        claim = self.runtime.__dict__.get('_notification_process_claim')
+        if type(claim) is not _ProcessSourceClaim or claim.scope is not self or not claim.valid():
+            raise PrimarySemanticUnavailable('process handles require exact live source phase')
         return claim
 
     def require_parent_phase(self):

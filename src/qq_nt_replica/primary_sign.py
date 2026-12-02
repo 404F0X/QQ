@@ -2149,8 +2149,11 @@ class PrimaryRuntime:
             from .primary_notification_collectors import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
         if rva in (0x35D1140, 0x35D0E00, 0x35D0FA0, 0x35CD280, 0x2E09FD0):
-            if self.primary_backend != 'reference':
-                raise PrimarySemanticUnavailable('process handles source window is not bound')
+            if self.primary_backend != 'reference' and rva not in (0x35D1140, 0x2E09FD0):
+                scope = self.__dict__.get('_primary_direct_scope')
+                if scope is None:
+                    raise PrimarySemanticUnavailable('process handles source window is not bound')
+                scope.require_process_handles_phase()
             expected = {0x35D1140: 1, 0x35D0E00: 2, 0x35D0FA0: 2, 0x35CD280: 1,
                         0x2E09FD0: 0}[rva]
             if len(cells) != expected:

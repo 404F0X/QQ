@@ -79,9 +79,13 @@ def _window(runtime,names=NAMES):
         raise InputError('environment window lacks original finite helper frame')
     service=getattr(runtime,'notification_environment_values_observations',None)
     if service is None:
+        claim=runtime.__dict__.get('_notification_process_claim')
+        if claim is not None:
+            claim.require()
+            service=claim.parent.paired_environment_values_service(runtime,claim)
         facade=getattr(runtime,'notification_parent_observations',None)
-        if facade is None:raise PrimarySemanticUnavailable('environment values require actual parent source or explicit model observations')
-        service=facade.parent.environment_values_service(runtime,facade)
+        if service is None and facade is None:raise PrimarySemanticUnavailable('environment values require actual parent source or explicit model observations')
+        if service is None:service=facade.parent.environment_values_service(runtime,facade)
     elif type(service) is not ModelEnvironmentValues:
         raise InputError('explicit environment observations must remain typed synthetic')
     service.begin(runtime,names)
