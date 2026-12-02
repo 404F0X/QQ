@@ -422,6 +422,29 @@ class _SecondaryPostfetchOwner:
         from .primary_windows_threads import WindowsSDKThreadService
         source = sys._getframe(1)
         runtime = self.runtime
+        if source.f_code in (WindowsSDKThreadService.caller_mode1_sleep.__code__,
+                             WindowsSDKThreadService.caller_mode1_srw_acquire.__code__):
+            port = source.f_locals.get('port')
+            if (source.f_locals.get('self') is not service or
+                    source.f_locals.get('owner') is not self or
+                    source.f_locals.get('row') is not row or
+                    source.f_locals.get('domain') is not domain or ticket is not None or
+                    not (source.f_locals.get('returned') or source.f_locals.get('acquired')) or
+                    service is not self.service or row is not self.row or
+                    port is None or port.task != row['task'] or
+                    port.held != self.native_thread or port.state != 'held' or
+                    service._crt_domains.get(self.native_thread) is not domain or
+                    domain['state'].get('_primary_secondary_postfetch_owner') is not self or
+                    self.generation != domain.get('main_generation') or
+                    runtime._main_generation < self.generation or
+                    not self._valid(runtime._main_generation)):
+                raise InputError('caller SleepCV resume lost its original source wait and held SRW')
+            if source.f_code is WindowsSDKThreadService.caller_mode1_sleep.__code__:
+                witness = service._caller_mode1_wait_source(runtime, port, source.f_locals.get('milliseconds'))
+                if witness != source.f_locals.get('wait_source') or witness != row.get('_caller_wait_source'):
+                    raise InputError('caller SleepCV resume changed its original Source wait frames')
+            self.generation = runtime._main_generation
+            return
         if (source.f_code is not WindowsSDKThreadService.resident_checkpoint.__code__ or
                 source.f_locals.get('self') is not service or source.f_locals.get('row') is not row or
                 source.f_locals.get('domain') is not domain or source.f_locals.get('ticket') is not ticket or

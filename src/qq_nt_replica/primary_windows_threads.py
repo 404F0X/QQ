@@ -150,6 +150,10 @@ class WindowsSDKThreadService(WorkerObservations):
             return True
         if runtime is not self._runtime:
             return False
+        if name == 'SleepConditionVariableSRW':
+            return len(arguments) == 4 and any(
+                arguments[0] == port.condition and arguments[1] == port.address
+                for port in self.__dict__.get('_caller_mode1_ports', {}).values())
         if name == 'Sleep':
             from .primary_client_configuration import _host
             from .primary_client_configuration_scope import _frame
@@ -358,6 +362,13 @@ class WindowsSDKThreadService(WorkerObservations):
             raise InputError('SDK thread observation requires its bound runtime and process')
         if not isinstance(arguments, tuple):
             raise InputError('SDK source observation requires tuple arguments')
+        if name == 'SleepConditionVariableSRW' and self.handles(runtime, name, arguments):
+            condition, address, milliseconds, flags = arguments
+            if flags != 0:
+                raise InputError('caller SleepCV requires exclusive flags0')
+            port = next(port for port in self._caller_mode1_ports.values()
+                        if port.address == address and port.condition == condition)
+            return self.caller_mode1_sleep(runtime, port, milliseconds)
         if name == 'Sleep':
             return self._client_sleep(runtime, arguments)
         if name == 'WakeConditionVariable':
@@ -427,7 +438,9 @@ class WindowsSDKThreadService(WorkerObservations):
                 return result & 0xFFFFFFFF, b''
             raise InputError('holder FLS arguments differ from their finite source ABI')
         if name == 'GetLastError' and arguments == () and threading.get_native_id() in self._holder_errors:
-            return self._holder_errors.pop(threading.get_native_id()), b''
+            owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
+            effects = () if owner is not None and owner.row.get('_caller_mode1_port') is not None else b''
+            return self._holder_errors.pop(threading.get_native_id()), effects
         if name in ('ExitThread', 'FreeLibraryAndExitThread'):
             row = self._secondary_row()
             from .primary_windows_worker_bridge import NativeWorkerExit
@@ -728,6 +741,215 @@ class WindowsSDKThreadService(WorkerObservations):
             row['state'] = 'running'
         self._validate_execution_domain()
 
+    def _caller_mode1_identity(self, task, control):
+        """Validate the original caller consumer and reverse manager link."""
+        from .primary_caller_online import _VTABLE
+        memory, base = self._runtime.memory, self._runtime.image_base
+        consumer = memory.load(task + 0xB8, 8)
+        if (memory.load(control + 8, 8) != base + 0xBD4B00 or
+                memory.load(control + 16, 8) != task or
+                memory.load(task + 0xD8, 4) != 1 or not consumer or
+                memory.load(consumer, 8) != base + _VTABLE or
+                memory.load(consumer + 8, 8) != base + 0x1D019D0):
+            raise PrimarySemanticUnavailable('caller mode1 requires its original task/control/consumer chain')
+        manager = memory.load(consumer + 16, 8)
+        if not manager or memory.load(manager + 0xC0, 8) != task:
+            raise InputError('caller mode1 consumer lost its reverse manager task link')
+        return manager, consumer
+
+    def _caller_mode1_port(self, task, control):
+        identity = self._caller_mode1_identity(task, control)
+        ports = self.__dict__.setdefault('_caller_mode1_ports', {})
+        if task in ports:
+            port = ports[task]
+            if port.control != control or port.identity != identity:
+                raise InputError('caller mode1 pinned identity changed')
+            if port.state in ('pinning', 'pin_failed', 'release_unknown'):
+                raise PrimarySemanticUnavailable('caller mode1 pin retains unresolved native debt')
+            return port
+        port = SimpleNamespace(task=task, control=control, identity=identity,
+            address=task + 0x78, condition=task + 0x80, pins=[],
+            held=None, state='pinning', failures=[])
+        # Publish before pinning: partial pin failure remains an explicit debt.
+        ports[task] = port
+        try:
+            for address in (port.address, port.condition):
+                token, view = self._runtime.memory._pin_native_span(address, 8, port)
+                port.pins.append([token, view, None])
+                port.pins[-1][2] = (ctypes.c_ubyte * 8).from_buffer(view)
+            port.state = 'idle'
+        except BaseException as failure:
+            port.state = 'pin_failed'
+            port.failures.append(failure)
+            raise
+        return port
+
+    def _caller_mode1_context(self, runtime, port):
+        tid = threading.get_native_id()
+        lease = self._registrar.current_lease()
+        if (runtime is not self._runtime or self._closed or
+                self.__dict__.get('_caller_mode1_ports', {}).get(port.task) is not port or
+                self._execution_tid != tid or not self._execution.locked() or
+                lease.registrar is not self._registrar or lease.thread_id != tid or
+                not lease.active or lease.suspended or
+                (lease.closing and not (self._closing and self._active_owner)) or
+                lease.token is not self._close_token):
+            raise InputError('caller SRW requires its current serialized source execution lease')
+        if self._caller_mode1_identity(port.task, port.control) != port.identity:
+            raise InputError('caller pinned consumer identity changed')
+        domain = self._crt_domains.get(tid)
+        if domain is None:
+            raise PrimarySemanticUnavailable('caller SRW requires its retained native CRT domain')
+        return tid, lease, domain
+
+    def caller_mode1_srw_acquire(self, runtime, port):
+        tid, lease, domain = self._caller_mode1_context(runtime, port)
+        if port.state not in ('idle', 'held') or port.held == tid:
+            raise InputError('caller SRW pin is failed or recursively acquired')
+        owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
+        row = owner.row if owner is not None else None
+        if owner is not None and not owner.valid():
+            raise InputError('caller acquire lost its actual secondary owner')
+        domain['main_generation'] = runtime._main_generation
+        function = self._heartbeat_import(runtime, 'AcquireSRWLockExclusive')
+        saved, active = self._save_domain(), self._active_owner
+        domain['state'] = saved
+        self._restore_domain(domain['owner_state'])
+        acquired = False
+        try:
+            with lease.suspend():
+                self._active_owner, self._execution_tid = False, None
+                self._execution.release()
+                try:
+                    function(ctypes.addressof(port.pins[0][2]))
+                    acquired = True
+                except BaseException as failure:
+                    port.state = 'acquire_unknown'
+                    port.failures.append(failure)
+                    raise
+                finally:
+                    self._execution.acquire()
+                    self._active_owner, self._execution_tid = active, tid
+        finally:
+            if acquired:
+                # Retain ownership even if later restoration/validation fails.
+                port.held, port.state = tid, 'held'
+            domain['owner_state'] = self._save_domain()
+            self._restore_retained_domain(saved, tid)
+        try:
+            if owner is not None:
+                owner._resume(self, row, domain, None)
+            self._caller_mode1_context(runtime, port)
+            runtime.memory._record_native_write(port.pins[0][0], port, source='caller.SRW.acquire')
+        except BaseException as failure:
+            port.failures.append(failure)
+            raise
+
+    def caller_mode1_srw_release(self, runtime, port):
+        tid, lease, domain = self._caller_mode1_context(runtime, port)
+        if port.state != 'held' or port.held != tid:
+            raise InputError('caller SRW release requires its actual native holder')
+        try:
+            self._heartbeat_import(runtime, 'ReleaseSRWLockExclusive')(ctypes.addressof(port.pins[0][2]))
+        except BaseException as failure:
+            port.state = 'release_unknown'
+            port.failures.append(failure)
+            raise
+        port.held, port.state = None, 'idle'
+        runtime.memory._record_native_write(port.pins[0][0], port, source='caller.SRW.release')
+
+    def _caller_mode1_wait_source(self, runtime, port, milliseconds):
+        from .primary_worker_entry import take_vector_batch
+        from .primary_pending_thread import wait_nanoseconds
+        from .primary_notification_thread import wait_absolute, _dword_api, _api
+        wanted = (take_vector_batch, wait_nanoseconds, wait_absolute, _dword_api, _api)
+        frames = {}
+        frame = sys._getframe(1)
+        while frame is not None:
+            for function in wanted:
+                if frame.f_code is function.__code__ and frame.f_locals.get('runtime') is runtime:
+                    if function in frames:
+                        raise InputError('caller wait contains duplicate source frames')
+                    frames[function] = frame
+            frame = frame.f_back
+        if len(frames) != len(wanted):
+            raise InputError('caller SleepCV requires the complete original BD51D0 wait chain')
+        take, nano, absolute, api, dispatch = (frames[function] for function in wanted)
+        local = take.f_locals
+        owner, operation = local.get('owner'), local.get('state')
+        memory = runtime.memory
+        if (local.get('queue') != port.task + 0x60 or local.get('period') is None or
+                operation is None or operation is not getattr(runtime, 'worker_list_operations', {}).get(
+                    (0xBD51D0, port.task + 0x60, local.get('destination'))) or
+                operation.phase != 'waiting' or not operation.lock_acquired or operation.failure is not None or
+                owner != local.get('frame', 0) + 0x48 or
+                memory.load(owner, 8) != port.address or memory.load(owner + 8, 1) != 1 or
+                nano.f_locals.get('owner') != owner or nano.f_locals.get('condition') != port.condition or
+                nano.f_locals.get('duration_pointer') != local.get('frame', 0) + 0x58 or
+                absolute.f_locals.get('owner') != owner or absolute.f_locals.get('mutex') != port.address or
+                absolute.f_locals.get('condition') != port.condition or
+                absolute.f_locals.get('timeout') != milliseconds or
+                dispatch.f_locals.get('name') != 'SleepConditionVariableSRW' or
+                dispatch.f_locals.get('arguments') != api.f_locals.get('arguments') or
+                api.f_locals.get('name') != 'SleepConditionVariableSRW' or
+                api.f_locals.get('arguments') != (port.condition, port.address, milliseconds, 0)):
+            raise InputError('caller SleepCV source owner, operation or wait arguments changed')
+        return tuple(frames[function] for function in wanted)
+
+    def caller_mode1_sleep(self, runtime, port, milliseconds):
+        tid, lease, domain = self._caller_mode1_context(runtime, port)
+        owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
+        if (owner is None or not owner.valid() or owner.row.get('task') != port.task or
+                port.held != tid or port.state != 'held' or
+                type(milliseconds) is not int or not 0 <= milliseconds <= 0xffffffff):
+            raise InputError('caller SleepCV requires its actual worker owner and held SRW')
+        row = owner.row
+        wait_source = self._caller_mode1_wait_source(runtime, port, milliseconds)
+        row['_caller_wait_source'] = wait_source
+        function = self._heartbeat_import(runtime, 'SleepConditionVariableSRW')
+        saved, active = self._save_domain(), self._active_owner
+        domain['state'] = saved
+        domain['main_generation'] = runtime._main_generation
+        self._restore_domain(domain['owner_state'])
+        row['state'] = 'caller_mode1_waiting'
+        row['_checkpoint'].set()
+        row.setdefault('_caller_progress', threading.Event()).set()
+        returned = False
+        try:
+            with lease.suspend():
+                self._active_owner, self._execution_tid = False, None
+                self._execution.release()
+                try:
+                    result = function(ctypes.addressof(port.pins[1][2]),
+                        ctypes.addressof(port.pins[0][2]), milliseconds, 0)
+                    error = ctypes.get_last_error() if not result else 0
+                    returned = True
+                finally:
+                    self._execution.acquire()
+                    self._active_owner, self._execution_tid = active, tid
+        except BaseException as failure:
+            port.failures.append(failure)
+            if not returned:
+                port.state = 'wait_unknown'
+            raise
+        finally:
+            if returned:
+                port.held, port.state = tid, 'held'
+            domain['owner_state'] = self._save_domain()
+            self._restore_retained_domain(saved, tid)
+            if returned:
+                row['state'] = 'running'
+                row['_checkpoint'].clear()
+        owner._resume(self, row, domain, None)
+        self._caller_mode1_context(runtime, port)
+        if type(result) is not int:
+            raise InputError('native caller SleepCV did not return BOOL')
+        self._holder_errors[tid] = error
+        for pin in port.pins:
+            runtime.memory._record_native_write(pin[0], port, source='caller.SleepCV')
+        row.pop('_caller_wait_source', None)
+        return result, ()
+
     def _create_secondary(self, arguments):
         runtime = self._runtime
         if self._worker_bridge is None or not self._bridge_creation_authorized():
@@ -766,6 +988,10 @@ class WindowsSDKThreadService(WorkerObservations):
         elif client:
             from .primary_client_configuration_scope import secondary_creation
             client_receipt = secondary_creation(self, context, start, control, task)
+        elif memory.load(task + 0xD8, 4) == 1:
+            if not memory.load(task + 32, 1) & 1:
+                raise PrimarySemanticUnavailable('caller mode1 creation requires its running source task')
+            self._caller_mode1_port(task, control)
         elif (memory.load(control + 8, 8) != base + 0xBD4B00 or memory.load(task + 0xD8, 4) != 2 or
                 not memory.load(task + 32, 1) & 1):
             raise PrimarySemanticUnavailable('secondary creation requires the source mode2 worker control chain')
@@ -784,6 +1010,8 @@ class WindowsSDKThreadService(WorkerObservations):
                '_resume': threading.Event(), '_kind': 'heartbeat' if heartbeat else 'client_loop' if client else 'secondary',
                '_source_chain': (context, start, control, task),
                '_start_gate': threading.Event() if heartbeat or task == base + 0x6751C58 else self._gate}
+        if not heartbeat and not client and memory.load(task + 0xD8, 4) == 1:
+            row['_caller_mode1_port'] = self._caller_mode1_ports[task]
         if heartbeat:
             row['_heartbeat_object'] = memory.load(task + 0x38, 8)
         if client:
@@ -1032,6 +1260,9 @@ class WindowsSDKThreadService(WorkerObservations):
         row = self._secondary_row()
         if runtime is not self._runtime or state.task != row['task'] or self._execution_tid != threading.get_native_id():
             raise InputError('resident checkpoint requires the exact worker task and execution domain')
+        if row.get('_caller_mode1_port') is not None:
+            self._caller_mode1_context(runtime, row['_caller_mode1_port'])
+            return
         if runtime.memory.load(state.task + 0xD8, 4) != 2:
             raise PrimarySemanticUnavailable('native resident mode0/1 waiting is unavailable')
         self._queues_empty(state.task)
@@ -1551,7 +1782,7 @@ class WindowsSDKThreadService(WorkerObservations):
                     row['source_handle_closed'] = True
         crt = getattr(self._runtime, 'crt_startup_observations', None)
         self._retire_joined_domains()
-        resident_ids = {row['thread_id'] for row in self._secondary if row['state'] == 'parked_at_BD4B60'}
+        resident_ids = {row['thread_id'] for row in self._secondary if row['state'] in ('parked_at_BD4B60', 'caller_mode1_waiting')}
         if consume:
             resident_ids.update(row['thread_id'] for row in self._secondary
                                 if row.get('_kind') == 'heartbeat' and not row['joined'])
@@ -1582,6 +1813,30 @@ class WindowsSDKThreadService(WorkerObservations):
         row.get('_start_gate', self._gate).set()
         if not row['_checkpoint'].wait(timeout_ms / 1000):
             raise PrimarySemanticUnavailable('secondary has not reached a proved resident checkpoint or native termination')
+        if consume and row.get('_caller_mode1_port') is not None:
+            import time
+            deadline = time.monotonic() + timeout_ms / 1000
+            while True:
+                with self._execution_scope():
+                    with self._registrar.operation(token=self._close_token):
+                        if row.get('host_failure') is not None:
+                            raise PrimarySemanticUnavailable('caller drain retains worker failure')
+                        if row['state'] in ('returned', 'joined', 'retired'):
+                            break
+                        progress = row.setdefault('_caller_progress', threading.Event())
+                        progress.clear()
+                        if row['state'] == 'caller_mode1_waiting':
+                            witness = row.get('_caller_wait_source')
+                            take = witness[0] if witness else None
+                            local = take.f_locals.get('destination') if take is not None else None
+                            if (local is not None and self._queues_empty(row['task']) and
+                                    not self._runtime.memory.load(row['task'] + 0x90, 4) and
+                                    not self._runtime.memory.load(local + 16, 8)):
+                                self._prove_resident(row)
+                                return
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not progress.wait(remaining):
+                    raise PrimarySemanticUnavailable('caller drain timed out before original timed consumption completed')
         if row['state'] == 'parked_at_BD4B60':
             with self._execution_scope():
                 with self._registrar.operation(token=self._close_token):
@@ -1787,7 +2042,19 @@ class WindowsSDKThreadService(WorkerObservations):
             raise PrimarySemanticUnavailable('source task stop checkpoint precedes its genuine mutex unlock')
         if any(runtime.memory.load(task + offset, 1) for offset in (0x20, 0x55, 0x8D)):
             raise PrimarySemanticUnavailable('source task stop checkpoint precedes genuine source flag writes')
-        if any(row['state'] != 'parked_at_BD4B60' for row in rows):
+        caller_ports = [row.get('_caller_mode1_port') for row in rows]
+        caller = all(port is not None for port in caller_ports)
+        if caller:
+            if any(port is not caller_ports[0] for port in caller_ports):
+                raise InputError('caller stop rows do not share the original pinned SRW')
+            port = caller_ports[0]
+            self.caller_mode1_srw_acquire(runtime, port)
+            try:
+                self._heartbeat_import(runtime, 'WakeConditionVariable')(ctypes.addressof(port.pins[1][2]))
+                runtime.memory._record_native_write(port.pins[1][0], port, source='caller.stop_wake')
+            finally:
+                self.caller_mode1_srw_release(runtime, port)
+        if not caller and any(row['state'] != 'parked_at_BD4B60' for row in rows):
             raise PrimarySemanticUnavailable('source task stop requires its retained resident source stack')
         self._queues_empty(task)
         saved = self._save_domain()
@@ -1797,10 +2064,11 @@ class WindowsSDKThreadService(WorkerObservations):
                 self._active_owner, self._execution_tid = False, None
                 self._execution.release()
                 try:
+                    if not caller:
+                        for row in rows:
+                            self._issue_ticket(row, 'close')
                     for row in rows:
-                        self._issue_ticket(row, 'close')
-                    for row in rows:
-                        if not row['_checkpoint'].wait(self._timeout_ms / 1000):
+                        if not caller and not row['_checkpoint'].wait(self._timeout_ms / 1000):
                             raise PrimarySemanticUnavailable('source task shutdown has not returned through its native epilogue')
                         self._join_secondary(row, report_failure=False)
                 finally:
@@ -1817,6 +2085,16 @@ class WindowsSDKThreadService(WorkerObservations):
             row['_launch'].retire_host_resources()
             self._registrar.retire_thread(row['thread_id'], self._close_token)
             row['state'] = 'retired'
+        if caller:
+            if port.held is not None or port.state != 'idle':
+                raise PrimarySemanticUnavailable('joined caller retains unknown native SRW ownership')
+            while port.pins:
+                token, view, native = port.pins[-1]
+                del native
+                port.pins[-1][2] = None
+                runtime.memory._unpin_native_span(token, port)
+                port.pins.pop()
+            del self._caller_mode1_ports[task]
 
     def _retire_joined_domains(self):
         crt = getattr(self._runtime, 'crt_startup_observations', None)
@@ -1840,7 +2118,7 @@ class WindowsSDKThreadService(WorkerObservations):
 
     def _check_teardown_obligations(self, *, allow_resident,allow_creator=False):
         resident_ids = {row['thread_id'] for row in self._secondary
-                        if allow_resident and row['state'] == 'parked_at_BD4B60'}
+                        if allow_resident and row['state'] in ('parked_at_BD4B60', 'caller_mode1_waiting')}
         crt = getattr(self._runtime, 'crt_startup_observations', None)
         snapshot = None if crt is None else crt.snapshot()
         from .primary_windows_crt import WindowsCRTObservations

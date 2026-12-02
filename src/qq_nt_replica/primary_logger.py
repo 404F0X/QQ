@@ -62,6 +62,17 @@ def _srw(runtime, pointer, acquire):
         (shared_acquire if acquire else shared_release)(runtime)
         runtime.events.append(('logger.' + name, pointer))
         return
+    from .primary_windows_threads import _LIVE_SERVICES
+    for service in tuple(_LIVE_SERVICES):
+        if service._runtime is runtime:
+            for port in service.__dict__.get('_caller_mode1_ports', {}).values():
+                if pointer == port.address:
+                    if acquire:
+                        service.caller_mode1_srw_acquire(runtime, port)
+                    else:
+                        service.caller_mode1_srw_release(runtime, port)
+                    runtime.events.append(('logger.' + name, pointer))
+                    return
     if not hasattr(runtime, '_logger_locks'):
         runtime._logger_locks = {}
     held = runtime._logger_locks.get(pointer, False)
