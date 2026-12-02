@@ -344,9 +344,11 @@ class WindowsDeviceProcessRecordAPIBackend(_Domain):
 
 
 class WindowsDeviceProcessRecordObservations(WorkerObservations, _Domain):
-    def __init__(self, fallback=None, *, backend=None):
+    def __init__(self, fallback=None, *, backend=None, caller=None):
         self._initialize_domain()
         self.fallback, self.backend = fallback, backend
+        self._caller = caller
+        self._ntdll_modules = set()
         self._runtime = None
         self.records, self._tokens = [], {}
 
@@ -358,6 +360,9 @@ class WindowsDeviceProcessRecordObservations(WorkerObservations, _Domain):
         if name == 'GetModuleHandleA' and len(args) == 1:
             return args != (b'ntdll.dll',)
         if name == 'GetProcAddress' and len(args) == 2:
+            if (self._caller is not None and type(args[0]) is int and args[0] in self._ntdll_modules
+                    and type(args[1]) is bytes and args[1] == b'RtlCaptureStackBackTrace'):
+                return True
             return args[1] != b'NtQueryInformationProcess' and args[0] not in self._modules
         if name == 'MultiByteToWideChar' and len(args) == 6:
             return args[:2] != (65001, 0)
@@ -404,6 +409,10 @@ class WindowsDeviceProcessRecordObservations(WorkerObservations, _Domain):
             raise InputError('process observation requires exact native result and last-error widths')
         self._validate_effects(name, args, result, effects)
         self._track(name, args, result, effects)
+        if name == 'GetModuleHandleA' and result:
+            self._ntdll_modules.add(result)
+            if self._caller is not None:
+                self._caller._observe_ntdll_module(runtime, args[0], result)
         if name == 'GetCommandLineW' and result:
             raw = effects[0][1]
             result = self._token(result, raw)

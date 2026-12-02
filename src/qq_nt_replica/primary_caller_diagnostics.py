@@ -108,10 +108,10 @@ def _buffer(runtime, pointer, capacity):
 
 
 def _window(runtime, observations, api, rbp):
+    from .primary_caller import _scalar
     memory = runtime.memory
     window, output = api(runtime, observations, 'GetForegroundWindow')
-    if output is not None:
-        raise InputError('GetForegroundWindow has no output buffer')
+    _scalar('GetForegroundWindow', window, output)
     title, kind, rectangle, cursor, process = rbp + 0x480, rbp - 0x40, rbp + 0x360, rbp + 0x370, rbp + 0x5EC
     memory.write(title, bytes(260), source='1CF7090.window_title_zero')
     memory.write(kind, bytes(260), source='1CF70A1.window_class_zero')
@@ -124,8 +124,7 @@ def _window(runtime, observations, api, rbp):
         result, output = api(runtime, observations, 'GetWindowRect', window)
         _effects(runtime, rectangle, output, 16, 'GetWindowRect')
         visible, output = api(runtime, observations, 'IsWindowVisible', window)
-        if output is not None:
-            raise InputError('IsWindowVisible has no output buffer')
+        _scalar('IsWindowVisible', visible, output)
         result, output = api(runtime, observations, 'GetWindowThreadProcessId', window)
         if type(output) is int:
             if not 0 <= output <= 0xFFFFFFFF:
@@ -134,8 +133,7 @@ def _window(runtime, observations, api, rbp):
         if output is not None:
             _effects(runtime, process, output, 4, 'GetWindowThreadProcessId')
     current, output = api(runtime, observations, 'GetCurrentProcessId')
-    if output is not None:
-        raise InputError('GetCurrentProcessId has no output buffer')
+    _scalar('GetCurrentProcessId', current, output)
     result, output = api(runtime, observations, 'GetCursorPos')
     _effects(runtime, cursor, output, 8, 'GetCursorPos')
     left, top, right, bottom = struct.unpack('<4i', memory.read(rectangle, 16))

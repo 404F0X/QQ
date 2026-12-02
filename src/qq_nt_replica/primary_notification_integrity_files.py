@@ -115,7 +115,10 @@ def _key(runtime):
         memory.store(base + 0x6D88ED8, pointer + len(raw), 8, source='35B1328.integrity_key_capacity')
         memory.write(pointer, raw, source='35B133F.integrity_key_copy')
         memory.store(base + 0x6D88ED0, pointer + len(raw), 8, source='35B1344.integrity_key_end')
-        _invoke(runtime, 0x3E680B4, base + 0x35BDB60)
+        registration = _invoke(runtime, 0x3E680B4, base + 0x35BDB60)
+        backend = getattr(runtime, '_custom_allocator_backend', None)
+        if registration == 0 and backend is not None:
+            backend.publish_integrity_key(pointer)
     pointer = memory.load(base + 0x6D88EC8, 8)
     if (not pointer or memory.load(base + 0x6D88ED0, 8) != pointer + len(raw) or
             memory.load(base + 0x6D88ED8, 8) != pointer + len(raw) or memory.read(pointer, len(raw)) != raw):

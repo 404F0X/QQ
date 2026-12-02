@@ -384,7 +384,7 @@ class WindowsSigner:
             refresh = WindowsWorkerObservations(provider)
             files = WindowsDeviceFileObservations(self._storage_root, refresh,
                 allow_source_cache_write=self._allow_source_cache_write)
-            process_records = WindowsDeviceProcessRecordObservations(files)
+            process_records = WindowsDeviceProcessRecordObservations(files, caller=caller)
             hardware = WindowsDeviceHardwareObservations(process_records)
             system_records = WindowsSystemRecordObservations(hardware,
                 allow_qqprotect_registry=self._allow_qqprotect_registry)

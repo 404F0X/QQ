@@ -59,6 +59,16 @@ def _api(runtime, observations, name, *arguments):
     return observations.take(runtime, name, arguments)
 
 
+def _scalar(name, result, effects):
+    widths = {'GetModuleHandleA': 64, 'GetProcAddress': 64, 'GetLastError': 32,
+              'GetForegroundWindow': 64, 'IsWindowVisible': 32, 'GetCurrentProcessId': 32}
+    if name not in widths or type(result) is not int or not 0 <= result < 1 << widths[name]:
+        raise InputError(name + ' requires its exact unsigned scalar width')
+    if effects is not None and not (type(effects) is bytes and effects == b''):
+        raise InputError(name + ' has no output buffer')
+    return result
+
+
 def _wrapper_scope(runtime, site, arguments):
     binding = getattr(runtime, '_caller_wrapper_binding', None)
     return nullcontext() if binding is None else binding.scope(runtime, site, arguments)
@@ -88,8 +98,7 @@ def _module_allowed(runtime, filename):
 
 def _capture_failure(runtime, observations, kind):
     error, effects = _api(runtime, observations, 'GetLastError')
-    if effects is not None:
-        raise InputError('GetLastError has no output buffer')
+    _scalar('GetLastError', error, effects)
     return None, error & 0xFFFFFFFF, kind
 
 
@@ -155,13 +164,11 @@ def prepare(runtime, command, observations):
             _invoke(runtime, 0x1BF8090, 0, 0, 1, 0)
         if not memory.load(base + 0x6751B48, 4):
             module, effects = _api(runtime, observations, 'GetModuleHandleA', b'ntdll.dll')
-            if effects is not None:
-                raise InputError('caller named module lookup has no output buffer')
+            _scalar('GetModuleHandleA', module, effects)
             capture = 0
             if module:
                 capture, effects = _api(runtime, observations, 'GetProcAddress', module, b'RtlCaptureStackBackTrace')
-                if effects is not None:
-                    raise InputError('caller named procedure lookup has no output buffer')
+                _scalar('GetProcAddress', capture, effects)
                 memory.store(base + 0x6751B40, capture, 8, source='BA2C54.caller_capture_export')
             memory.store(base + 0x6751B48, 1, 4, source='BA2AA5.caller_capture_resolved')
         capture = memory.load(base + 0x6751B40, 8)

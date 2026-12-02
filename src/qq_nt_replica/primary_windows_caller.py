@@ -39,6 +39,7 @@ class WindowsCallerObservations(WorkerObservations):
         self._lookup = False
         self._terminal = False
         self._modules = set()
+        self._ntdll_modules = set()
         self._exports = set()
         self._addresses = set()
         self._windows = set()
@@ -116,6 +117,13 @@ class WindowsCallerObservations(WorkerObservations):
         elif self._runtime is not runtime:
             raise InputError('Windows caller provider is bound to one runtime')
 
+    def _observe_ntdll_module(self, runtime, name, handle):
+        self._check(runtime)
+        if type(name) is not bytes or name != b'ntdll.dll':
+            raise InputError('caller requires the exact named ntdll observation')
+        self._host(handle)
+        self._ntdll_modules.add(handle)
+
     def _capture(self, address):
         snapshot = self._backend.capture(address)
         if (snapshot.process_id, snapshot.thread_id) != self._identity:
@@ -156,7 +164,7 @@ class WindowsCallerObservations(WorkerObservations):
             return self._last_error, None
         if name == 'GetModuleHandleA' and args != (b'ntdll.dll',):
             raise InputError('caller resolver only requests ntdll.dll')
-        if name == 'GetProcAddress' and (args[0] not in self._modules or args[1] != b'RtlCaptureStackBackTrace'):
+        if name == 'GetProcAddress' and (type(args[0]) is not int or args[0] not in self._ntdll_modules or type(args[1]) is not bytes or args[1] != b'RtlCaptureStackBackTrace'):
             raise InputError('caller export resolution requires the observed ntdll handle')
         if name == 'RtlCaptureStackBackTrace':
             if args[0] not in self._exports or args[1:] != (0, 2):
@@ -206,9 +214,13 @@ class WindowsCallerObservations(WorkerObservations):
         result, effects, error = self._backend.request(name, args)
         if type(error) is not int or not 0 <= error <= 0xFFFFFFFF:
             raise InputError('native backend must return its immediately captured last-error DWORD')
+        if name in ('GetModuleHandleA', 'GetProcAddress', 'GetForegroundWindow', 'IsWindowVisible', 'GetCurrentProcessId'):
+            from .primary_caller import _scalar
+            _scalar(name, result, effects)
         self._last_error = error
         self._last_error_origin = (name, len(self.records))
         if name == 'GetModuleHandleA' and result:
+            self._observe_ntdll_module(self._runtime, args[0], result)
             self._host(result)
             self._modules.add(result)
         if name == 'GetProcAddress' and result:

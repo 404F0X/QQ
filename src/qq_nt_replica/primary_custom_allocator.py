@@ -204,6 +204,99 @@ def _adapter_cache_free(runtime, pointer, upper_record):
 
 
 @dataclass(frozen=True)
+class _IntegrityKeyLifetime:
+    # A published source object outlives its allocating worker. Keep the original
+    # records (including allocating thread) and backing identities unchanged.
+    runtime: object
+    selector: object
+    epoch: object
+    issuer: object
+    owner: object
+    registrar: object
+    exit_record: object
+    header: tuple
+    backing: object
+    upper_record: tuple
+    storage_record: object
+
+
+def _integrity_key_free(runtime, pointer, upper_record):
+    from .primary_notification_integrity_files import invoke
+    from .primary_notification_integrity_codec import public_key
+    from .primary_host_services import GuestExitRegistrar, _ExecutionLease
+    from .primary_sign_lifecycle import _CloseDirectOwner
+    from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+    from .primary_windows_signer import WindowsSigner
+    backend=runtime._custom_allocator_backend
+    region,size,epoch,thread,family=upper_record
+    lifetime=getattr(region,'_integrity_key_lifetime',None)
+    issuer=getattr(runtime,'_primary_allocator_issuer',None)
+    if (type(lifetime) is not _IntegrityKeyLifetime or lifetime.runtime is not runtime or
+            lifetime.selector is not backend.source or lifetime.epoch is not epoch or
+            epoch is not backend.source.epoch or lifetime.upper_record is not upper_record or
+            backend.records.get(pointer) is not upper_record or size!=len(public_key()[0]) or
+            type(issuer) is not WindowsAllocatorIssuer or lifetime.issuer is not issuer or
+            issuer.owner is not lifetime.owner or issuer.registrar is not lifetime.registrar):
+        raise CustomDomainUnsupported('unproved integrity key lifetime')
+    issuer.validate()
+    owner,registrar=lifetime.owner,lifetime.registrar
+    close=getattr(runtime,'_primary_close_direct_owner',None)
+    lease=registrar.current_lease()
+    if (type(owner) is not WindowsSigner or owner._thread!=threading.get_native_id() or
+            type(registrar) is not GuestExitRegistrar or registrar._runtime is not runtime or
+            registrar._lifecycle!='closing' or type(lease) is not _ExecutionLease or
+            lease.registrar is not registrar or not lease.closing or not lease.active or
+            lease.suspended or lease.thread_id!=owner._thread or
+            type(close) is not _CloseDirectOwner or close.runtime is not runtime or
+            close.signer is not backend.signer or close.windows is not owner or
+            close.registrar is not registrar or not close.valid()):
+        raise CustomDomainUnsupported('integrity key lacks its creator close lease')
+    record=lifetime.exit_record
+    if (record.address!=runtime.image_base+0x35BDB60 or record.status!='invoking' or
+            sum(item is record for item in registrar._records)!=1):
+        raise CustomDomainUnsupported('integrity key lacks its invoking exit record')
+    # Use the actual registrar loop local and ordered source destructor frames;
+    # an invoking flag or a direct call to B75029 alone does not grant ownership.
+    frame=sys._getframe(1)
+    for code,key,value in ((invoke.__code__,'runtime',runtime),
+                           (GuestExitRegistrar.close.__code__,'self',registrar)):
+        while frame is not None and frame.f_code is not code:frame=frame.f_back
+        if frame is None or (frame.f_locals.get(key)!=value if key=='node' else frame.f_locals.get(key) is not value):
+            raise CustomDomainUnsupported('integrity key requires its source destructor')
+        if code is invoke.__code__ and frame.f_locals.get('rva')!=0x35BDB60:
+            raise CustomDomainUnsupported('integrity key requires its source callback')
+        if code is GuestExitRegistrar.close.__code__ and frame.f_locals.get('record') is not record:
+            raise CustomDomainUnsupported('integrity key has another exit invocation')
+        frame=frame.f_back
+    frame=sys._getframe(1)
+    while frame is not None and frame.f_code is not _CustomBackend._dispatch.__code__:frame=frame.f_back
+    if (frame is None or frame.f_locals.get('self') is not backend or
+            frame.f_locals.get('rva')!=0xB75029 or tuple(frame.f_locals.get('values',()))!=(pointer,)):
+        raise CustomDomainUnsupported('integrity key requires source upper delete')
+    from .primary_notification_integrity_codec import public_key
+    memory=runtime.memory;head=runtime.image_base+0x6D88EC8
+    header,offset,backing=lifetime.header
+    actual,observed=memory._span(head,24)
+    if actual is not header or observed!=offset or header.data is not backing:
+        raise InputError('integrity key descriptor backing changed')
+    actual,offset=memory._span(pointer,size)
+    if (actual is not region or offset or region.address!=pointer or region.data is not lifetime.backing or
+            len(region.data)!=size or memory.load(head,8)!=pointer or memory.load(head+8,8)!=pointer or
+            memory.load(head+16,8)!=pointer+size or not memory.load(runtime.image_base+0x6D88EE0,4)&1 or
+            memory.read(pointer,size)!=public_key()[0]):
+        raise InputError('integrity key published vector/backing changed')
+    if family=='CUSTOM':
+        lower=backend.storage.live.get(pointer)
+        if (lower is not lifetime.storage_record or lower is None or lower[:4]!=upper_record[:4] or
+                lower[4:]!=(0xB75000,0)):
+            raise InputError('integrity key custom ownership changed')
+        backend.storage._validate()
+    elif family!='CRT' or lifetime.storage_record is not None:
+        raise InputError('integrity key allocation family changed')
+    memory._assert_no_native_pin(pointer,size)
+
+
+@dataclass(frozen=True)
 class _RecordTreeLifetime:
     runtime: object
     selector: object
@@ -506,6 +599,10 @@ def _pending_payload_free(runtime,pointer,upper_record):
 
 def _cross_thread_free(runtime,pointer,upper_record):
     region=upper_record[0]
+    if getattr(region,'_integrity_key_lifetime',None) is not None:
+        if any(getattr(region,name,None) is not None for name in ('_adapter_cache_lifetime','_record_tree_lifetime','_pending_payload_lifetime')):
+            raise CustomDomainUnsupported('ambiguous integrity key lifetime')
+        return _integrity_key_free(runtime,pointer,upper_record)
     pending=getattr(region,'_pending_payload_lifetime',None)
     if pending is not None:
         if (type(pending) is not _PendingPayloadLifetime or
@@ -687,6 +784,61 @@ class _CustomBackend:
             if len({id(region) for region,life in pending})!=len(pending):
                 raise InputError('pending payload String allocations alias')
             for region,life in pending:region._pending_payload_lifetime=life
+        finally:self.operation.release()
+
+    def publish_integrity_key(self,pointer):
+        from .primary_notification_integrity_files import _key
+        from .primary_notification_integrity_codec import public_key
+        from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+        from .primary_host_services import GuestExitRegistrar, _ExitRecord
+        from .primary_windows_signer import WindowsSigner
+        issuer=getattr(self.runtime,'_primary_allocator_issuer',None)
+        # Synthetic allocator tests retain their original thread-bound ownership.
+        if type(issuer) is not WindowsAllocatorIssuer:return
+        frame=sys._getframe(1);runtime=self.runtime;memory=runtime.memory;head=runtime.image_base+0x6D88EC8
+        if (frame.f_code is not _key.__code__ or frame.f_locals.get('runtime') is not runtime or
+                frame.f_locals.get('pointer')!=pointer or frame.f_locals.get('registration')!=0 or
+                runtime._custom_allocator_backend is not self):
+            raise InputError('integrity key requires its actual new source publication')
+        if not self.operation.acquire(False):raise CustomDomainUnsupported('concurrent adapter cache publication')
+        try:
+            if self.closed:raise InputError('upper allocator backend is retired')
+            issuer.validate()
+            owner,registrar=issuer.owner,issuer.registrar
+            if (type(owner) is not WindowsSigner or owner._signer is not self.signer or
+                    type(registrar) is not GuestExitRegistrar or registrar._runtime is not runtime or
+                    not registrar._bound or registrar._lifecycle!='open'):
+                raise InputError('integrity key lost its source owner')
+            matches=[item for item in registrar._records if item.address==runtime.image_base+0x35BDB60]
+            if len(matches)!=1 or type(matches[0]) is not _ExitRecord or matches[0].status!='pending':
+                raise InputError('integrity key lacks its unique pending source destructor')
+            record=self.records.get(pointer)
+            if record is None:raise InputError('integrity key requires upper allocation ownership')
+            region,size,epoch,thread,family=record
+            actual,offset=memory._span(pointer,size)
+            header,header_offset=memory._span(head,24)
+            lease=registrar.current_lease()
+            if (lease is None or not lease.active or lease.suspended or lease.closing or
+                    lease.registrar is not registrar or lease.thread_id!=threading.get_native_id() or
+                    size!=len(public_key()[0]) or actual is not region or offset or region.address!=pointer or
+                    len(region.data)!=size or epoch is not self.source.epoch or thread!=threading.get_ident() or
+                    getattr(region,'_integrity_key_lifetime',None) is not None or
+                    memory.load(head,8)!=pointer or memory.load(head+8,8)!=pointer+size or
+                    memory.load(head+16,8)!=pointer+size or memory.read(pointer,size)!=public_key()[0] or
+                    not memory.load(runtime.image_base+0x6D88EE0,4)&1 or
+                    (family=='CRT') is not issuer.choose(runtime)):
+                raise InputError('integrity key publication/backing/family changed')
+            lower=self.storage.live.get(pointer)
+            if family=='CUSTOM':
+                self.storage._validate()
+                if lower is None or lower[:4]!=record[:4] or lower[4:]!=(0xB75000,0):
+                    raise InputError('integrity key requires matching custom source allocation')
+            elif family!='CRT' or lower is not None:raise InputError('integrity key allocation family changed')
+            memory._assert_no_native_pin(pointer,size)
+            # Both layers reference this same region; attach only after every
+            # upper/lower publication check succeeds, without rewriting records.
+            region._integrity_key_lifetime=_IntegrityKeyLifetime(runtime,self.source,epoch,issuer,owner,registrar,
+                matches[0],(header,header_offset,header.data),region.data,record,lower)
         finally:self.operation.release()
 
     def publish_adapter_cache_node(self,pointer):
