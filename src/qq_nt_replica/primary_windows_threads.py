@@ -1924,7 +1924,7 @@ class WindowsSDKThreadService(WorkerObservations):
                 with self._execution_scope():
                     with self._registrar.operation(token=self._close_token):
                         if row.get('host_failure') is not None:
-                            raise PrimarySemanticUnavailable('caller drain retains worker failure')
+                            raise PrimarySemanticUnavailable('caller drain retains worker failure') from row.get('_host_exception')
                         if row['state'] in ('returned', 'joined', 'retired'):
                             break
                         progress = row.setdefault('_caller_progress', threading.Event())

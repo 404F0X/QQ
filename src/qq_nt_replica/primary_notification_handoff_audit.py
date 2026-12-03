@@ -184,6 +184,9 @@ def notification_handoff_audit(runtime):
 def handoff_audit(runtime):
     from .primary_request_audit_scope import device_handoff_audit
     scope = runtime.__dict__.get('_primary_direct_scope')
+    if runtime.__dict__.get('_primary_online_producer') is not None:
+        from .primary_request_audit_scope import online_handoff_audit
+        return online_handoff_audit(runtime)
     if scope is not None and getattr(scope, 'heartbeat_owner', None) is not None:
         from .primary_request_audit_scope import heartbeat_handoff_audit
         return heartbeat_handoff_audit(runtime)

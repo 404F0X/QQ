@@ -150,6 +150,18 @@ class SerializedTicketBindingTests(unittest.TestCase):
                 service._issue_ticket(row, 'drain')
         self.assertNotIn('_ticket', row)
 
+    def test_caller_drain_preserves_stored_original_failure_cause(self):
+        service, row = self.fixture()
+        original = RuntimeError('original-online-audit')
+        row['_caller_mode1_port'] = object()
+        row['host_failure'] = type(original).__name__
+        row['_host_exception'] = original
+        with self.assertRaisesRegex(Exception, 'caller drain retains worker failure') as caught:
+            service._drain_secondary(row, consume=True)
+        self.assertIs(caught.exception.__cause__, original)
+        self.assertFalse(service._execution.locked())
+        self.assertIsNone(service._execution_tid)
+
     def test_close_mints_before_suspend_and_waits_unlocked(self):
         from contextlib import contextmanager
         service, row = self.fixture()

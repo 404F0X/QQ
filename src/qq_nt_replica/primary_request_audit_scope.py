@@ -3,6 +3,7 @@ from threading import get_ident
 from types import SimpleNamespace
 import sys
 
+from .primary_logger import _String
 from .errors import InputError
 from .primary_vm import PrimarySemanticUnavailable
 
@@ -472,3 +473,83 @@ def heartbeat_handoff_audit(runtime):
             scope._request_audit = None
         elif sys.exception() is None:
             raise PrimarySemanticUnavailable('heartbeat handoff audit was replaced')
+
+
+class _OnlineHandoffAuditClaim(_RequestAuditClaim):
+    _arguments = (1, 61, 1, 0)
+    _seed_flag = 0
+
+    def __init__(self, scope, source, producer, factory):
+        if factory is not _FACTORY:
+            raise InputError('online handoff audit requires its canonical factory')
+        self.scope, self.runtime, self.owner = scope, scope.runtime, scope.secondary_owner
+        self.source, self.producer = source, producer
+        self.completion = self.public = None
+        self.thread, self.generation, self.serial = get_ident(), self.runtime._main_generation, self.owner.serial
+        self.active, self.stage, self.status_completed, self.material_used = True, 'created', False, False
+        self.write_start = None
+        self.status_wrapper_seen = self.material_wrapper_completed = False
+        self.material_wrapper = None
+
+    def valid(self):
+        from .primary_caller_queue import _online_producer
+        from .primary_worker_handoff import handoff
+        from .primary_client_configuration_scope import _frame
+        try:
+            producer = _online_producer(self.runtime)
+        except PrimarySemanticUnavailable:
+            return False
+        source = _frame(handoff.__code__, self.runtime)
+        if (not self.active or get_ident() != self.thread or producer is not self.producer or
+                self.scope._request_audit is not self or self.owner.serial != self.serial or
+                self.runtime._main_generation != self.generation or source is not self.source or source is None):
+            return False
+        from .primary_caller_diagnostics import submit_cached
+        submit = _frame(submit_cached.__code__, self.runtime)
+        if submit is None or submit.f_back is not producer['source']:
+            return False
+        actual = source.f_locals
+        sent = submit.f_locals
+        m, base = self.runtime.memory, self.runtime.image_base
+        values = tuple(actual.get(k) for k in ('receiver','tag','pointer','count','function','metadata','mode'))
+        serialized = _String.read(self.runtime, sent['output'])
+        ptr = serialized.get(16,8) if serialized.get(0,1)&1 else sent['output']+1
+        region, off = m._span(actual['frame'],0x178)
+        callback = m.load(actual['function']+32,8)
+        return (values == (base+0x6751AB8,sent['rbp']-0x40,ptr,len(serialized.value()),sent['copied_callback'],sent['columns'],1) and
+                region.name=='1CE6920.device_handoff_frame' and not off and actual['rbp']==region.address+0x80 and
+                callback and m.load(callback,8)==base+0x414B5E8 and
+                m.load(callback+8,8)==producer['manager'])
+
+    def setting(self, carrier, rva, cells, *, completed):
+        from .primary_notification_handoff_audit import _NotificationHandoffAuditClaim
+        return _NotificationHandoffAuditClaim.setting(self,carrier,rva,cells,completed=completed)
+
+    def program(self, name):
+        from .primary_notification_handoff_audit import _NotificationHandoffAuditClaim
+        return _NotificationHandoffAuditClaim.program(self,name)
+
+
+@contextmanager
+def online_handoff_audit(runtime):
+    from .primary_caller_queue import _online_producer
+    from .primary_worker_handoff import handoff
+    producer = _online_producer(runtime)
+    scope = producer['scope']
+    source = sys._getframe(2)
+    if (source.f_code is not handoff.__code__ or producer['audit'] is not None or
+            scope._request_audit is not None or scope._status_host is not None or scope._audit is not None or runtime._program_calls):
+        raise PrimarySemanticUnavailable('online handoff audit requires its original consumer call')
+    claim = _OnlineHandoffAuditClaim(scope,source,producer,_FACTORY)
+    producer['audit'] = scope._request_audit = claim
+    try:
+        claim.require()
+        yield claim
+        claim.require()
+        if claim.stage != 'complete' or not claim.status_completed:
+            raise PrimarySemanticUnavailable('online handoff audit did not complete its source pair')
+    finally:
+        claim.active = False
+        claim.source = None
+        if scope._request_audit is claim:
+            scope._request_audit = None

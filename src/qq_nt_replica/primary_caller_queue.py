@@ -213,7 +213,8 @@ def consume(runtime, manager, head):
     memory.write(metadata, bytes(48), source='1D01D13.online_consumer_metadata')
     _String.read(runtime, rbp + 0xE8).clone().write_to(metadata)
     _String.read(runtime, rbp + 0xD0).clone().write_to(metadata + 24)
-    submit_cached(runtime, base + 0x67519B8, cache, metadata, function)
+    with _online_window(runtime, manager, head, frame, rbp):
+        submit_cached(runtime, base + 0x67519B8, cache, metadata, function)
     for address in (metadata + 24, metadata, rbp + 0xE8, rbp + 0xD0):
         _String.read(runtime, address).destroy()
     clear(runtime, first_list)
@@ -256,7 +257,7 @@ def relay(runtime, head, record, notify):
     runtime.memory.unmap(frame)
 
 
-def admit(runtime, task, record):
+def admit(runtime, task, record, *, _consume_record=True):
     memory = runtime.memory
     frame, rbp = _frame(runtime, 0x90, '1CFEC10.caller_online_queue_admit_frame')
     previous = memory.load(task + 0xF8, 1)
@@ -267,7 +268,8 @@ def admit(runtime, task, record):
     temporary = rbp - (0x30 if notify else 0x58)
     _clone(runtime, temporary, record)
     relay(runtime, task + 96, temporary, notify)
-    _destroy(runtime, record)
+    if _consume_record:
+        _destroy(runtime, record)
     memory.unmap(frame)
 
 
@@ -316,8 +318,224 @@ def enqueue(runtime, manager, scene, event, columns):
     memory.unmap(frame)
 
 
+
+
+from contextlib import contextmanager
+import sys
+
+
+@contextmanager
+def _online_window(runtime, manager, head, frame, rbp):
+    if getattr(runtime, 'primary_backend', 'reference') != 'direct':
+        yield None
+        return
+    from .primary_direct_scopes import PrimaryDirectScope
+    scope = runtime.__dict__.get('_primary_direct_scope')
+    source = sys._getframe(2)
+    if (type(scope) is not PrimaryDirectScope or not scope._valid_secondary() or source.f_code is not consume.__code__ or
+            source.f_locals.get('runtime') is not runtime or source.f_locals.get('manager') != manager or
+            source.f_locals.get('head') != head or runtime.__dict__.get('_primary_online_producer') is not None):
+        raise PrimarySemanticUnavailable('online handoff requires its actual secondary consumer')
+    owner = scope.secondary_owner
+    entry = runtime.worker_entry_states.get(owner.row['task'])
+    if (entry is None or entry.local_list != head or not entry.call_pending or
+            entry.target != runtime.image_base + 0x1D04120 or
+            runtime.memory.load(owner.row['task'] + 0xB8, 8) != entry.active or
+            runtime.memory.load(entry.active + 16, 8) != manager):
+        raise PrimarySemanticUnavailable('online handoff lost its actual manager/batch')
+    region, offset = runtime.memory._span(frame, 0x218)
+    if offset or region.name != '1D019D0.caller_online_consume_frame' or rbp != frame + 0x80:
+        raise PrimarySemanticUnavailable('online handoff lost its original consumer frame')
+    producer = dict(owner=owner, source=source, manager=manager, head=head, frame=frame, rbp=rbp,
+                    region=region, entry=entry, serial=owner.serial, active=True, returned=False, failure=None,
+                    audit=None, scope=scope)
+    runtime._primary_online_producer = producer
+    try:
+        yield producer
+        producer['returned'] = True
+    except BaseException as error:
+        producer['failure'] = error
+        raise
+    finally:
+        producer['active'] = False
+        producer['source'] = None
+        if runtime.__dict__.get('_primary_online_producer') is producer:
+            del runtime._primary_online_producer
+        else:
+            raise PrimarySemanticUnavailable('online handoff producer ownership changed')
+
+
+def _online_producer(runtime):
+    producer = runtime.__dict__.get('_primary_online_producer')
+    if producer is None or not producer['active'] or producer['failure'] is not None:
+        raise PrimarySemanticUnavailable('online sender lacks its running consumer')
+    owner, source, scope = producer['owner'], producer['source'], producer['scope']
+    frame = sys._getframe(1)
+    while frame is not None and frame is not source:
+        frame = frame.f_back
+    if (frame is None or source.f_code is not consume.__code__ or not scope._valid_secondary() or
+            scope.secondary_owner is not owner or not owner.valid() or owner.serial != producer['serial'] or
+            runtime.__dict__.get('_primary_direct_scope') is not scope or
+            source.f_locals.get('manager') != producer['manager'] or source.f_locals.get('head') != producer['head']):
+        raise PrimarySemanticUnavailable('online sender lost its original consumer scope')
+    return producer
+
+
+def _online_idle(producer, host):
+    owner = producer['owner']
+    service, runtime, row = owner.service, owner.runtime, owner.row
+    entry = producer['entry']
+    if (producer['active'] or not producer['returned'] or producer['failure'] is not None or
+            host._threads is not service or host._registrar is not service._registrar or
+            host._signer.runtime is not runtime or host._state != 'open' or host._busy or host._signer.failed or
+            service._closed or service._closing or service._failure is not None or
+            service._active_owner or service._execution.locked() or service._execution_tid is not None or
+            runtime._active_main is not None or runtime._active_failed or runtime._execute_depth or runtime._program_calls or
+            runtime.__dict__.get('_primary_direct_scope') is not None or
+            owner.serial != producer['serial'] or row.get('_direct_secondary_serial') != owner.serial or
+            row.get('host_failure') is not None or row.get('handle_closed') or
+            row.get('state') != 'caller_mode1_waiting' or
+            runtime.worker_entry_states.get(row['task']) is not entry or entry.call_pending or
+            entry.local_list != producer['head'] or entry.failure is not None):
+        raise PrimarySemanticUnavailable('online pending sender has not returned to its idle original worker')
+
+def online_callback(runtime, capture, pointer, count, success, error):
+    # 1D029C0 is the pointer-valued std::function adapter.
+    m = runtime.memory
+    return online_result(runtime, capture + 8, m.load(pointer, 8), m.load(count, 4),
+                         m.load(success, 1), m.load(error, 4))
+
+
+def online_result(runtime, context, pointer, count, success, error):
+    from .primary_logger import log
+    from .primary_caller_online import _SOURCE
+    frame, _ = _frame(runtime, 24, '1D02A60.online_result_list')
+    try:
+        _initialize_list(runtime, frame)
+        if success & 0xff:
+            _clone_list(runtime, frame, context + 8)
+            try:
+                online_success(runtime, runtime.memory.load(context, 8), frame)
+            finally:
+                clear(runtime, frame)
+        else:
+            log(runtime, _SOURCE, 0xD7, b'QSec_Channel report error!ret_code:%d',
+                b'[FGESDK]', 2, error & 0xffffffff)
+            _clone_list(runtime, frame, context + 8)
+            online_failure(runtime, runtime.memory.load(context, 8), frame)
+    finally:
+        # Both branch functions leave the input list empty on normal return.
+        clear(runtime, frame)
+        runtime.memory.unmap(frame)
+
+
+class _OnlineKeyTree:
+    def __init__(self, runtime, address):
+        from .primary_logger import _Tree
+        self.tree = _Tree(runtime, address)
+        self.runtime, self.address = runtime, address
+        m = runtime.memory
+        m.store(address, address + 8, 8, source='1D03D00.empty_key_tree')
+        m.write(address + 8, bytes(16), source='1D03D00.empty_key_tree')
+
+    def insert(self, value):
+        m, address, tree = self.runtime.memory, self.address, self.tree
+        parent = slot = address + 8
+        node = m.load(slot, 8)
+        raw = value.value()
+        while node:
+            present = _String.read(self.runtime, node + 32).value()
+            if raw == present:
+                return
+            parent, slot = node, node + (0 if raw < present else 8)
+            node = m.load(slot, 8)
+        node = _invoke(self.runtime, 0xB75000, 56)
+        try:
+            value.clone().write_to(node + 32)
+        except BaseException:
+            _invoke(self.runtime, 0xB75029, node)
+            raise
+        m.write(node, bytes(16), source='1D03D00.key_children')
+        m.store(node + 16, parent, 8, source='1D03D00.key_parent')
+        m.store(slot, node, 8, source='1D03D00.key_link')
+        begin = m.load(address, 8)
+        if m.load(begin, 8):
+            m.store(address, m.load(begin, 8), 8, source='1D03D00.key_begin')
+        tree.balance(m.load(address + 8, 8), node)
+        m.store(address + 16, m.load(address + 16, 8) + 1, 8, source='1D03D00.key_count')
+
+    def destroy(self):
+        for node in reversed(list(self.tree.nodes())):
+            _String.read(self.runtime, node + 32).destroy()
+            _invoke(self.runtime, 0xB75029, node)
+
+
+def online_success(runtime, manager, head):
+    frame, _ = _frame(runtime, 64, '1D03D00.online_success_frame')
+    tree = _OnlineKeyTree(runtime, frame)
+    try:
+        for node in _nodes(runtime, head):
+            # Preserve the original temporary record clone and its upper ownership.
+            _clone(runtime, frame + 24, node + 16)
+            try:
+                key = _String.read(runtime, manager).clone()
+                try:
+                    _append(key, str(runtime.memory.load(node + 16, 4, signed=True)).encode('ascii'))
+                    tree.insert(key)
+                finally:
+                    key.destroy()
+            finally:
+                _destroy(runtime, frame + 24)
+        _invoke(runtime, 0x1BE5BC0, frame)
+    finally:
+        tree.destroy()
+        runtime.memory.unmap(frame)
+
+
+def online_failure(runtime, manager, head):
+    from .primary_logger import log
+    from .primary_caller_online import _SOURCE
+    frame, _ = _frame(runtime, 80, '1D03080.online_failure_frame')
+    retain_frame = False
+    def destroy_owned(address):
+        nonlocal retain_frame
+        primary = sys.exception()
+        try:
+            _destroy(runtime, address)
+        except BaseException as cleanup:
+            retain_frame = True
+            if primary is None:
+                raise
+            primary.add_note(f'online retry record cleanup failed at {address:#x}; descriptor frame {frame:#x} retained: {cleanup!r}')
+    try:
+        for node in _nodes(runtime, head):
+            _clone(runtime, frame, node + 16)
+            try:
+                attempts = runtime.memory.load(frame + 32, 4, signed=True)
+                if attempts <= 3:
+                    attempts = (attempts + 1) & 0xffffffff
+                    runtime.memory.store(frame + 32, attempts, 4, source='1D03197.online_retry_increment')
+                    log(runtime, _SOURCE, 0xBE, b'QSec_Channel report retry!,%d', b'[FGESDK]', 2, attempts)
+                    _clone(runtime, frame + 40, frame)
+                    # Borrow this second copy during admit; keep its one destructor
+                    # here on both return and error, rather than guessing transfer.
+                    try:
+                        admit(runtime, runtime.memory.load(manager + 0xC0, 8), frame + 40,
+                              _consume_record=False)
+                    finally:
+                        destroy_owned(frame + 40)
+                else:
+                    log(runtime, _SOURCE, 0xC1, b'QSec_Channel report error! retry 3 times!', b'[FGESDK]', 2)
+            finally:
+                destroy_owned(frame)
+        clear(runtime, head)
+    finally:
+        if not retain_frame:
+            runtime.memory.unmap(frame)
+
 def invoke(runtime, rva, values):
-    handlers = {0x1CFC560: (enqueue, 4), 0x1CFBA20: (restore, 1), 0x1CFFCF0: (persist, 2),
+    handlers = {0x1D029C0: (online_callback, 5), 0x1D02A60: (online_result, 5),
+                0x1D03080: (online_failure, 2), 0x1D03D00: (online_success, 2), 0x1CFC560: (enqueue, 4), 0x1CFBA20: (restore, 1), 0x1CFFCF0: (persist, 2),
                 0x1CFFE20: (serialize, 2), 0x1CFEC10: (admit, 2), 0x1CFF2C0: (push, 3),
                 0x1CFFB80: (append_node, 2), 0x1D019D0: (consume, 2), 0xBD48F0: (clear, 1),
                 0x1D02830: (callback_copy, 2), 0x1D028D0: (callback_copy, 1)}

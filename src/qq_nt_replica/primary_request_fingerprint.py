@@ -156,17 +156,21 @@ def execute_program(scope, name, vm):
         device = True
     else:
         device = False
-    if (call is None or not (device or scope._valid_public()) or
+    online = runtime.__dict__.get('_primary_online_producer') is not None
+    if online:
+        scope._require_online_program(name)
+    source_encoding = device or online
+    if (call is None or not (source_encoding or scope._valid_public()) or
             hashlib.sha256(vm.program.raw).hexdigest() != _PROGRAMS[name]):
         raise PrimarySemanticUnavailable('fingerprint reader lacks its genuine public Source operation')
-    if device:
+    if source_encoding:
         region, offset = runtime.memory._span(call['frame'], 144)
         if offset or region.address != call['frame'] or len(region.data) != 144:
             raise PrimarySemanticUnavailable('device fingerprint lost its original request locals')
     if name == 'request-fingerprint':
         expected = (call['frame'], 32, call['frame'] + 16, 32, call['frame'] + 104)
         if (runtime._program_calls[-1]['arguments'] != expected or
-                device and runtime._program_calls[-1]['hosts'] != PARENT_HOSTS):
+                source_encoding and runtime._program_calls[-1]['hosts'] != PARENT_HOSTS):
             raise PrimarySemanticUnavailable('fingerprint reader arguments differ from Source facade')
     else:
         host = _source_locals(PrimaryRuntime.invoke.__code__, runtime, rva=0x1D2C690)
@@ -175,6 +179,6 @@ def execute_program(scope, name, vm):
                 runtime._program_calls[-1]['arguments'] !=
                 tuple(host['vm'].cells.value(index) for index in host['cells']) or
                 runtime._program_calls[-2]['name'] != 'request-fingerprint' or
-                device and runtime._program_calls[-1]['hosts'] != NESTED_HOSTS):
+                source_encoding and runtime._program_calls[-1]['hosts'] != NESTED_HOSTS):
             raise PrimarySemanticUnavailable('nested fingerprint reader lacks its actual parent host call')
     return vm.run(max_steps=1_000_000)

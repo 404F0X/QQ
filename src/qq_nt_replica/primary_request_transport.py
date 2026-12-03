@@ -62,6 +62,9 @@ class PendingRequestSnapshot:
             if type(scheduler) is not HeartbeatScheduler or scheduler.owner is not owner:
                 raise InputError('normal pending request heartbeat owner changed')
             scheduler.validate()
+        elif self._domain == 'online':
+            from .primary_caller_queue import _online_idle
+            _online_idle(self._producer, owner)
         elif self._domain == 'device':
             from .primary_device_request import _completed_sender
             row, state, grant, node = self._device_trace
@@ -97,6 +100,10 @@ class PendingRequestSnapshot:
                     memory.load(base + 0x414A078 + 40, 8) != base + 0x1C40940 or
                     self._callback not in scheduler.callbacks):
                 raise InputError('normal pending request heartbeat callback changed')
+        elif self._domain == 'online':
+            value, ignored = _online_callback_state(runtime, self._callback)
+            if value != self._callback_value:
+                raise InputError('normal pending online callback or captured records changed')
         else:
             device, value, stamp = self._callback_value
             original, original_offset, span, backing = self._device_backing
@@ -113,6 +120,35 @@ class PendingRequestSnapshot:
         return self
 
 
+
+def _online_callback_state(runtime, callback):
+    from .primary_caller_queue import _nodes, _columns
+    m, base = runtime.memory, runtime.image_base
+    if (m.load(callback,8)!=base+0x414B5E8 or
+            m.load(base+0x414B5E8+40,8)!=base+0x1D029C0):
+        raise InputError('normal online callback has a foreign target')
+    regions = []
+    def retain(address,size):
+        region, offset = m._span(address,size)
+        if offset or region.address!=address or len(region.data)!=size:
+            raise InputError('normal online callback requires its original allocation')
+        regions.append((address,region,size,region.data))
+    retain(callback,48)
+    manager=m.load(callback+8,8)
+    manager_region,manager_offset=m._span(manager,1)
+    regions.append((manager_region.address,manager_region,len(manager_region.data),manager_region.data))
+    values=[]
+    for node in _nodes(runtime,callback+16):
+        retain(node,56)
+        begin,end,capacity=(m.load(node+offset,8) for offset in (24,32,40))
+        if begin:
+            retain(begin,capacity-begin)
+            for address in range(begin,end,24):
+                value=_String.read(runtime,address)
+                if value.get(0,1)&1:retain(value.get(16,8),value.get(0,8)&~1)
+        values.append((m.load(node+16,4),tuple(_String.read(runtime,a).value() for a in range(begin,end,24)),m.load(node+48,4)))
+    return (m.load(callback+8,8),tuple(values)),tuple(regions)
+
 def capture_pending_request(runtime, receiver, command, body, sdk_sequence, *, owner=None):
     """Snapshot a heartbeat/device Source pending request inside its send call."""
     from .primary_client_configuration_scope import _frame
@@ -122,7 +158,17 @@ def capture_pending_request(runtime, receiver, command, body, sdk_sequence, *, o
             not 0 <= sdk_sequence <= _U64):
         raise InputError('normal pending request requires actual bytes and SDK sequence')
     scheduler = getattr(runtime, '_feature4_scheduler', None)
-    if runtime.__dict__.get('_primary_device_request_owner') is not None:
+    if runtime.__dict__.get('_primary_online_producer') is not None:
+        from .primary_caller_queue import _online_producer
+        from .primary_windows_signer import WindowsSigner
+        producer = _online_producer(runtime)
+        service = producer['owner'].service
+        if (type(owner) is not WindowsSigner or owner._signer.runtime is not runtime or
+                owner._threads is not service or owner._registrar is not service._registrar or
+                getattr(service._observer_factory,'__self__',None) is not owner):
+            raise InputError('normal online request requires its original Windows owner/service')
+        domain, host = 'online', owner
+    elif runtime.__dict__.get('_primary_device_request_owner') is not None:
         from .primary_device_request import _sending_owner
         from .primary_windows_signer import WindowsSigner
         if (type(owner) is not WindowsSigner or owner._signer.runtime is not runtime or
@@ -200,6 +246,19 @@ def capture_pending_request(runtime, receiver, command, body, sdk_sequence, *, o
             raise InputError('normal request snapshot device clone payload changed')
         region, offset = memory._span(callback_value[0], 1)
         device_backing = region, offset, 1, region.data
+    online_regions = ()
+    if domain == 'online':
+        audit = producer['audit']
+        if audit is None or audit.active or audit.stage != 'complete' or not audit.status_completed:
+            raise InputError('normal online request lacks its completed original handoff audit')
+        function = configured.f_locals.get('function')
+        active = memory.load(function + 32,8) if function else 0
+        if not callback or not active or callback == active:
+            raise InputError('normal online request lacks its retained callback copy')
+        original_value, ignored = _online_callback_state(runtime, active)
+        callback_value, online_regions = _online_callback_state(runtime, callback)
+        if original_value != callback_value or callback_value[0] != producer['manager']:
+            raise InputError('normal online callback copy differs from its actual consumer')
     selector = _String.read(runtime, record + 72).value()
     if len(selector) != 32:
         raise PrimarySemanticUnavailable('normal pending request requires its actual 32-byte request selector')
@@ -209,10 +268,11 @@ def capture_pending_request(runtime, receiver, command, body, sdk_sequence, *, o
     regions = tuple((address, region, size, region.data) for address, size in
                     ((control, 0x28), (node, 0x38), (record, 0xB8), (callback, 0x50 if domain == 'heartbeat' else 48))
                     for region, _ in (memory._span(address, size),))
-    if domain == 'device':
+    regions += online_regions
+    if domain in ('device','online'):
         if runtime._shared_locale_source_epoch is None:
             raise InputError('normal device request requires its stable Source image epoch')
-        for address in (record + 24, record + 48, record + 72, callback + 16):
+        for address in ((record + 24, record + 48, record + 72, callback + 16) if domain == 'device' else (record + 24, record + 48, record + 72)):
             value = _String.read(runtime, address)
             if value.get(0, 1) & 1:
                 pointer, size = value.get(16, 8), value.get(0, 8) & ~1
@@ -935,7 +995,8 @@ def _complete(runtime, receiver, command, pointer, count, success, sequence, err
     target = memory.load(memory.load(active, 8) + 40, 8) if active else 0
     if target not in (base + 0xBDCA30, base + 0x1BF44D0, base + 0x2DF14A0, base + 0x2DE0C10, base + 0x1C51410) and not (
                 memory.load(active, 8) == base + 0x414BB08 and target == base + 0x1D27530) and not (
-                memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940):
+                memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940) and not (
+                memory.load(active, 8) == base + 0x414B5E8 and target == base + 0x1D029C0):
         raise PrimarySemanticUnavailable('request completion business callback is not bound')
     memory.store(rbp + 592, result_pointer, 8, source='request.business_pointer')
     memory.store(rbp + 416, result_count & 0xFFFFFFFF, 4, source='request.business_count')

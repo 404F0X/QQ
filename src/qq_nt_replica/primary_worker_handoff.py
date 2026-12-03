@@ -32,6 +32,24 @@ def _configured(runtime, receiver, tag, pointer, count, function, metadata, mode
     return dispatch(runtime, receiver, record, function, metadata, status, packet, frame, rbp, original_command=tag)
 
 
+
+def _online_callback_allowed(runtime, active, target):
+    m,base=runtime.memory,runtime.image_base
+    if m.load(active,8)!=base+0x414B5E8 or target!=base+0x1D029C0:
+        return False
+    from .primary_caller_queue import _online_producer
+    from .primary_request_transport import _online_callback_state
+    producer=_online_producer(runtime)
+    audit=producer['audit']
+    source=producer['source']
+    function=source.f_locals.get('function')
+    original=m.load(function+32,8) if function else 0
+    if (audit is None or audit.active or audit.stage!='complete' or not audit.status_completed or
+            not original or m.load(active+8,8)!=producer['manager'] or
+            _online_callback_state(runtime,active)[0]!=_online_callback_state(runtime,original)[0]):
+        raise PrimarySemanticUnavailable('online missing-receiver callback lost its original consumer')
+    return True
+
 def handoff(runtime, receiver, tag, pointer, count, function, metadata, mode):
     memory, base = runtime.memory, runtime.image_base
     frame, rbp = _frame(runtime, 0x178, '1CE6920.device_handoff_frame')
@@ -67,7 +85,7 @@ def handoff(runtime, receiver, tag, pointer, count, function, metadata, mode):
         target = memory.load(memory.load(active, 8) + 40, 8)
         if target not in (base + 0xBDCA30, base + 0x1BF44D0, base + 0x2DF14A0, base + 0x2DE0C10, base + 0x1C51410) and not (
                 memory.load(active, 8) == base + 0x414BB08 and target == base + 0x1D27530) and not (
-                memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940):
+                memory.load(active, 8) == base + 0x414A078 and target == base + 0x1C40940) and not _online_callback_allowed(runtime,active,target):
             raise PrimarySemanticUnavailable('1CE6F84 current device response callback target is not bound')
         memory.write(rbp + 0x80, bytes(24), source='1CE6F39.empty_device_transport_reply')
         memory.store(rbp + 0x10, 907, 4, source='1CE6F52.missing_device_transport_error')

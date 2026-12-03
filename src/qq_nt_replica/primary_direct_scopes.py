@@ -478,6 +478,51 @@ class PrimaryDirectScope:
         return (type(owner) is _SDKWorkerOwner and owner.runtime is self.runtime and
                 owner.thread == self.thread == get_ident() and owner.valid())
 
+    def online_handoff_setting(self, carrier, rva, cells, *, completed):
+        from .primary_request_audit_scope import _OnlineHandoffAuditClaim
+        claim = self._request_audit
+        if type(claim) is not _OnlineHandoffAuditClaim or claim.scope is not self:
+            raise PrimarySemanticUnavailable('online material wrapper requires its original handoff claim')
+        claim.setting(carrier,rva,cells,completed=completed)
+
+    def _require_online_program(self, name):
+        from .primary_caller_queue import _online_producer
+        from .primary_request_audit_scope import _OnlineHandoffAuditClaim
+        producer = _online_producer(self.runtime)
+        claim = producer['audit']
+        if self._request_audit is not None:
+            if type(claim) is not _OnlineHandoffAuditClaim or self._request_audit is not claim:
+                raise PrimarySemanticUnavailable('online audit claim changed')
+            claim.program(name)
+            return
+        from .primary_worker_handoff import handoff, _configured
+        from .primary_request_entry import encode, _MaterialState
+        runtime = self.runtime
+        source, configured, encoder = (_source_locals(fn.__code__,runtime) for fn in (handoff,_configured,encode))
+        if (name not in ('sdk-table-init','request-fingerprint','request-fingerprint-nested') or
+                type(claim) is not _OnlineHandoffAuditClaim or claim.active or claim.stage!='complete' or
+                not claim.status_completed or claim.scope is not self or claim.owner is not self.secondary_owner or
+                any(x is None for x in (source,configured,encoder)) or source.get('audit_claim') is not claim or
+                runtime._program_calls is None):
+            raise PrimarySemanticUnavailable('online encoding requires its completed original audit')
+        rbp = source['rbp']
+        state = encoder.get('state')
+        names = ('receiver','tag','pointer','count','function','metadata','mode')
+        if (tuple(source[k] for k in names)!=tuple(configured.get(k) for k in names) or
+                configured.get('frame')!=source['frame'] or configured.get('rbp')!=rbp or
+                type(state) is not _MaterialState or state.runtime is not runtime or state.frame!=encoder.get('frame') or
+                tuple(encoder.get(k) for k in ('output','payload','tag','status','metadata','extra_status')) !=
+                (rbp+0x10,rbp+0x80,source['tag'],rbp+0x34,configured['record']+0x48,rbp+4) or
+                runtime.locks.get(runtime.image_base+0x677D048,0)<1):
+            raise PrimarySemanticUnavailable('online encoding lost its actual handoff/encoder')
+        address,region,size = state.frame_region
+        actual,offset = runtime.memory._span(address,size)
+        expected = ('request-fingerprint',name) if name=='request-fingerprint-nested' else (name,)
+        if (actual is not region or offset or size!=0x448 or len(region.data)!=size or
+                tuple(call['name'] for call in runtime._program_calls)!=expected or
+                runtime._execute_depth!=len(expected) or runtime._execute_thread!=self.thread):
+            raise PrimarySemanticUnavailable('online encoding lost its backing or program parent')
+
     def _valid_secondary(self):
         from .primary_sign_lifecycle import _SecondaryPostfetchOwner
         owner = self.secondary_owner
@@ -1647,8 +1692,11 @@ class PrimaryDirectScope:
                     (name not in ('status-audit', 'material-state') or not handoff_audit or
                      not self._request_audit.valid()))):
                 raise PrimarySemanticUnavailable('device callback does not authorize this program: ' + name)
-        if self.secondary_owner is not None and name not in ('source2583', 'token-setter', 'token-expire'):
-            raise PrimarySemanticUnavailable('secondary postfetch does not authorize this program: ' + name)
+        if self.secondary_owner is not None:
+            if runtime.__dict__.get('_primary_online_producer') is not None:
+                self._require_online_program(name)
+            elif name not in ('source2583', 'token-setter', 'token-expire'):
+                raise PrimarySemanticUnavailable('secondary postfetch does not authorize this program: ' + name)
         if self.worker_owner is not None:
             self._require_worker()
             if name not in ('status-audit', 'material-state'):

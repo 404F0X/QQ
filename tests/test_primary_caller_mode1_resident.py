@@ -508,3 +508,155 @@ class OnlineBatchThunkTests(unittest.TestCase):
             with self.assertRaises(RuntimeError) as caught:
                 invoke(runtime, 0x1D04120, (100, 200))
         self.assertIs(caught.exception, failure)
+
+
+class OnlineCallbackModelTests(unittest.TestCase):
+    def test_real_retained_callback_clone_and_success_delete_keys(self):
+        from test_provider_cache_upper_delete import CacheUpperDelete
+        from qq_nt_replica.primary_caller_queue import (_initialize_list, append_node, callback_copy, clear,
+            online_callback, _destroy)
+        from qq_nt_replica.primary_caller_diagnostics import _Strings
+        from qq_nt_replica.primary_logger import _String
+        from qq_nt_replica.primary_configuration_callbacks import install_image
+        from qq_nt_replica.primary_request_transport import _online_callback_state
+        for crt in (False,True):
+            with self.subTest(crt=crt):
+                r, reg = CacheUpperDelete().fixture(crt,primary_backend='reference')
+                m=r.memory
+                install_image(r)
+                manager=r._operator_new(0xD0)
+                m.write(manager,bytes(0xD0),source='MODEL manager')
+                _String.construct(r,b'MODEL-manager-prefix-long').write_to(manager)
+                original=r._operator_new(48)
+                m.store(original,r.image_base+0x414B5E8,8,source='MODEL callback')
+                m.store(original+8,manager,8,source='MODEL manager')
+                _initialize_list(r,original+16)
+                record=r._operator_new(40)
+                m.store(record,0xffffffff,4,source='MODEL signed time')
+                columns=_Strings(r);columns.push(_String.construct(r,b'MODEL long captured column'))
+                from qq_nt_replica.primary_caller_queue import _write
+                _write(r,record,columns)
+                m.store(record+32,4,4,source='MODEL exhausted retries')
+                append_node(r,original+16,record)
+                copied=callback_copy(r,original)
+                value,backing=_online_callback_state(r,copied)
+                self.assertEqual(value,(manager,((0xffffffff,(b'MODEL long captured column',),4),)))
+                clear(r,original+16)
+                args=r._operator_new(32)
+                for off,v,w in ((0,0,8),(8,0,4),(16,1,1),(24,0,4)):
+                    m.store(args+off,v,w,source='MODEL completion args')
+                from unittest.mock import patch
+                from qq_nt_replica.primary_logger import _Tree
+                deleted=[]
+                storage_token=123
+                m.store(r.image_base+0x677BE00,storage_token,8,source='MODEL storage interface')
+                def storage(actual,active,offset,tree):
+                    self.assertIs(actual,r)
+                    self.assertEqual((active,offset),(storage_token,40))
+                    deleted.extend(_String.read(r,node+32).value() for node in _Tree(r,tree).nodes())
+                # MODEL only the external storage interface, not delete_keys/tree/callback.
+                with patch('qq_nt_replica.primary_configuration_callbacks._virtual',side_effect=storage):
+                    online_callback(r,copied,args,args+8,args+16,args+24)
+                self.assertEqual(deleted,[b'MODEL-manager-prefix-long-1'])
+                baseline={region.address:len(region.data) for region in m._region_snapshot()}
+                original_error=RuntimeError('MODEL storage delete failure')
+                with patch('qq_nt_replica.primary_configuration_callbacks._virtual',side_effect=original_error):
+                    with self.assertRaises(RuntimeError) as caught:
+                        online_callback(r,copied,args,args+8,args+16,args+24)
+                self.assertIs(caught.exception,original_error)
+                self.assertEqual({region.address:len(region.data) for region in m._region_snapshot()},baseline)
+                self.assertEqual(_online_callback_state(r,copied)[0],value)
+                task=r._operator_new(0x100)
+                m.write(task,bytes(0x100),source='MODEL mode1 queue task')
+                _initialize_list(r,task+96)
+                for offset,v,w in ((0xF8,1,1),(0xD8,1,4),(96+40,100,4),(96+45,1,1)):
+                    m.store(task+offset,v,w,source='MODEL queue configuration')
+                m.store(manager+0xC0,task,8,source='MODEL task manager')
+                captured_node=m.load(copied+24,8)
+                m.store(captured_node+48,0,4,source='MODEL source retry count')
+                m.store(args+16,0,1,source='MODEL failed retryable completion')
+                online_callback(r,copied,args,args+8,args+16,args+24)
+                self.assertEqual(m.load(task+96+16,8),1)
+                queued=m.load(task+96+8,8)
+                self.assertEqual(m.load(queued+48,4),1)
+                clear(r,task+96)
+                m.store(task+0xF8,0,1,source='MODEL require worker start')
+                before={region.address for region in m._region_snapshot()}
+                original_invoke=r.invoke
+                admit_error=RuntimeError('MODEL exact worker-start error')
+                def worker_start(vm,rva,cells):
+                    if rva==0xBD49E0:
+                        raise admit_error
+                    return original_invoke(vm,rva,cells)
+                # Only the worker-start boundary fails; actual admit/callback/
+                # clone/free execute. No physical worker is launched.
+                with patch.object(r,'invoke',side_effect=worker_start):
+                    with self.assertRaises(RuntimeError) as caught:
+                        online_callback(r,copied,args,args+8,args+16,args+24)
+                self.assertIs(caught.exception,admit_error)
+                added=[region for region in m._region_snapshot() if region.address not in before]
+                # The preexisting admit frame has no unwind here; the retry's
+                # two new record copies and its frame have both been released.
+                self.assertEqual([region.name for region in added],['1CFEC10.caller_online_queue_admit_frame'])
+                self.assertEqual(m.load(task+0xF8,1),1)  # real Source side effect retained
+                self.assertEqual(m.load(copied+32,8),1)  # captured list is still owned
+                for region in added:m.unmap(region.address)  # MODEL test-only retained frame disposal
+                if not crt:  # before_free is the actual custom-storage seam
+                    # A real allocator pre-free failure must retain the second
+                    # descriptor, without replacing the original admission error.
+                    m.store(task+0xF8,0,1,source='MODEL require worker start again')
+                    cleanup_error=RuntimeError('MODEL before-free secondary')
+                    hooks=r._custom_allocator_backend.storage.hooks
+                    original_free=hooks.before_free
+                    armed=[False]
+                    def fail_once():
+                        if armed[0]:
+                            armed[0]=False
+                            raise cleanup_error
+                        return original_free()
+                    def failing_start(vm,rva,cells):
+                        if rva==0xBD49E0:
+                            armed[0]=True
+                            raise admit_error
+                        return original_invoke(vm,rva,cells)
+                    with patch.object(r,'invoke',side_effect=failing_start), patch.object(hooks,'before_free',side_effect=fail_once):
+                        with self.assertRaises(RuntimeError) as caught:
+                            online_callback(r,copied,args,args+8,args+16,args+24)
+                    self.assertIs(caught.exception,admit_error)
+                    self.assertTrue(any('descriptor frame' in note and 'before-free secondary' in note
+                                        for note in caught.exception.__notes__))
+                    debt=[region for region in m._region_snapshot() if region.address not in before]
+                    retry_frame=next(region for region in debt if region.name=='1D03080.online_failure_frame')
+                    self.assertGreater(len(debt),2)  # real frame and live record allocations retained
+                    self.assertEqual(m.load(copied+32,8),1)
+                    # Preserve this failed-cleanup MODEL runtime's real descriptors
+                    # and allocator records. Do not retry a possibly partial free or
+                    # clear bookkeeping to claim an all-zero allocation result.
+                    self.assertTrue(any(region.name=='source custom owned storage' for region in debt))
+                r._free_allocation(task)
+                m.store(captured_node+48,4,4,source='MODEL exhausted retry count')
+                # Exhausted Source failure branch consumes only its temporary list.
+                m.store(args+16,0,1,source='MODEL failed completion')
+                online_callback(r,copied,args,args+8,args+16,args+24)
+                self.assertEqual(_online_callback_state(r,copied)[0],value)
+                clear(r,copied+16)
+                _destroy(r,record)
+                _String.read(r,manager).destroy()
+                for address in (args,record,copied,original,manager):r._free_allocation(address)
+
+    def test_direct_producer_window_rejects_missing_real_scope(self):
+        from qq_nt_replica.primary_caller_queue import _online_window, _online_producer
+        runtime=NS(primary_backend='direct')
+        with self.assertRaisesRegex(PrimarySemanticUnavailable,'actual secondary consumer'):
+            with _online_window(runtime,1,2,3,131):pass
+        with self.assertRaisesRegex(PrimarySemanticUnavailable,'running consumer'):
+            _online_producer(runtime)
+
+
+class OnlineMissingReceiverChecks(unittest.TestCase):
+    def test_exact_callback_table_is_insufficient_without_real_producer(self):
+        from qq_nt_replica.primary_worker_handoff import _online_callback_allowed
+        runtime=NS(image_base=0x180000000,memory=NS(load=lambda a,w:0x180000000+0x414B5E8))
+        with self.assertRaisesRegex(PrimarySemanticUnavailable,'running consumer'):
+            _online_callback_allowed(runtime,100,runtime.image_base+0x1D029C0)
+        self.assertFalse(_online_callback_allowed(runtime,100,runtime.image_base+0x1D029C0+1))
