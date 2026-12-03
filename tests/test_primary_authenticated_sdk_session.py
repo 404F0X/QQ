@@ -539,6 +539,30 @@ class RealInputShape(unittest.TestCase):
         return self.T.SessionMaterial(123456789, 'synthetic-uid', b'synthetic-d2',
             bytes(range(16)), b'synthetic-tgt', object(), object(), provenance)
 
+    def test_normal_pure_pair_uses_existing_projection_and_requires_explicit_account_route(self):
+        from dataclasses import FrozenInstanceError, replace
+        from qq_nt_replica.primary_source_cold12 import store_own_type1_peer, SourceType1RequestInputs
+        material = self.material()
+        profile = self.Q.DesktopQrProfile.experimental51728()
+        route = str(material.uin).encode('ascii')
+        with patch.object(subject.OwnBootstrapSdkSession, '__init__', side_effect=AssertionError('must not construct binder')):
+            request, reply = subject.normal_type1_inputs(material, profile, reply_routing=route)
+        context, _ = subject.packet_inputs(material, profile)
+        expected = SourceType1RequestInputs(route, store_own_type1_peer(context.tgt,context.d2,context.d2_key,lookup_key=route))
+        self.assertEqual(request, expected)
+        self.assertEqual(reply.routing_key, route)
+        self.assertIs(reply.current, request.peer)
+        self.assertIsNone(reply.previous)
+        with self.assertRaises(FrozenInstanceError): request.lookup_key = b'other'
+        with self.assertRaises(FrozenInstanceError): reply.routing_key = b'other'
+        for wrong in (b'other-account', None, bytearray(route)):
+            with self.assertRaisesRegex(subject.AuthenticatedSessionError, 'UNKNOWN_RECEIVED_ROUTING'):
+                subject.normal_type1_inputs(material, profile, reply_routing=wrong)
+        for wrong in (SimpleNamespace(**material.__dict__), replace(material,d2_key=b'bad')):
+            with self.assertRaises(Exception): subject.normal_type1_inputs(wrong,profile,reply_routing=route)
+        with self.assertRaises(Exception):
+            subject.normal_type1_inputs(material,replace(profile,head_version='9.9.33-52230'),reply_routing=route)
+
     def test_exact_material_mapping_and_actual_51728_profile(self):
         material = self.material()
         context, profile = subject.packet_inputs(material, self.Q.DesktopQrProfile.experimental51728())

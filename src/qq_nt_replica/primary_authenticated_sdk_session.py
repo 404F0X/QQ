@@ -39,6 +39,37 @@ def packet_inputs(material, profile):
     return context, wire_profile
 
 
+def _type1_request_inputs(context, uin):
+    from .primary_source_cold12 import store_own_type1_peer, SourceType1RequestInputs
+    key = str(uin).encode('ascii')
+    peer = store_own_type1_peer(context.tgt, context.d2, context.d2_key, lookup_key=key)
+    return SourceType1RequestInputs(key, peer)
+
+
+def _type1_reply_inputs(request, routing):
+    from .primary_source_cold12 import SourceType1ReplyInputs
+    if type(routing) is not bytes or routing != request.lookup_key:
+        raise AuthenticatedSessionError('OWN_BOOTSTRAP_UNKNOWN_RECEIVED_ROUTING')
+    return SourceType1ReplyInputs(routing, request.peer, None)
+
+
+def normal_type1_inputs(material, profile, *, reply_routing):
+    """Project RAM login material to Normal's request/reply DTO pair.
+
+    Experimental51728 login wire and fixed52230 Source algorithms remain separate
+    version axes. Shape admission does not prove server acceptance, freshness or
+    target device/context validity; the caller supplies that binding. No owner,
+    binder, login, renewal or network operation is created. Reply routing is an
+    explicit received-route/account selection, never inferred from the request.
+    """
+    context, _ = packet_inputs(material, profile)
+    uin = material.uin
+    if type(uin) is not int or not 0 < uin < 1 << 64:
+        raise AuthenticatedSessionError('OWN_BOOTSTRAP_POSITIVE_UIN')
+    request = _type1_request_inputs(context, uin)
+    return request, _type1_reply_inputs(request, reply_routing)
+
+
 @contextmanager
 def _observe_cache_consumer(runtime, cache, installed):
     """Observe the existing cache-return branch, without changing its decisions."""
@@ -368,10 +399,7 @@ class OwnBootstrapSdkSession:
                 getattr(owner._signer, '_own_sdk_request', None) is not None or
                 getattr(owner, '_own_cold12', None) is not None):
             raise AuthenticatedSessionError('OWN_SESSION_BINDING_CONFLICT')
-        from .primary_source_cold12 import store_own_type1_peer, SourceType1RequestInputs
-        key = str(uin).encode('ascii')
-        peer = store_own_type1_peer(context.tgt, context.d2, context.d2_key, lookup_key=key)
-        self._request_inputs = SourceType1RequestInputs(key, peer)
+        self._request_inputs = _type1_request_inputs(context, uin)
         self._owner, self._own_owner = owner, own_owner
         self._runtime = owner._signer.runtime
         self._component = None
@@ -443,9 +471,7 @@ class OwnBootstrapSdkSession:
         if size < 4 or 10 + size > len(frame):
             raise AuthenticatedSessionError('OWN_BOOTSTRAP_REPLY_ROUTING_LENGTH')
         routing = frame[14:10 + size]
-        if routing != self._request_inputs.lookup_key:
-            raise AuthenticatedSessionError('OWN_BOOTSTRAP_UNKNOWN_RECEIVED_ROUTING')
-        reply_inputs = SourceType1ReplyInputs(routing, self._request_inputs.peer, None)
+        reply_inputs = _type1_reply_inputs(self._request_inputs, routing)
         self.diagnostic_stage = 'own_bootstrap_receive'
         return self._owner.receive_own_cold12(self._encoded, frame, type1=reply_inputs)
 
