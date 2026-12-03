@@ -786,7 +786,7 @@
     {
       "path": "src/qq_nt_replica/primary_caller_online.py",
       "source_sha256": "0d18b4e87f214af158bfdb22c000859946fcdb18c54b8072bbd6fd183f791643",
-      "sha256": "0d18b4e87f214af158bfdb22c000859946fcdb18c54b8072bbd6fd183f791643",
+      "sha256": "86f16c1a95699ecf666b3b0bf6f686f0cff549b84e36c1a5a83af7991d64ab40",
       "classification": "project_source"
     },
     {
@@ -2424,7 +2424,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign.py",
       "source_sha256": "87df23dd8d9565cc3ef4c2715e50f37b0440a9a3994d0dda071f60306ed37b9b",
-      "sha256": "aedf22e632bed12a7d45490d2c0b0aed698f7ac3c5be98d52af48bdba90db7d3",
+      "sha256": "b4884b292c11773b7e233a4399fb0dc29be22668e4a2e2672280e3c45bc29a27",
       "classification": "project_source"
     },
     {
@@ -2466,7 +2466,7 @@
     {
       "path": "src/qq_nt_replica/primary_signer.py",
       "source_sha256": "857b691a4e3b28d2645c0f5cfead5e7af8ea19c57ba11e7d0b6ce4da3932d18f",
-      "sha256": "46405bec0bae064fb4e4ff221a52ca8cb3ec315b28f2b73c6b821b67e1cff83e",
+      "sha256": "79e943d023a215fb890003346ec6d5ef2551c864cea74a2556ea275f7067356f",
       "classification": "project_source"
     },
     {
@@ -3355,7 +3355,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "c72a69ef860807e12c1e67538535ccd3b639ee902f7f0ba484b426c5c86a707b",
+      "sha256": "2e2652d50e042708e266e37b23057c3227dc09db27e7fae7393fb1b54fa88150",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     },
@@ -3369,7 +3369,7 @@
     {
       "path": "src/qq_nt_replica/primary_notification_process_handles.py",
       "source_sha256": "42ce8f22cf56bd370f2e13f8703f1da50c19cce21e9913ac6120b5f1a54483e8",
-      "sha256": "987f5f0c36cac1bbda49f9114c7b54f72af8ae765c269f0e5fe69845265913e6",
+      "sha256": "9eee08299c8ea97683f2f3a7d85e6682a3d272c9c354392bb20a3b2ac5119eb8",
       "classification": "fixed_source_derived",
       "origin": "QUERY-BYTE-VECTOR-IMPLEMENT/a1 internal 10024/11262 byte-vector resize projection; not collector route"
     },

@@ -306,6 +306,11 @@ def receive(runtime, manager, scene, event, columns):
 
 
 def invoke(runtime, rva, values):
+    if rva == 0x1D04120 and len(values) == 2:
+        capture, batch = values
+        target = runtime.memory.load(capture + 8, 8)
+        manager = runtime.memory.load(capture + 16, 8)
+        return _invoke(runtime, target - runtime.image_base, manager, batch)
     if rva == 0x1CF9D70 and len(values) == 4:
         return receive(runtime, *values)
     if rva == 0x1CFAC00 and len(values) == 4:

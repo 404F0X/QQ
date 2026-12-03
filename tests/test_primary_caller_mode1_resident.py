@@ -479,3 +479,32 @@ class CallerPortModelTests(unittest.TestCase):
                 service._caller_mode1_context(service._runtime, port)
         finally:
             service._execution.release()
+
+
+class OnlineBatchThunkTests(unittest.TestCase):
+    def test_capture_order_indirection_return_and_error(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from qq_nt_replica.primary_caller_online import invoke
+        loads = []
+        def load(address, width):
+            loads.append((address, width))
+            return {108: 0x180000000 + 0x1D019D0, 116: 0x67890}[address]
+        runtime = SimpleNamespace(image_base=0x180000000, memory=SimpleNamespace(load=load))
+        marker = object()
+        def dispatch(actual_runtime, rva, manager, batch):
+            # Internal dispatcher takes RVA; the capture stores an absolute VA.
+            self.assertIs(actual_runtime, runtime)
+            self.assertEqual(rva, 0x1D019D0)
+            self.assertLess(rva, runtime.image_base)
+            self.assertEqual((manager, batch), (0x67890, 200))
+            return marker
+        with patch('qq_nt_replica.primary_caller_online._invoke', side_effect=dispatch) as call:
+            self.assertIs(invoke(runtime, 0x1D04120, (100, 200)), marker)
+            call.assert_called_once_with(runtime, 0x1D019D0, 0x67890, 200)
+        self.assertEqual(loads, [(108, 8), (116, 8)])
+        failure = RuntimeError('original target failure')
+        with patch('qq_nt_replica.primary_caller_online._invoke', side_effect=failure):
+            with self.assertRaises(RuntimeError) as caught:
+                invoke(runtime, 0x1D04120, (100, 200))
+        self.assertIs(caught.exception, failure)

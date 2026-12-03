@@ -8,6 +8,15 @@ from .primary_worker_consumer import _invoke
 _MAX_SIZE = (1 << 63) - 1
 
 
+def install_image(memory, base):
+    # Fixed52230 .data virtual zero tail; only the fresh-image chain installs it.
+    address = base + 0x6D891D0
+    if any(r.address < address + 16 and address < r.address + len(r.data)
+           for r in memory._region_snapshot()):
+        raise InputError('process handle target image slots overlap an existing region')
+    memory.map(address, bytearray(16), name='fixed52230 process handle target zero tail', initialized=True)
+
+
 def _resize(runtime, descriptor_address, target):
     memory = runtime.memory
     begin = memory.load(descriptor_address, 8)

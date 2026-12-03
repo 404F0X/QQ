@@ -20,6 +20,14 @@ class ByteVectorChecks(unittest.TestCase):
                         signer = PrimarySigner(SigningEnvironment(cursor=None, process_path=b'C:/explicit/m.exe', module_path=b'C:/explicit/m.dll', stack_modules=()), initial_stack=None, primary_backend='direct')
                         runtime = signer.runtime
                         memory = runtime.memory
+                        from qq_nt_replica.primary_notification_process_handles import install_image
+                        from qq_nt_replica.errors import InputError
+                        target = runtime.image_base + 0x6D891D0
+                        self.assertEqual(memory.read(target, 16), bytes(16))
+                        memory.store(target, 123, 8, source='MODEL resolved target')
+                        with self.assertRaisesRegex(InputError, 'overlap'):
+                            install_image(memory, runtime.image_base)
+                        self.assertEqual(memory.load(target, 8), 123)
                         raw = b'explicit --notcmalloc\0' if crt else b'explicit-model-custom\0'
                         pointer = 0x7600000000
                         initial = bytes(2)
@@ -31,7 +39,7 @@ class ByteVectorChecks(unittest.TestCase):
                             ObjectQueryResult, _object_type, _object_name, _destroy_wide)
                         from types import SimpleNamespace
                         target = runtime.image_base + 0x6D891D8
-                        memory.map(target, (0x12345678).to_bytes(8, 'little'), name='explicit query target', initialized=True)
+                        memory.store(target, 0x12345678, 8, source='MODEL query target')
                         output = signer.addresses.allocation(24, False)[2]
                         memory.map(output, bytearray(24), name='explicit wide output', initialized=True)
                         for helper, info in ((_object_type, 2), (_object_name, 1)):
@@ -181,8 +189,7 @@ class ByteVectorChecks(unittest.TestCase):
                         with self.subTest(crt=crt, mode=mode):
                             r, reg, frames, command, command_pointer = parent_fixture(crt)
                             m = r.memory
-                            for off in (0x6D891D0, 0x6D891D8):
-                                m.map(r.image_base + off, bytearray(8), name='explicit targets', initialized=True)
+                            self.assertEqual(m.read(r.image_base + 0x6D891D0, 16), bytes(16))
                             out = r._operator_new(24)
                             calls = []
                             names = {1: 'z-long-file-path-value|end', 2: 'a-long-file-path-value', 3: 'z-long-file-path-value|end', 6: 'b-long-file-path-value'+chr(0)+'tail', 4: chr(92)+'Windows'+chr(92)+'excluded-long-file-path', 5: 'not-a-file'}
@@ -250,8 +257,7 @@ class ByteVectorChecks(unittest.TestCase):
                 for empty in (True, False):
                     with self.subTest(empty=empty):
                         r, reg, frames, command, command_pointer = parent_fixture(False)
-                        for off in (0x6D891D0, 0x6D891D8):
-                            r.memory.map(r.image_base + off, bytearray(8), name='explicit targets', initialized=True)
+                        self.assertEqual(r.memory.read(r.image_base + 0x6D891D0, 16), bytes(16))
                         class OS:
                             def api(self, rt, req): return HandleAPIResult(100 if empty else 0)
                             def query_process(self, rt, req): return ProcessQueryResult(0, 0, bytes(req.size))
@@ -295,7 +301,7 @@ class ByteVectorChecks(unittest.TestCase):
                         r, reg, frames, command, command_pointer = parent_fixture(False)
                         memory = r.memory
                         for offset in (0x6D891D0,0x6D891D8):
-                            memory.map(r.image_base+offset,bytearray((100).to_bytes(8,'little')),name='explicit target',initialized=True)
+                            memory.store(r.image_base+offset,100,8,source='MODEL target')
                         out = r._operator_new(24)
                         if mode=='audit':
                             from qq_nt_replica.primary_worker_response import _owner, _image

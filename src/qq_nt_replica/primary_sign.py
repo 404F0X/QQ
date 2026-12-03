@@ -2306,7 +2306,7 @@ class PrimaryRuntime:
                    0x1D32390, 0x1D31A70, 0x1D320A0, 0x1CF5CB0, 0x1C411C0, 0x1D30A90):
             from .primary_request_delay import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))
-        if rva in (0x1D00FC0, 0x1D026F0, 0x1D040D0, 0x1D040F0, 0x1CFA5C0,
+        if rva in (0x1D04120, 0x1D00FC0, 0x1D026F0, 0x1D040D0, 0x1D040F0, 0x1CFA5C0,
                    0x1CFD070, 0x1CFD310, 0x1CFCE60, 0x1CFA8C0, 0x1CFD300, 0x1CF9D70, 0x1CFAC00):
             from .primary_caller_online import invoke
             return invoke(self, rva, tuple(arg(n) for n in range(len(cells))))

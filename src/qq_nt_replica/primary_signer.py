@@ -1534,6 +1534,10 @@ class PrimarySigner:
 
         install_device_notification_image(self.memory, self.image_base)
 
+        from .primary_notification_process_handles import install_image as install_process_handles_image
+
+        install_process_handles_image(self.memory, self.image_base)
+
         from .primary_notification_timezone import install_image as install_timezone_image
 
         install_timezone_image(self.memory, self.image_base)

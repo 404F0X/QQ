@@ -123,12 +123,20 @@ class NormalAdapter(unittest.TestCase):
 class PostSignHandoff(unittest.TestCase):
     def test_sign_worker_handoff_preserves_original_request_and_failures(self):
         # MODEL boundaries only: no WindowsSigner factory, native thread or wire.
-        for outcome, drain_timeout_ms in ((o, t) for o in ('returned', 'drain_failed', 'snapshot_stale') for t in (None, 60000)):
+        for outcome, drain_timeout_ms, a2 in ((o, t, a) for o in ('returned', 'drain_failed', 'snapshot_stale') for t in (None, 60000) for a in (None, 0, 1)):
             with self.subTest(outcome=outcome):
                 order = []
                 worker_lock = threading.Lock()
                 signature, prepared, frame = object(), SimpleNamespace(wire_sequence=23), b'MODEL_FRAME'
                 command, body, payload = b'MODEL_COMMAND', b'MODEL_BODY', b'MODEL_REPLY'
+                from qq_nt_replica.primary_source_cold12 import (_TYPE1_COMMANDS, SourceType1StoredPeer,
+                    SourceType1RequestInputs, SourceType1ReplyInputs)
+                pair = {}
+                if a2 is not None:
+                    command = _TYPE1_COMMANDS[a2]
+                    peer = SourceType1StoredPeer(b'MODEL-inner', b'MODEL-outer', b'nonsecret-key-16')
+                    pair = dict(type1_request=SourceType1RequestInputs(b'request-routing', peer),
+                                type1_reply=SourceType1ReplyInputs(b'different-reply-routing', peer))
                 failure = RuntimeError(outcome)
                 transport = NormalSdkTransport.__new__(NormalSdkTransport)
                 runtime = SimpleNamespace(_active_main=None, _active_failed=False,
@@ -147,7 +155,8 @@ class PostSignHandoff(unittest.TestCase):
                 item = SimpleNamespace(snapshot=snapshot, wire_sequence=None,
                     started=False, completion_attempted=False)
 
-                def prepare(actual_command, actual_body):
+                def prepare(actual_command, actual_body, **kwargs):
+                    self.assertEqual(kwargs, {} if not pair else dict(type1=pair["type1_request"]))
                     self.assertEqual((actual_command, actual_body), (command, body))
                     order.append('prepare')
                     return prepared
@@ -203,14 +212,16 @@ class PostSignHandoff(unittest.TestCase):
                     with patch('qq_nt_replica.primary_normal_sdk_transport.decode_source_cold12_reply',
                                return_value=reply) as decoder:
                         if outcome == 'returned':
-                            self.assertEqual(transport.step_once(drain_timeout_ms=drain_timeout_ms), 'dispatched')
+                            self.assertEqual(transport.step_once(drain_timeout_ms=drain_timeout_ms, **pair), 'dispatched')
                             self.assertEqual(order, ['validate', 'prepare', 'sign', 'drain',
                                 'validate', 'encode', 'exchange', 'validate', 'complete'])
                             self.assertEqual(transport.unsettled_count, 0)
-                            decoder.assert_called_once_with(b'MODEL_WIRE_REPLY')
+                            decoder.assert_called_once_with(b'MODEL_WIRE_REPLY', **({} if not pair else dict(type1=pair['type1_reply'])))
+                            self.assertIs(item.type1_request, pair.get('type1_request'))
+                            self.assertIs(item.type1_reply, pair.get('type1_reply'))
                         else:
                             with self.assertRaises(ExceptionGroup) as caught:
-                                transport.step_once(drain_timeout_ms=drain_timeout_ms)
+                                transport.step_once(drain_timeout_ms=drain_timeout_ms, **pair)
                             self.assertIs(caught.exception.exceptions[0], failure)
                             if outcome == 'drain_failed':
                                 self.assertIsInstance(caught.exception.exceptions[1], InputError)
@@ -230,3 +241,75 @@ class PostSignHandoff(unittest.TestCase):
                 finally:
                     if worker_lock.locked():
                         worker_lock.release()
+
+
+class Type1Admission(unittest.TestCase):
+    def test_bad_pair_fails_before_prepare_and_sign_and_settles_once(self):
+        from unittest.mock import Mock
+        from qq_nt_replica.primary_normal_sdk_transport import _Pending
+        from qq_nt_replica.primary_source_cold12 import _TYPE1_COMMANDS, SourceType1StoredPeer, SourceType1RequestInputs
+        peer = SourceType1StoredPeer(b'', b'', b'nonsecret-key-16')
+        request = SourceType1RequestInputs(b'request', peer)
+        for command, pair in ((_TYPE1_COMMANDS[0], {}), (_TYPE1_COMMANDS[1], dict(type1_request=request)),
+                              (_TYPE1_COMMANDS[0], dict(type1_request=request, type1_reply=object())),
+                              (b'trpc.o3.ecdh_access.EcdhAccess.SsoSecureAccess', dict(type1_request=request))):
+            transport = adapter()
+            owner = SimpleNamespace(sign_result=Mock())
+            transport._owner = owner
+            transport._idle = lambda: None  # adapter-only scheduling boundary
+            snapshot = SimpleNamespace(command=command, body=b'MODEL', sdk_sequence=2**40,
+                                       validate=lambda actual: self.assertIs(actual, owner))
+            item = _Pending(snapshot)
+            transport._queue.append(item)
+            completed = []
+            def complete(actual, payload, **kw):
+                self.assertIs(actual, item)
+                completed.append((payload, kw))
+                actual.completion_attempted = True
+                transport._queue.popleft()
+            transport._complete = complete
+            with patch.object(transport._encoder, 'prepare') as prepare:
+                with self.assertRaises(InputError): transport.step_once(**pair)
+                prepare.assert_not_called()
+            owner.sign_result.assert_not_called()
+            self.assertEqual(completed, [(b'', dict(success=0, error=2))])
+            self.assertEqual(transport.unsettled_count, 0)
+            self.assertEqual(transport._carrier.frames, [])
+            transport.close()
+
+
+    def test_real_type1_codec_same_sdk64_and_independent_reply_route(self):
+        from qq_nt_replica.primary_normal_sdk_transport import _Pending
+        from qq_nt_replica.primary_source_cold12 import (_TYPE1_COMMANDS, SourceType1StoredPeer,
+            SourceType1RequestInputs, SourceType1ReplyInputs)
+        from qq_nt_replica.primary_signature_result import PrimarySignatureResult
+        from qq_nt_replica.primary_sso_tea import tea_encrypt
+        from test_primary_source_cold12_reply import frame, word, string
+        peer = SourceType1StoredPeer(b'', b'', bytes(16))
+        for command in _TYPE1_COMMANDS:
+            transport = adapter()
+            transport._idle = lambda: None  # adapter MODEL; no facade qualification
+            completed = []
+            owner = SimpleNamespace(sign_result=lambda c,b: PrimarySignatureResult(b'S',b'E',b'T'), drain=lambda: None)
+            transport._owner = owner
+            snapshot = SimpleNamespace(command=command, body=b'MODEL', sdk_sequence=2**40+7,
+                validate=lambda actual: self.assertIs(actual, owner))
+            item = _Pending(snapshot)
+            transport._queue.append(item)
+            def complete(c,p,**kw):
+                completed.append((c,p,kw)); return 'dispatched'
+            owner.complete_request = complete
+            def exchange(sent):
+                self.assertEqual(sent[8], 1)
+                plain = frame(command=command, sequence=item.wire_sequence, status=0, payload=b'MODEL')[19:]
+                encrypted = tea_encrypt(plain, b'\xef'*16, random_padding=bytes(10-((len(plain)+1)&7)))
+                outer = word(12)+b'\x01\0'+string(b'independent-reply')+encrypted
+                return word(len(outer)+4)+outer
+            transport._carrier.reply = exchange
+            request = SourceType1RequestInputs(b'request-route', peer)
+            reply = SourceType1ReplyInputs(b'independent-reply', peer)
+            self.assertEqual(transport.step_once(type1_request=request,type1_reply=reply), 'dispatched')
+            self.assertEqual(completed, [(command,b'MODEL',dict(success=1,sequence=2**40+7,error=0))])
+            self.assertTrue(item.completion_attempted)
+            self.assertEqual(transport.unsettled_count, 0)
+            transport.close()

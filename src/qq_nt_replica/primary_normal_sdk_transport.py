@@ -1,4 +1,4 @@
-"""Own normal non-A2 pending -> Source cold12 -> original SDK completion.
+"""Source normal pending -> Source cold12 -> original SDK completion.
 
 The carrier is explicitly supplied (SsoFrameCarrier or an offline replay port).
 Construction and queueing never connect, sign, or exchange frames. A successful
@@ -12,12 +12,12 @@ import threading
 from .errors import InputError
 from .primary_request_transport import RequestTransportBinding
 from .primary_sdk import construct_receiver
-from .primary_source_cold12 import SourceCold12Encoder, SourceCold12Options
+from .primary_source_cold12 import SourceCold12Encoder, SourceCold12Options, SourceType1RequestInputs, SourceType1ReplyInputs, _TYPE1_COMMANDS
 from .primary_source_cold12_reply import decode_source_cold12_reply
 
 
 _COMMANDS = (b'trpc.o3.ecdh_access.EcdhAccess.SsoEstablishShareKey',
-             b'trpc.o3.ecdh_access.EcdhAccess.SsoSecureAccess')
+             b'trpc.o3.ecdh_access.EcdhAccess.SsoSecureAccess') + _TYPE1_COMMANDS
 _CLOSED, _FAILED = 1, 2
 
 
@@ -31,6 +31,8 @@ class NormalSdkTransportError(RuntimeError):
 class _Pending:
     snapshot: object
     wire_sequence: int | None = None
+    type1_request: SourceType1RequestInputs | None = None
+    type1_reply: SourceType1ReplyInputs | None = None
     started: bool = False
     completion_attempted: bool = False
 
@@ -136,7 +138,9 @@ class NormalSdkTransport:
             self._queue.popleft()
         return result
 
-    def step_once(self, *, drain_timeout_ms=None):
+    def step_once(self, *, drain_timeout_ms=None,
+                  type1_request: SourceType1RequestInputs | None = None,
+                  type1_reply: SourceType1ReplyInputs | None = None):
         self._idle()
         if self._closed or self._stepping:
             raise InputError('NORMAL_SDK_CLOSED_OR_REENTRANT_STEP')
@@ -153,7 +157,14 @@ class NormalSdkTransport:
         try:
             snapshot = item.snapshot
             snapshot.validate(self._owner)
-            prepared = self._encoder.prepare(snapshot.command, snapshot.body)
+            item.type1_request, item.type1_reply = type1_request, type1_reply
+            if snapshot.command in _TYPE1_COMMANDS:
+                if type(type1_request) is not SourceType1RequestInputs or type(type1_reply) is not SourceType1ReplyInputs:
+                    raise InputError('NORMAL_SDK_TYPE1_INPUT_PAIR_REQUIRED')
+            elif type1_request is not None or type1_reply is not None:
+                raise InputError('NORMAL_SDK_NON_TYPE1_INPUT_PAIR')
+            prepared = (self._encoder.prepare(snapshot.command, snapshot.body, type1=item.type1_request)
+                        if item.type1_request is not None else self._encoder.prepare(snapshot.command, snapshot.body))
             item.wire_sequence = prepared.wire_sequence
             signature = self._owner.sign_result(snapshot.command, snapshot.body)
             if drain_timeout_ms is None:
@@ -163,7 +174,9 @@ class NormalSdkTransport:
             self._idle()
             snapshot.validate(self._owner)
             frame = self._encoder.encode_signed(prepared, options=self._options, signature_result=signature)
-            reply = decode_source_cold12_reply(self._carrier.exchange(frame))
+            response = self._carrier.exchange(frame)
+            reply = (decode_source_cold12_reply(response, type1=item.type1_reply)
+                     if item.type1_reply is not None else decode_source_cold12_reply(response))
             if reply.wire_sequence != prepared.wire_sequence or reply.command != snapshot.command:
                 raise InputError('NORMAL_SDK_REPLY_SEQUENCE_OR_COMMAND')
             if reply.status:
