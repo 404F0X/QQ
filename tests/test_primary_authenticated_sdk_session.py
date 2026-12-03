@@ -615,7 +615,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
     """Orchestration doubles only; no SourceOwner, DLL, login or network."""
     @contextmanager
     def fixture(self, *, a2=True, existing=True, failure=None, owner_close_error=None,
-                verified=True, mode1=True, owner_factory_error=None):
+                verified=True, mode1=True, owner_factory_error=None, configured_uin=None,
+                cached_machine=None, sdk_machine=None):
         from contextlib import ExitStack
         from dataclasses import replace
         from qq_nt_replica.primary_source_cold12 import (SourceType1StoredPeer,
@@ -628,7 +629,24 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         material=SimpleNamespace(uin=uin);profile=SimpleNamespace(sub_app_id=12345)
         peer=SourceType1StoredPeer(b'',b'',bytes(16))
         pair=(SourceType1RequestInputs(str(uin).encode(),peer),SourceType1ReplyInputs(str(uin).encode(),peer))
-        runtime=SimpleNamespace(image_base=0x180000000,events=[])
+        from qq_nt_replica.primary_memory import PrimaryMemory
+        from qq_nt_replica.primary_logger import _String
+        runtime=SimpleNamespace(image_base=0x180000000,events=[],memory=PrimaryMemory())
+        config=runtime.image_base+0x67516B0
+        runtime.memory.map(config,bytearray(0x140),name='MODEL configuration',initialized=True)
+        def install_string(address,value):
+            if len(value)<=22:
+                string=_String.construct(runtime,value)
+            else:
+                pointer=address+0x1000
+                runtime.memory.map(pointer,bytearray(value+b'\0'),name='MODEL string payload',initialized=True)
+                header=((len(value)|15)+2).to_bytes(8,'little')+len(value).to_bytes(8,'little')+pointer.to_bytes(8,'little')
+                string=_String(runtime,header,b'\1'*24)
+            string.write_to(address)
+        install_string(config+8,b'0')
+        install_string(config+0x108,pair[0].lookup_key if configured_uin is None else configured_uin)
+        install_string(config+0x70,machine if sdk_machine is None else sdk_machine)
+        opened['config']=config
         signer=SimpleNamespace(runtime=runtime,_request_completion_serial=0,_last_request_completion=None,
                                response_cache=SimpleNamespace(runtime=runtime,value=b'MODEL installed cache'))
         command=(_TYPE1_COMMANDS[0 if mode1 else 1] if a2 else _COMMANDS[1 if mode1 else 0])
@@ -640,7 +658,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         class Resource:
             def __init__(self,name): self.name=name
             def close(self): order.append(self.name+'.close')
-        owner=SimpleNamespace(signer=signer,own_business_identity=lambda:(uin,machine))
+        owner=SimpleNamespace(signer=signer,own_business_identity=Mock(side_effect=lambda:
+            (_String.read(runtime,config+8).value(),machine if cached_machine is None else cached_machine)))
         snapshot.validate=lambda actual:snapshot if actual is owner else None
         def close_owner():
             order.append('owner.close')
@@ -700,7 +719,6 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 patch('qq_nt_replica.primary_normal_sdk_transport.NormalSdkTransport',Normal),
                 patch('qq_nt_replica.primary_windows_signer.open_windows_signer',side_effect=factory),
                 patch('qq_nt_replica.primary_windows_ownimage.OwnImageModuleSpec.for_loader_profile',return_value=object()),
-                patch('qq_nt_replica.primary_logger._String.read',return_value=SimpleNamespace(value=lambda:machine)),
                 patch.object(subject.OwnBootstrapSdkSession,'__init__',side_effect=AssertionError('Own binder forbidden'))]
             for value in patches:stack.enter_context(value)
             phase=subject.FreshNormalSdkSession(material,profile,bridge_path='MODELbridge',worker_bridge_path='MODELworker',
@@ -731,6 +749,52 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 phase.close();phase.close()
                 borrowed_capture.close.assert_not_called()
                 self.assertEqual(order[-4:],['normal.close','owner.close','encoder.close','inputs.close'])
+
+    def test_identity_reads_installed_configuration_once_without_rewriting_current(self):
+        from qq_nt_replica.primary_logger import _String
+        for capture_enabled in (False,True):
+            with self.subTest(capture=capture_enabled), self.fixture() as (phase,owner,opened,order,pair,item):
+                runtime=owner.signer.runtime;config=opened['config']
+                before=list(runtime.memory.writes)
+                read=_String.read;values=[]
+                def observed_read(actual,address):
+                    value=Mock(wraps=read(actual,address).value)
+                    values.append(value)
+                    return SimpleNamespace(value=value)
+                if capture_enabled:phase._capture=SimpleNamespace(available=True,record=Mock())
+                with patch.object(_String,'read',side_effect=observed_read) as reads:
+                    phase.run()
+                self.assertEqual(reads.call_args_list,[unittest.mock.call(runtime,config+0x108),
+                    unittest.mock.call(runtime,config+0x70),unittest.mock.call(runtime,config+8)])
+                for value in values:value.assert_called_once_with()
+                owner.own_business_identity.assert_called_once_with()
+                self.assertEqual(read(runtime,config+8).value(),b'0')
+                self.assertEqual(read(runtime,config+0x108).value(),phase._route)
+                self.assertEqual(runtime.memory.writes,before)
+                self.assertEqual(order.count(('confirm',phase._route)),1)
+                phase.close()
+
+    def test_identity_rejects_each_mismatch_before_confirm_or_producer(self):
+        cases=(dict(configured_uin=b'123'),dict(cached_machine=b'x'*32),dict(sdk_machine=b'y'*32),
+               dict(cached_machine=bytearray(bytes(range(16)).hex().encode('ascii'))))
+        for kwargs in cases:
+            with self.subTest(field=next(iter(kwargs))), self.fixture(**kwargs) as (phase,owner,opened,order,pair,item):
+                rows=[]
+                phase._capture=SimpleNamespace(available=True,record=lambda event,**fields:rows.append((event,fields)))
+                with self.assertRaisesRegex(subject.AuthenticatedSessionError,'FRESH_NORMAL_ACTUAL_IDENTITY'):
+                    phase.run()
+                identity=rows[0][1]
+                self.assertEqual(rows[0][0],'fresh_normal.identity')
+                expected=dict(configured_uin='configured_uin_matches_route',cached_machine='cached_machine_matches_guid',
+                              sdk_machine='sdk_machine_matches_guid')[next(iter(kwargs))]
+                for name in ('configured_uin_matches_route','cached_machine_matches_guid','sdk_machine_matches_guid'):
+                    self.assertIs(identity[name],name!=expected)
+                self.assertFalse(any(isinstance(row,tuple) and row[0]=='confirm' for row in order))
+                self.assertNotIn('producer',order);self.assertNotIn('proof.sign',order)
+                self.assertFalse(phase.diagnostics['verified_install'])
+                self.assertFalse(phase.diagnostics['next_sign_consumed'])
+                owner.own_business_identity.assert_called_once_with()
+                phase.close()
 
     def test_error_never_claims_install_and_close_debt_preserves_references(self):
         for kwargs in (dict(failure=RuntimeError('MODEL SSO error')),dict(verified=False)):
@@ -767,8 +831,13 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         with self.fixture() as (phase,owner,opened,order,pair,item):
             phase._capture=capture
             phase.run()
-            self.assertEqual([r[0] for r in rows],['fresh_normal.pending','fresh_normal.completion',
+            self.assertEqual([r[0] for r in rows],['fresh_normal.identity','fresh_normal.pending','fresh_normal.completion',
                 'fresh_normal.installed_cache','fresh_normal.sign_result','fresh_normal.proof'])
+            identity=rows.pop(0)[1]
+            self.assertEqual(identity,dict(configured_uin_matches_route=True,cached_machine_matches_guid=True,
+                sdk_machine_matches_guid=True,types={name:'bytes' for name in
+                    ('configured_uin','current_uin','cached_machine','sdk_machine')},
+                lengths=dict(configured_uin=10,current_uin=1,cached_machine=32,sdk_machine=32)))
             pending=rows[0][1]['pending']
             self.assertEqual((pending['command'],pending['body'],pending['sdk_sequence']),
                 (item.snapshot.command,item.snapshot.body,item.snapshot.sdk_sequence))

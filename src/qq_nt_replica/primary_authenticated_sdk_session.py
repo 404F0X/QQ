@@ -659,8 +659,21 @@ class FreshNormalSdkSession:
             owner=self._owner
             runtime=owner.signer.runtime
             self._runtime=runtime
+            # Provider initialization installs configured UIN. The current-UIN
+            # getter can still return the cold value on same-context confirmation.
+            configured=_String.read(runtime,runtime.image_base+0x67516B0+0x108).value()
             machine=_String.read(runtime,runtime.image_base+0x67516B0+0x70).value()
-            if owner.own_business_identity()!=(self._uin,self._machine) or machine!=self._machine:
+            current,cached_machine=owner.own_business_identity()
+            configured_matches=type(configured) is bytes and configured==self._route
+            cached_machine_matches=type(cached_machine) is bytes and cached_machine==self._machine
+            sdk_machine_matches=type(machine) is bytes and machine==self._machine
+            observed=dict(configured_uin=configured,current_uin=current,
+                          cached_machine=cached_machine,sdk_machine=machine)
+            self._record('identity',configured_uin_matches_route=configured_matches,
+                cached_machine_matches_guid=cached_machine_matches,sdk_machine_matches_guid=sdk_machine_matches,
+                types={name:type(value).__name__ for name,value in observed.items()},
+                lengths={name:len(value) if type(value) is bytes else None for name,value in observed.items()})
+            if not (configured_matches and cached_machine_matches and sdk_machine_matches):
                 raise AuthenticatedSessionError('FRESH_NORMAL_ACTUAL_IDENTITY')
             self.diagnostic_stage='fresh_normal_confirm'
             start=len(runtime.events)
