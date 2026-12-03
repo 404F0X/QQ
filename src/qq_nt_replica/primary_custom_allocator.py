@@ -443,6 +443,8 @@ class _PendingPayloadLifetime:
     payload_backing: object
     upper_record: tuple
     storage_record: object
+    online_node: tuple = ()
+    online_vector: tuple = ()
 
 
 def _pending_frame(code):
@@ -529,7 +531,27 @@ def _pending_payload_free(runtime,pointer,upper_record):
             tuple(memory.load(life.string_address+offset,8) for offset in (0,8,16))!=life.descriptor):
         raise InputError('pending payload destroying String descriptor changed')
     parent=destroy.f_back
-    if life.string_address==callback+16:
+    if life.online_node:
+        from . import primary_caller_queue as queue, primary_caller_diagnostics as diagnostics
+        for saved in (life.callback,life.online_node,life.online_vector):_check_pending_span(memory,saved)
+        node,vector=life.online_node[0],life.online_vector[0]
+        clear=_pending_frame(queue.clear.__code__);function=_pending_frame(transport._destroy_function.__code__)
+        columns=_pending_frame(diagnostics._Strings.destroy.__code__)
+        if (clear is None or clear.f_locals.get('runtime') is not runtime or
+                clear.f_locals.get('head')!=callback+16 or clear.f_locals.get('node')!=node or
+                node not in clear.f_locals.get('nodes',()) or function is None or
+                function.f_locals.get('runtime') is not runtime or function.f_locals.get('function')!=record+144 or
+                function.f_locals.get('active')!=callback or memory.load(record+168,8)!=callback or
+                memory.load(callback,8)!=runtime.image_base+0x414B5E8 or
+                runtime.allocations.get(node)!=56 or runtime.allocations.get(vector)!=life.online_vector[3] or
+                memory.load(node+24,8)!=vector or memory.load(node+32,8)!=vector or
+                memory.load(node+40,8)!=vector+life.online_vector[3] or columns is None or
+                columns.f_locals['self'].runtime is not runtime or columns.f_locals['self'].begin!=vector):
+            raise InputError('online pending payload lost its original retained callback destructor')
+        # The captured list is independent from the worker's consumed batch and
+        # retry copies. Only its owning pending record's final release spends it.
+        parent=function.f_back
+    elif life.string_address==callback+16:
         _check_pending_span(memory,life.callback)
         if (parent.f_code is not transport._destroy_function.__code__ or
                 parent.f_locals.get('runtime') is not runtime or parent.f_locals.get('function')!=record+144 or
@@ -869,13 +891,19 @@ class _CustomBackend:
         # The explicit offline allocator domain remains thread-bound.
         if type(issuer) is ModelAllocatorIssuer and type(issuer) is not WindowsAllocatorIssuer:return
         owner=runtime.__dict__.get('_primary_device_request_owner');scope=runtime.__dict__.get('_primary_direct_scope')
+        online=runtime.__dict__.get('_primary_online_producer') is not None
+        if online:
+            from .primary_caller_queue import _online_producer
+            producer=_online_producer(runtime)
+            owner=producer['owner']
         if (frame.f_code is not dispatch.__code__ or frame.f_locals.get('runtime') is not runtime or
                 frame.f_locals.get('node')!=node or frame.f_locals.get('inserted')!=node or
                 frame.f_locals.get('record')!=record or frame.f_locals.get('receiver')!=runtime.image_base+0x6751AB8 or
                 runtime._custom_allocator_backend is not self or type(issuer) is not WindowsAllocatorIssuer or
-                type(owner) is not _DeviceRequestOwner or type(scope) is not PrimaryDirectScope or
-                scope.runtime is not runtime or scope.device_owner is not owner or not owner.valid()):
-            raise InputError('pending payload requires its original device source publication')
+                type(scope) is not PrimaryDirectScope or scope.runtime is not runtime or
+                (scope.secondary_owner is not owner or not scope._valid_secondary() if online else
+                 type(owner) is not _DeviceRequestOwner or scope.device_owner is not owner or not owner.valid())):
+            raise InputError('pending payload requires its original device or online source publication')
         scope._require_live()
         if not self.operation.acquire(False):raise CustomDomainUnsupported('concurrent pending payload publication')
         try:
@@ -895,13 +923,24 @@ class _CustomBackend:
             if (not control or memory.load(gate+8,8)!=control+24 or
                     memory.load(record,8)!=runtime.image_base+0x414B4C8 or memory.load(record+128,8)!=sequence or
                     memory.load(record+8,4)!=1 or runtime.allocations.get(record)!=0xB8 or
-                    runtime.allocations.get(callback)!=48 or memory.load(callback,8)!=runtime.image_base+0x3FD7188):
+                    runtime.allocations.get(callback)!=48 or
+                    memory.load(callback,8)!=runtime.image_base+(0x414B5E8 if online else 0x3FD7188)):
                 raise InputError('pending payload original published record/callback changed')
             common=(runtime,self.source,self.source.epoch,issuer,host,registrar,matches[0],sequence,
                 _pending_span(memory,gate+24,24),_pending_span(memory,control,40),
                 _pending_span(memory,node,56),_pending_span(memory,record,0xB8),_pending_span(memory,callback,48))
             pending=[]
-            for address in (record+24,record+48,record+72,callback+16):
+            addresses={address:((),()) for address in (record+24,record+48,record+72)}
+            if online:
+                from .primary_caller_queue import _nodes
+                from .primary_request_transport import _online_callback_state
+                _online_callback_state(runtime,callback)
+                for captured in _nodes(runtime,callback+16):
+                    begin,end,capacity=(memory.load(captured+offset,8) for offset in (24,32,40))
+                    for address in range(begin,end,24):
+                        addresses[address]=(_pending_span(memory,captured,56),_pending_span(memory,begin,capacity-begin))
+            else:addresses[callback+16]=((),())
+            for address,(online_node,online_vector) in addresses.items():
                 value=_String.read(runtime,address)
                 if not value.get(0,1)&1:continue
                 descriptor=tuple(value.get(offset,8) for offset in (0,8,16));pointer=descriptor[2]
@@ -913,7 +952,7 @@ class _CustomBackend:
                         epoch is not self.source.epoch or thread!=threading.get_ident() or
                         size!=(descriptor[0]&~1) or not 0<=descriptor[1]<size or (family=='CRT') is not issuer.choose(runtime) or
                         any(getattr(region,key,None) is not None for key in
-                            ('_pending_payload_lifetime','_record_tree_lifetime','_adapter_cache_lifetime'))):
+                            ('_pending_payload_lifetime','_record_tree_lifetime','_adapter_cache_lifetime','_caller_queue_lifetime'))):
                     raise InputError('pending payload original publication backing/family changed')
                 if family=='CUSTOM':
                     self.storage._validate()
@@ -921,7 +960,7 @@ class _CustomBackend:
                         raise InputError('pending payload lacks independent custom storage')
                 elif family!='CRT' or lower is not None or runtime.allocations.get(pointer)!=size:
                     raise InputError('pending payload original allocation family changed')
-                life=_PendingPayloadLifetime(*common,address,descriptor,region.data,upper,lower)
+                life=_PendingPayloadLifetime(*common,address,descriptor,region.data,upper,lower,online_node,online_vector)
                 _pending_membership(runtime,life)
                 for saved in (life.control,life.record,life.callback):_check_pending_span(memory,saved)
                 memory._assert_no_native_pin(pointer,size)

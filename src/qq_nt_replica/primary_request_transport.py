@@ -902,7 +902,8 @@ def dispatch(runtime, receiver, record, function, metadata, status, packet, fram
     if inserted != node:
         release_record(runtime, record)
         runtime._free_allocation(node)
-    elif runtime.__dict__.get('_primary_device_request_owner') is not None:
+    elif (runtime.__dict__.get('_primary_device_request_owner') is not None or
+          runtime.__dict__.get('_primary_online_producer') is not None):
         runtime._custom_allocator_backend.publish_pending_payloads(node, record)
     pointer, count = memory.load(record + 120, 8), len(packet.value()) & 0xFFFFFFFF
     digest = hashlib.md5(memory.read(pointer, count)).digest()

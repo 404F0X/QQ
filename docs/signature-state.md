@@ -1,5 +1,7 @@
 ﻿# 签名业务状态机、当前进度与验收
-当前状态（WAKE-TARGET-STATE）：actual25 仍仅到 ping，SDK 业务未发送；本轮将 condition wake 的状态证明限定于原目标 waiter 的 created／parked／issued／current-running 状态，不用无关 continuation 的 returned／join 状态判断目标。旧 wake 在 issued 与无关 returned 窗口均复现失败，当前29项 MODEL 通过（0.23s）；真实 Host Event／Lock／Registrar 链完成 Source 队列消费、repark、close ticket 与 Python thread join，未伪称 native joined／handle closed。failure／CRT／token／native teardown guards 保持，本次整体修复尚未实际运行，完整 Goal 未完成。
+当前状态（ACTUAL26 清理修复）：actual26 首次真实发送 SDK 业务8612B、接收184B，outer SSO 返回 -10003“身份验证失败，请你重新登录。(s21)”；这不是 inner SDK code，未安装材料或以新材料 SIGN。实帧来源字段核对未发现确定封包错，不能直接判票据过期或跨 build 错误，Source52230 issuer／A2 调用方资格仍未知。关闭阶段发生 retained callback 跨线程 free 错误；本轮按原 Source shared pending record／callback 生命周期修复精准所有权，保留原 allocating record／final-reference／frame 与失效保护。9项实际双 Host 线程 CUSTOM／CRT、pending／callback final-release MODEL 检查通过（4.16s），diff0，本地修复尚未实机验证；完整签名服务未完成，无 actual27／服务器重试。
+
+历史 actual25：actual25 仍仅到 ping，SDK 业务未发送；本轮将 condition wake 的状态证明限定于原目标 waiter 的 created／parked／issued／current-running 状态，不用无关 continuation 的 returned／join 状态判断目标。旧 wake 在 issued 与无关 returned 窗口均复现失败，当前29项 MODEL 通过（0.23s）；真实 Host Event／Lock／Registrar 链完成 Source 队列消费、repark、close ticket 与 Python thread join，未伪称 native joined／handle closed。failure／CRT／token／native teardown guards 保持，本次整体修复尚未实际运行，完整 Goal 未完成。
 
 历史 actual24：actual24 仍仅到 ping，未发 SDK 业务；CRT callback wake 判断与跨线程 String 释放再次失败，二者因果先后及实际 callback counts 未采。本轮识别 WindowsSigner 真实包装 callback 绑定，并按 Source queue push→splice→worker local 析构传递实际字符串所有权；保留 allocating thread／record／backing 与未发布／错误队列失效保护。隔离恢复旧函数复现3项预期失败，修复后50项相关 MODEL 检查通过（3.09s）、diff0；新修复尚未实机验证，不代表 SDK／新材料消费或完整 Goal 完成。
 
