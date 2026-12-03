@@ -537,3 +537,213 @@ class OwnBootstrapSdkSession:
         self._component = self._original = self._encoded = self._binding = None
         self._carrier = None
         self._state = 'closed'
+
+
+class FreshNormalSdkSession:
+    """One fresh RAM handoff: experimental51728 login / Source52230 Normal.
+
+    Construct only after the login runner has closed its Owner and activation.
+    Admission/projection is not authentication, freshness or cross-build proof.
+    The caller owns the borrowed capture and login material; this phase owns its
+    new Normal carrier, Source Owner, encoder and Windows inputs.
+    """
+    def __init__(self, material, profile, *, bridge_path, worker_bridge_path,
+                 storage_root, loader_profile, connector, deadline, connection_index, capture=None):
+        self.diagnostic_stage = 'fresh_normal_admission'
+        self._state, self._close_failure = 'new', None
+        self._normal = self._owner = self._encoder = self._inputs = self._carrier = self._runtime = None
+        self._closed_parts = set()
+        self._context, self._wire_profile = packet_inputs(material, profile)
+        self._uin = material.uin
+        self._route = str(self._uin).encode('ascii')
+        self._request, self._reply = normal_type1_inputs(material, profile, reply_routing=self._route)
+        if (not callable(connector) or type(deadline) not in (int,float) or
+                not math.isfinite(deadline) or deadline <= time.monotonic() or
+                type(connection_index) is not int or not 0 <= connection_index < 1 << 32 or
+                capture is not None and not callable(getattr(capture,'record',None))):
+            raise AuthenticatedSessionError('FRESH_NORMAL_EXPLICIT_INPUTS')
+        import threading
+        self._identity = os.getpid(), threading.get_native_id()
+        self._machine = self._context.guid.hex().encode('ascii')
+        self._appid = profile.sub_app_id
+        self._paths = bridge_path, worker_bridge_path, storage_root, loader_profile
+        self._connector, self._deadline, self._index, self._capture = connector, deadline, connection_index, capture
+        self.diagnostics = dict(profile='auth51728/source52230-normal-experimental',
+                                configuration_change_covered=False, verified_install=False, next_sign_consumed=False)
+
+    def _live(self):
+        import threading
+        if self._identity != (os.getpid(),threading.get_native_id()):
+            raise AuthenticatedSessionError('FRESH_NORMAL_OWNER_THREAD')
+        remaining = self._deadline-time.monotonic()
+        if remaining <= 0:
+            raise AuthenticatedSessionError('FRESH_NORMAL_DEADLINE')
+        return remaining
+
+    def _connect(self, *, timeout):
+        channel = self._connector(timeout=timeout)
+        capture = self._capture
+        if capture is None:
+            return channel
+        # The carrier retains this channel before its first send. Capture is
+        # borrowed; an observer failure never transfers socket ownership to it.
+        class CapturedChannel:
+            def _claim_transport(self): return channel._claim_transport()
+            def send(self, data):
+                capture.record('fresh_normal.send_attempt',data=data)
+                if not capture.available: raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+                result=channel.send(data)
+                capture.record('fresh_normal.send_return',count=result)
+                if not capture.available: raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+                return result
+            def receive(self, *, timeout):
+                data=channel.receive(timeout=timeout)
+                if data is not None:
+                    capture.record('fresh_normal.received_chunk',data=data)
+                    if not capture.available: raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+                return data
+            def close(self): return channel.close()
+        return CapturedChannel()
+
+    def _drain(self):
+        self._owner.drain(timeout_ms=min(60000,int(self._live()*1000)))
+
+    def run(self):
+        from .primary_windows_cold12_inputs import WindowsCold12Inputs
+        from .primary_source_cold12 import SourceCold12Encoder
+        from .primary_source_cold12_binding import fresh_options, DisabledEnvironment
+        from .primary_normal_sdk_transport import NormalSdkTransport
+        from .primary_sso_frame_carrier import SsoFrameCarrier
+        from .primary_windows_signer import open_windows_signer
+        from .primary_windows_signer_setup import BUSINESS_QUA
+        from .primary_windows_ownimage import OwnImageModuleSpec
+        from .primary_logger import _String
+        if self._state != 'new': raise AuthenticatedSessionError('FRESH_NORMAL_SINGLE_USE')
+        self._live()
+        self._state = 'running'
+        try:
+            self.diagnostic_stage='fresh_normal_inputs'
+            self._inputs=WindowsCold12Inputs()
+            self._encoder=SourceCold12Encoder(self._inputs,routing_number=0,own_inputs=False)
+            options=fresh_options(self._machine,appid_override=self._appid,
+                                  env_setting=DisabledEnvironment(),appid_service=None)
+            self._carrier=SsoFrameCarrier(self._connect,routing_number=self._uin & 0xffffffff,
+                connection_index=self._index,deadline=self._deadline,clock=time.monotonic)
+            self._normal=NormalSdkTransport(image_base=0x180000000,receiver_context=0,
+                encoder=self._encoder,options=options,carrier=self._carrier)
+            bridge,worker_bridge,storage,loader=self._paths
+            self.diagnostic_stage='fresh_normal_owner'
+            try:
+                self._owner=open_windows_signer(bridge_path=bridge,worker_bridge_path=worker_bridge,
+                    storage_root=storage,host_profile_string=BUSINESS_QUA,primary_backend='direct',
+                    ownimage_module=OwnImageModuleSpec.for_loader_profile(loader),
+                    own_business_config={'uin':self._uin,'machine_id':self._machine},
+                    request_transport=self._normal.binding,construction_setup=self._normal.construction_setup,
+                    notification_environment=True)
+            except BaseException as error:
+                self._owner=getattr(error,'independent_windows_owner',None)
+                raise
+            owner=self._owner
+            runtime=owner.signer.runtime
+            self._runtime=runtime
+            machine=_String.read(runtime,runtime.image_base+0x67516B0+0x70).value()
+            if owner.own_business_identity()!=(self._uin,self._machine) or machine!=self._machine:
+                raise AuthenticatedSessionError('FRESH_NORMAL_ACTUAL_IDENTITY')
+            self.diagnostic_stage='fresh_normal_confirm'
+            start=len(runtime.events)
+            owner.confirm_uin(self._route)
+            names=[row[0] for row in runtime.events[start:]]
+            self.diagnostics['configuration_change_covered']=all(name in names for name in
+                ('uin.before_source2582','uin.after_source2582'))
+            self._drain()
+            if not self._normal.unsettled_count:
+                self.diagnostic_stage='fresh_normal_producer'
+                if owner.device_refresh_is_async(): owner.request_device_refresh_async()
+                else: owner.request_device_refresh()
+                self._drain()
+            if self._normal.unsettled_count!=1:
+                raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_NOT_ONE_NOT_READY')
+            item=self._normal._queue[0]
+            snapshot=item.snapshot
+            if snapshot.validate(owner) is not snapshot or snapshot._runtime is not runtime:
+                raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_RUNTIME')
+            from .primary_source_cold12 import _TYPE1_COMMANDS, _COMMANDS
+            if snapshot.command not in _TYPE1_COMMANDS+_COMMANDS:
+                raise AuthenticatedSessionError('FRESH_NORMAL_COMMAND_NOT_READY')
+            self.diagnostics['type1']=snapshot.command in _TYPE1_COMMANDS
+            self.diagnostics['sdk_mode']=int(snapshot.command in (_TYPE1_COMMANDS[0],_COMMANDS[1]))
+            self.diagnostic_stage='fresh_normal_exchange'
+            serial=owner.signer._request_completion_serial
+            self._carrier.start()
+            pair=dict(type1_request=self._request,type1_reply=self._reply) if self.diagnostics['type1'] else {}
+            result=self._normal.step_once(drain_timeout_ms=min(60000,int(self._live()*1000)),**pair)
+            receipt=owner.signer._last_request_completion
+            self._verify_install(snapshot,item,result,receipt,serial)
+            self.diagnostic_stage='fresh_normal_proof'
+            self._prove_sign(receipt)
+            self._state='returned'
+            return AuthenticatedSdkResult('auth51728/source52230-normal-experimental',True,True)
+        except BaseException as error:
+            self._state='failed'
+            error.fresh_normal_phase=self
+            raise
+
+    def _verify_install(self, snapshot, item, result, receipt, starting_serial):
+        from .primary_signer import _RequestCompletionReceipt
+        if (type(receipt) is not _RequestCompletionReceipt or receipt.serial<=starting_serial or
+                receipt.sequence!=snapshot.sdk_sequence or result!='dispatched' or
+                not item.completion_attempted or self._normal.unsettled_count or
+                not receipt.operation_completed or receipt.failure_type is not None or
+                receipt.observation_failure_type is not None or receipt.outcome!='dispatched' or
+                not receipt.pending_consumed or not receipt.transport_success or not receipt.wire_nonempty or
+                receipt.decryption_authenticated is not True or receipt.business_success is not True or
+                receipt.business_parsed is not True or not receipt.cache_timestamp_written or
+                not receipt.cache_value_touched or not receipt.cache_bound_touched or receipt.cache_nonempty is not True or
+                (not self.diagnostics['sdk_mode'] and
+                 (not receipt.verification_performed or receipt.material_accepted is not True))):
+            raise AuthenticatedSessionError('FRESH_NORMAL_INSTALL_NOT_VERIFIED')
+        self.diagnostics['verified_install']=True
+
+    def _prove_sign(self, receipt):
+        from hashlib import sha256
+        from .primary_signature_result import PrimarySignatureResult, SignInputMetadata
+        from .primary_material import request_context_digest
+        owner,runtime=self._owner,self._runtime
+        cache=owner.signer.response_cache
+        installed=cache.value
+        if cache.runtime is not runtime or not installed:
+            raise AuthenticatedSessionError('FRESH_NORMAL_INSTALLED_CACHE_EMPTY_OR_FOREIGN')
+        command,body=b'fresh.normal.proof',b'authenticated Normal cache consumption'
+        with _observe_cache_consumer(runtime,cache,installed) as observed:
+            result=owner.sign_result(command,body)
+        metadata=result.metadata if type(result) is PrimarySignatureResult else None
+        if (owner.signer.runtime is not runtime or owner.signer._last_request_completion is not receipt or
+                not observed['available'] or not observed['returned'] or type(metadata) is not SignInputMetadata or
+                metadata.runtime_identity!=id(runtime) or metadata.cache_selected is not True or
+                result.extra!=installed or metadata.material_sha256!=sha256(installed).hexdigest() or metadata.material_length!=len(installed) or
+                metadata.command_sha256!=sha256(command).hexdigest() or metadata.payload_sha256!=sha256(body).hexdigest() or
+                metadata.digest_sha256!=sha256(request_context_digest(result.extra,result.token,body)).hexdigest()):
+            raise AuthenticatedSessionError('FRESH_NORMAL_NEXT_SIGN_NOT_PROVED')
+        self.diagnostics['next_sign_consumed']=True
+
+    def close(self):
+        import threading
+        if self._identity!=(os.getpid(),threading.get_native_id()):
+            raise AuthenticatedSessionError('FRESH_NORMAL_OWNER_THREAD')
+        if self._close_failure is not None: raise self._close_failure
+        if self._state=='closed': return
+        parts=(('normal',self._normal if self._normal is not None else self._carrier),
+               ('owner',self._owner),('encoder',self._encoder),('inputs',self._inputs))
+        try:
+            for name,resource in parts:
+                if resource is not None and name not in self._closed_parts:
+                    self.diagnostic_stage='fresh_normal_'+name+'_close'
+                    resource.close()
+                    self._closed_parts.add(name)
+        except BaseException as error:
+            self._close_failure=error
+            error.fresh_normal_phase=self
+            raise
+        self._normal=self._owner=self._encoder=self._inputs=self._carrier=self._runtime=None
+        self._context=self._wire_profile=self._request=self._reply=self._capture=None
+        self._state='closed'

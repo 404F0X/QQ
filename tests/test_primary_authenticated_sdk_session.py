@@ -1,4 +1,5 @@
 """Synthetic handoff/lifecycle checks, never authenticated B acceptance."""
+from contextlib import contextmanager
 import importlib.util
 import ast
 import ctypes
@@ -608,3 +609,189 @@ class RealInputShape(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FreshNormalPhaseDoubles(unittest.TestCase):
+    """Orchestration doubles only; no SourceOwner, DLL, login or network."""
+    @contextmanager
+    def fixture(self, *, a2=True, existing=True, failure=None, owner_close_error=None,
+                verified=True, mode1=True, owner_factory_error=None):
+        from contextlib import ExitStack
+        from dataclasses import replace
+        from qq_nt_replica.primary_source_cold12 import (SourceType1StoredPeer,
+            SourceType1RequestInputs,SourceType1ReplyInputs,_TYPE1_COMMANDS,_COMMANDS)
+        from qq_nt_replica.primary_signature_result import PrimarySignatureResult,SignInputMetadata
+        from qq_nt_replica.primary_material import request_context_digest
+        order=[]; opened={}; uin=2**32+123
+        machine=bytes(range(16)).hex().encode('ascii')
+        context=SimpleNamespace(guid=bytes(range(16)))
+        material=SimpleNamespace(uin=uin);profile=SimpleNamespace(sub_app_id=12345)
+        peer=SourceType1StoredPeer(b'',b'',bytes(16))
+        pair=(SourceType1RequestInputs(str(uin).encode(),peer),SourceType1ReplyInputs(str(uin).encode(),peer))
+        runtime=SimpleNamespace(image_base=0x180000000,events=[])
+        signer=SimpleNamespace(runtime=runtime,_request_completion_serial=0,_last_request_completion=None,
+                               response_cache=SimpleNamespace(runtime=runtime,value=b'MODEL installed cache'))
+        command=(_TYPE1_COMMANDS[0 if mode1 else 1] if a2 else _COMMANDS[1 if mode1 else 0])
+        snapshot=SimpleNamespace(command=command,body=b'MODEL Source body',sdk_sequence=2**40+3,_runtime=runtime)
+        item=SimpleNamespace(snapshot=snapshot,completion_attempted=False)
+        class Resource:
+            def __init__(self,name): self.name=name
+            def close(self): order.append(self.name+'.close')
+        owner=SimpleNamespace(signer=signer,own_business_identity=lambda:(uin,machine))
+        snapshot.validate=lambda actual:snapshot if actual is owner else None
+        def close_owner():
+            order.append('owner.close')
+            if owner_close_error: raise owner_close_error
+        owner.close=close_owner
+        owner.confirm_uin=lambda route:order.append(('confirm',route))
+        owner.drain=lambda **kw:order.append('drain')
+        owner.device_refresh_is_async=lambda:True
+        def produce():
+            order.append('producer');opened['normal']._queue.append(item)
+        owner.request_device_refresh_async=produce
+        owner.request_device_refresh=lambda:(_ for _ in ()).throw(AssertionError('wrong producer'))
+        def sign(c,b):
+            order.append('proof.sign')
+            cache=signer.response_cache.value
+            sha=lambda x:hashlib.sha256(x).hexdigest()
+            token=b'MODEL caller-context distinct from command'
+            # Independent expectation: real sign_body hashes extra+context+body,
+            # then metadata hashes that digest. Never derive it from command.
+            digest=hashlib.md5(cache+token+b).digest()
+            return PrimarySignatureResult(b'S',cache,token,SignInputMetadata(id(runtime),sha(cache),len(cache),
+                sha(c),sha(b),sha(digest),True))
+        owner.sign_result=sign
+        receipt=_RequestCompletionReceipt(1,snapshot.sdk_sequence,True,True,'dispatched',True,
+            True,not mode1,True if not mode1 else None,True,verified,True,True,True,True,operation_completed=True)
+        class Normal(Resource):
+            def __init__(self,**kw):
+                super().__init__('normal');self.kw=kw;self.binding=object();self.construction_setup=object()
+                self._queue=[item] if existing else [];opened['normal']=self
+            @property
+            def unsettled_count(self):return len(self._queue)
+            def step_once(self,**kw):
+                order.append(('step',kw))
+                if failure:raise failure
+                item.completion_attempted=True;self._queue.pop(0)
+                signer._request_completion_serial=1;signer._last_request_completion=receipt
+                return 'dispatched'
+        class Carrier(Resource):
+            def __init__(self,*a,**kw):super().__init__('carrier');opened['carrier_kwargs']=kw
+            def start(self):order.append('carrier.start')
+        def factory(**kw):
+            order.append('owner.open');opened['owner_kwargs']=kw
+            if owner_factory_error:
+                owner_factory_error.independent_windows_owner=owner
+                raise owner_factory_error
+            return owner
+        @contextmanager
+        def observer(*a):yield dict(available=True,returned=True)
+        with ExitStack() as stack:
+            patches=[patch.object(subject,'packet_inputs',return_value=(context,object())),
+                patch.object(subject,'normal_type1_inputs',return_value=pair),
+                patch.object(subject,'_observe_cache_consumer',side_effect=observer),
+                patch('qq_nt_replica.primary_windows_cold12_inputs.WindowsCold12Inputs',side_effect=lambda:Resource('inputs')),
+                patch('qq_nt_replica.primary_source_cold12.SourceCold12Encoder',side_effect=lambda *a,**kw:Resource('encoder')),
+                patch('qq_nt_replica.primary_source_cold12_binding.fresh_options',side_effect=lambda *a,**kw:opened.update(options=(a,kw)) or object()),
+                patch('qq_nt_replica.primary_sso_frame_carrier.SsoFrameCarrier',Carrier),
+                patch('qq_nt_replica.primary_normal_sdk_transport.NormalSdkTransport',Normal),
+                patch('qq_nt_replica.primary_windows_signer.open_windows_signer',side_effect=factory),
+                patch('qq_nt_replica.primary_windows_ownimage.OwnImageModuleSpec.for_loader_profile',return_value=object()),
+                patch('qq_nt_replica.primary_logger._String.read',return_value=SimpleNamespace(value=lambda:machine)),
+                patch.object(subject.OwnBootstrapSdkSession,'__init__',side_effect=AssertionError('Own binder forbidden'))]
+            for value in patches:stack.enter_context(value)
+            phase=subject.FreshNormalSdkSession(material,profile,bridge_path='MODELbridge',worker_bridge_path='MODELworker',
+                storage_root=Path('MODEL'),loader_profile='MODEL',connector=Mock(side_effect=AssertionError('network forbidden')),
+                deadline=time.monotonic()+60,connection_index=7)
+            self.assertEqual(order,[])  # construction is pure admission
+            yield phase,owner,opened,order,pair,item
+
+    def test_same_pending_binding_account_and_close_order(self):
+        for a2,existing,mode1 in ((True,True,True),(True,False,False),(False,True,True)):
+            with self.subTest(a2=a2,existing=existing,mode1=mode1), self.fixture(a2=a2,existing=existing,mode1=mode1) as (phase,owner,opened,order,pair,item):
+                borrowed_capture=Mock()
+                phase._capture=borrowed_capture
+                result=phase.run()
+                self.assertTrue(result.verified_install and result.next_sign_consumed)
+                self.assertEqual(order.count('producer'),int(not existing))
+                self.assertEqual(order.count('proof.sign'),1)
+                step=next(row[1] for row in order if isinstance(row,tuple) and row[0]=='step')
+                if a2:
+                    self.assertIs(step['type1_request'],pair[0]);self.assertIs(step['type1_reply'],pair[1])
+                else:self.assertNotIn('type1_request',step)
+                self.assertEqual(opened['carrier_kwargs']['routing_number'],123)
+                self.assertEqual(opened['carrier_kwargs']['connection_index'],7)
+                self.assertEqual(opened['options'][1]['appid_override'],12345)
+                self.assertEqual(opened['owner_kwargs']['own_business_config'],{'uin':2**32+123,'machine_id':phase._machine})
+                self.assertFalse(phase.diagnostics['configuration_change_covered'])
+                self.assertTrue(item.completion_attempted)
+                phase.close();phase.close()
+                borrowed_capture.close.assert_not_called()
+                self.assertEqual(order[-4:],['normal.close','owner.close','encoder.close','inputs.close'])
+
+    def test_error_never_claims_install_and_close_debt_preserves_references(self):
+        for kwargs in (dict(failure=RuntimeError('MODEL SSO error')),dict(verified=False)):
+            with self.fixture(**kwargs) as (phase,owner,opened,order,pair,item):
+                with self.assertRaises(Exception) as caught:phase.run()
+                self.assertIs(caught.exception.fresh_normal_phase,phase)
+                self.assertFalse(phase.diagnostics['verified_install'])
+                self.assertNotIn('proof.sign',order)
+                phase.close()
+        original=RuntimeError('MODEL owner construction failed')
+        cleanup=RuntimeError('MODEL owner close uncertain')
+        with self.fixture(owner_factory_error=original,owner_close_error=cleanup) as (phase,owner,opened,order,pair,item):
+            with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,original);self.assertIs(phase._owner,owner)
+            for _ in range(2):
+                with self.assertRaises(RuntimeError) as caught:phase.close()
+                self.assertIs(caught.exception,cleanup)
+            self.assertEqual(order[-2:],['normal.close','owner.close'])
+            self.assertIsNotNone(phase._encoder);self.assertIsNotNone(phase._inputs)
+
+    def test_proof_rejects_extra_mismatch_and_command_based_digest(self):
+        from dataclasses import replace
+        for wrong in ('extra','command_digest'):
+            with self.subTest(wrong=wrong), self.fixture() as (phase,owner,opened,order,pair,item):
+                phase.run()
+                original=owner.sign_result
+                def corrupted(command,body):
+                    result=original(command,body)
+                    if wrong=='extra': return replace(result,extra=b'MODEL unrelated material')
+                    digest=hashlib.md5(result.extra+command+body).digest()
+                    return replace(result,metadata=replace(result.metadata,digest_sha256=hashlib.sha256(digest).hexdigest()))
+                owner.sign_result=corrupted
+                phase.diagnostics['next_sign_consumed']=False
+                with self.assertRaisesRegex(subject.AuthenticatedSessionError,'NEXT_SIGN_NOT_PROVED'):
+                    phase._prove_sign(owner.signer._last_request_completion)
+                self.assertFalse(phase.diagnostics['next_sign_consumed'])
+                phase.close()
+
+    def test_normal_close_and_early_construction_failures_preserve_debt(self):
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            early=RuntimeError('MODEL encoder construction failed')
+            with patch('qq_nt_replica.primary_source_cold12.SourceCold12Encoder',side_effect=early):
+                with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,early)
+            self.assertIs(caught.exception.fresh_normal_phase,phase)
+            phase.close()
+            self.assertEqual(order,['inputs.close'])
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            phase.run()
+            failure=RuntimeError('MODEL Normal close outcome uncertain')
+            normal=phase._normal
+            normal.close=Mock(side_effect=failure)
+            for _ in range(2):
+                with self.assertRaises(RuntimeError) as caught:phase.close()
+                self.assertIs(caught.exception,failure)
+            normal.close.assert_called_once()
+            self.assertNotIn('owner.close',order)
+            self.assertIs(phase._owner,owner)
+            self.assertIsNotNone(phase._inputs)
+
+    def test_admission_failure_constructs_no_owner(self):
+        with (patch.object(subject,'packet_inputs',side_effect=ValueError('MODEL invalid material')),
+              patch('qq_nt_replica.primary_windows_signer.open_windows_signer') as owner):
+            with self.assertRaises(ValueError):
+                subject.FreshNormalSdkSession(object(),object(),bridge_path='',worker_bridge_path='',storage_root='',
+                    loader_profile='',connector=lambda **kw:None,deadline=time.monotonic()+60,connection_index=0)
+            owner.assert_not_called()
