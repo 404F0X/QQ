@@ -102,6 +102,7 @@ def append_node(runtime, head, record):
     memory.store(previous + 8, node, 8, source='1CFFC66.online_queue_previous_next')
     memory.store(head, node, 8, source='1CFFC6A.online_queue_previous')
     memory.store(head + 16, memory.load(head + 16, 8) + 1, 8, source='1CFFC6D.online_queue_count')
+    return node
 
 
 def _initialize_list(runtime, head):
@@ -237,7 +238,10 @@ def push(runtime, head, record, notify):
     capacity = memory.load(head + 40, 4, signed=True) & ((1 << 64) - 1)
     if memory.load(head + 16, 8) >= capacity:
         raise PrimarySemanticUnavailable('caller online full queue diagnostics are not implemented')
-    append_node(runtime, head, record)
+    node = append_node(runtime, head, record)
+    backend = getattr(runtime, '_custom_allocator_backend', None)
+    if backend is not None:
+        backend.publish_caller_queue(head, node)
     if notify:
         result, effects = _observe(runtime, 'WakeConditionVariable', head + 32)
         if result is not None or effects != ():

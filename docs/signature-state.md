@@ -1,5 +1,7 @@
 ﻿# 签名业务状态机、当前进度与验收
-当前状态（ACTUAL23-LOCAL-DEBUG）：actual23 仅到 ping，未发送 SDK 业务；暴露 task-exit String 释放路径错误及 CRT callback quiescence 判断错误。本次将 task_exit 改走原 B75029 释放，并区分 callback 总生命周期与执行锁内的 Source callback，保留原 callback failure 与 Native teardown 债务。41项相关线程／allocator MODEL 检查通过（2.92s），diff 检查通过；两处修复尚未实机验证，SDK／新材料消费及完整 Goal 仍未完成。
+当前状态（ACTUAL23-LOCAL-DEBUG/r2）：actual24 仍仅到 ping，未发 SDK 业务；CRT callback wake 判断与跨线程 String 释放再次失败，二者因果先后及实际 callback counts 未采。本轮识别 WindowsSigner 真实包装 callback 绑定，并按 Source queue push→splice→worker local 析构传递实际字符串所有权；保留 allocating thread／record／backing 与未发布／错误队列失效保护。隔离恢复旧函数复现3项预期失败，修复后50项相关 MODEL 检查通过（3.09s）、diff0；新修复尚未实机验证，不代表 SDK／新材料消费或完整 Goal 完成。
+
+历史 actual23：actual23 仅到 ping，未发送 SDK 业务；暴露 task-exit String 释放路径错误及 CRT callback quiescence 判断错误。本次将 task_exit 改走原 B75029 释放，并区分 callback 总生命周期与执行锁内的 Source callback，保留原 callback failure 与 Native teardown 债务。41项相关线程／allocator MODEL 检查通过（2.92s），diff 检查通过；两处修复尚未实机验证，SDK／新材料消费及完整 Goal 仍未完成。
 
 历史 actual21／22：actual21 恢复 actual20 保存 DTO／current packet admission 返回，但 storage parent 缺失在 Native Owner 分配前拒绝；a2 补正确私有父目录后，actual22 身份三个 boolean 全 true、confirm_uin 返回，first drain 在 system_records 校验处报 RegOpenKeyExA outside fixed read-only contract，目标 Native RegOpen／installStatus 值删除尚未执行。SDK／receipt／cache publication／最终 SIGN 未到，FULL_NOTIFY／pending count UNKNOWN。本次仅 Fresh 构造传入既有 allow_qqprotect_registry=True，复用用户已授权的固定 QQProtect 两值 adapter，未改白名单／权限范围／算法；1项原三 scenario MODEL 已通过。phase／activation／core close 返回、retained0、child reaped／原 handle closed，无逐 Native handle 独验或 shared before／after 相等证据。保存材料足够继续但当前服务端有效性未知，无需重新扫码；后续 actual23 及修复见当前摘要，完整 Goal 仍 ACTIVE／NOT_COMPLETE。
 

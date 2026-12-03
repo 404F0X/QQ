@@ -57,6 +57,9 @@ def _splice_vector(runtime, destination, source):
         count = memory.load(source + 16, 8)
         memory.store(destination + 16, memory.load(destination + 16, 8) + count, 8, source='task_vector.destination_count_add')
         memory.store(source + 16, 0, 8, source='task_vector.source_count_clear')
+        backend = getattr(runtime, '_custom_allocator_backend', None)
+        if backend is not None:
+            backend.transfer_caller_queue(source, destination, first, count)
 
 
 def take_vector_batch(runtime, queue, destination, period=None, threshold=None):

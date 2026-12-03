@@ -597,8 +597,98 @@ def _pending_payload_free(runtime,pointer,upper_record):
         raise InputError('pending payload original allocation family changed')
 
 
+@dataclass
+class _CallerQueueTransfer:
+    backend: object
+    epoch: object
+    source: int
+    node: tuple
+    vector: tuple
+    vector_header: tuple
+    values: tuple
+    destination: object = None
+    consumer: object = None
+    owner: object = None
+
+
+def _caller_span(memory,address,size):
+    region,offset=memory._span(address,size)
+    return address,region,offset,size,region.data
+
+
+def _caller_span_current(memory,saved):
+    address,region,offset,size,backing=saved
+    actual,current=memory._span(address,size)
+    if actual is not region or current!=offset or region.data is not backing:
+        raise InputError('caller queue original allocation backing changed')
+    memory._assert_no_native_pin(address,size)
+
+
+def _caller_queue_owner(runtime,source,destination):
+    from .primary_windows_allocator_issuer import WindowsAllocatorIssuer
+    issuer=runtime._primary_allocator_issuer
+    issuer.validate()
+    if type(issuer) is ModelAllocatorIssuer:
+        return None  # Explicit host-memory tests carry no Windows eligibility.
+    from .primary_direct_scopes import PrimaryDirectScope
+    scope=runtime.__dict__.get('_primary_direct_scope')
+    if type(issuer) is not WindowsAllocatorIssuer or type(scope) is not PrimaryDirectScope or not scope._valid_secondary():
+        raise CustomDomainUnsupported('caller queue requires its live secondary source domain')
+    owner=scope.secondary_owner;row=owner.row
+    entry=runtime.worker_entry_states.get(row['task'])
+    if (owner.service is not issuer.threads or row['task']+0x60!=source or
+            entry is None or entry.local_list!=destination or entry.mode!=1 or
+            entry.failure is not None or entry.phase not in ('vector_batch','vector_cleanup')):
+        raise CustomDomainUnsupported('caller queue requires its original mode1 local batch')
+    scope._require_live()
+    return owner
+
+
+def _caller_queue_free(runtime,pointer,upper_record):
+    from .primary_task_exit import _string,_vector,clear_vector_queue
+    backend=runtime._custom_allocator_backend;memory=runtime.memory
+    region,size,epoch,thread,family=upper_record
+    life,item=getattr(region,'_caller_queue_lifetime',(None,None))
+    if (type(life) is not _CallerQueueTransfer or life.backend is not backend or life.epoch is not epoch or
+            epoch is not backend.source.epoch or backend.records.get(pointer) is not upper_record or
+            life.destination is None or life.consumer is not threading.current_thread() or not life.consumer.is_alive()):
+        raise CustomDomainUnsupported('caller queue payload has no live transferred consumer')
+    if _caller_queue_owner(runtime,life.source,life.destination[0]) is not life.owner:
+        raise CustomDomainUnsupported('caller queue secondary owner changed')
+    for span in (life.node,life.vector,life.destination):_caller_span_current(memory,span)
+    address,descriptor,original,lower,backing=item
+    if (original is not upper_record or region.data is not backing or size!=(descriptor[0]&~1) or
+            descriptor[2]!=pointer or tuple(memory.load(address+n,8) for n in (0,8,16))!=descriptor or
+            tuple(memory.load(life.node[0]+24+n,8) for n in (0,8,16))!=life.vector_header or
+            runtime.allocations.get(life.vector[0])!=life.vector[3] or
+            runtime.allocations.get(life.node[0])!=56):
+        raise InputError('caller queue String/node allocation identity changed')
+    # Only the real vector destructor of the node detached from this batch may
+    # spend the handoff. A direct upper delete never acquires queue ownership.
+    frame=sys._getframe(1)
+    for code,key,value in ((_string.__code__,'pointer',address),(_vector.__code__,'pointer',life.node[0]+24),
+                           (clear_vector_queue.__code__,'node',life.node[0])):
+        while frame is not None and frame.f_code is not code:frame=frame.f_back
+        if frame is None or frame.f_locals.get('runtime') is not runtime or frame.f_locals.get(key)!=value:
+            raise CustomDomainUnsupported('caller queue payload requires its original vector destructor')
+        if code is clear_vector_queue.__code__ and (frame.f_locals.get('queue')!=life.destination[0] or value not in frame.f_locals.get('seen',())):
+            raise CustomDomainUnsupported('caller queue payload belongs to another detached batch')
+        frame=frame.f_back
+    if family=='CUSTOM':
+        if backend.storage.live.get(pointer) is not lower or lower is None or lower[:4]!=upper_record[:4]:
+            raise InputError('caller queue custom allocation ownership changed')
+        backend.storage._validate()
+    elif family!='CRT' or lower is not None or runtime.allocations.get(pointer)!=size:
+        raise InputError('caller queue original allocation family changed')
+    _caller_span_current(memory,(pointer,region,0,size,backing))
+
+
 def _cross_thread_free(runtime,pointer,upper_record):
     region=upper_record[0]
+    if getattr(region,'_caller_queue_lifetime',None) is not None:
+        if any(getattr(region,name,None) is not None for name in ('_integrity_key_lifetime','_adapter_cache_lifetime','_record_tree_lifetime','_pending_payload_lifetime')):
+            raise CustomDomainUnsupported('ambiguous caller queue lifetime')
+        return _caller_queue_free(runtime,pointer,upper_record)
     if getattr(region,'_integrity_key_lifetime',None) is not None:
         if any(getattr(region,name,None) is not None for name in ('_adapter_cache_lifetime','_record_tree_lifetime','_pending_payload_lifetime')):
             raise CustomDomainUnsupported('ambiguous integrity key lifetime')
@@ -612,6 +702,8 @@ def _cross_thread_free(runtime,pointer,upper_record):
         return _pending_payload_free(runtime,pointer,upper_record)
     record_lifetime=getattr(region,'_record_tree_lifetime',None)
     if record_lifetime is None:
+        if getattr(region,'_adapter_cache_lifetime',None) is None:
+            raise CustomDomainUnsupported('unproved cross-thread upper allocation lifetime')
         return _adapter_cache_free(runtime,pointer,upper_record)
     if type(record_lifetime) is not _RecordTreeLifetime or getattr(region,'_adapter_cache_lifetime',None) is not None:
         raise CustomDomainUnsupported('ambiguous global allocation lifetime')
@@ -710,6 +802,59 @@ class _CustomBackend:
         if crt:_invoke(self.runtime,0x3E94F90,pointer)
         else:self.storage.free(pointer)
         del self.records[pointer]
+
+    def publish_caller_queue(self,head,node):
+        from .primary_caller_queue import push
+        memory=self.runtime.memory;frame=sys._getframe(1)
+        if frame.f_code is not push.__code__ or frame.f_locals.get('runtime') is not self.runtime or frame.f_locals.get('head')!=head or frame.f_locals.get('node')!=node:
+            raise InputError('caller queue publication requires its actual Source push')
+        if memory.load(head-0x60+0xD8,4)!=1:return
+        if (self.closed or self.runtime.allocations.get(node)!=56 or memory.load(head,8)!=node or
+                memory.load(node+8,8)!=head):
+            raise InputError('caller queue node is not its committed source publication')
+        begin,end,capacity=(memory.load(node+24+n,8) for n in (0,8,16))
+        if not begin:return
+        if not begin<=end<=capacity or (end-begin)%24 or self.runtime.allocations.get(begin)!=capacity-begin:
+            raise InputError('caller queue column vector allocation changed')
+        values=[]
+        for address in range(begin,end,24):
+            if not memory.load(address,1)&1:continue
+            descriptor=tuple(memory.load(address+n,8) for n in (0,8,16));pointer=descriptor[2]
+            record=self.records.get(pointer)
+            if record is None or record[3]!=threading.get_ident() or record[2] is not self.source.epoch:
+                raise InputError('caller queue requires its newly cloned upper String')
+            region,size,epoch,thread,family=record
+            if (size!=(descriptor[0]&~1) or not 0<=descriptor[1]<size or
+                    any(getattr(region,name,None) is not None for name in ('_caller_queue_lifetime','_integrity_key_lifetime','_adapter_cache_lifetime','_record_tree_lifetime','_pending_payload_lifetime'))):
+                raise InputError('caller queue String ownership is ambiguous')
+            _caller_span_current(memory,(pointer,region,0,size,region.data))
+            lower=self.storage.live.get(pointer)
+            if (family=='CUSTOM' and (lower is None or lower[:4]!=record[:4])) or (family=='CRT' and lower is not None):
+                raise InputError('caller queue String allocation family changed')
+            values.append((address,descriptor,record,lower,region.data))
+        life=_CallerQueueTransfer(self,self.source.epoch,head,_caller_span(memory,node,56),
+            _caller_span(memory,begin,capacity-begin),(begin,end,capacity),tuple(values))
+        life.node[1]._caller_queue_transfer=life
+        for item in values:item[2][0]._caller_queue_lifetime=(life,item)
+
+    def transfer_caller_queue(self,source,destination,first,count):
+        from .primary_worker_entry import _splice_vector
+        frame=sys._getframe(1);memory=self.runtime.memory
+        if frame.f_code is not _splice_vector.__code__ or frame.f_locals.get('runtime') is not self.runtime:
+            raise InputError('caller queue transfer requires its actual Source splice')
+        node=first
+        for _ in range(count):
+            region,offset=memory._span(node,1)
+            life=getattr(region,'_caller_queue_transfer',None)
+            if life is not None:
+                if (type(life) is not _CallerQueueTransfer or life.backend is not self or life.source!=source or
+                        life.destination is not None or life.node[0]!=node or offset):
+                    raise InputError('caller queue splice has another original publication')
+                _caller_span_current(memory,life.node);_caller_span_current(memory,life.vector)
+                owner=_caller_queue_owner(self.runtime,source,destination)
+                life.destination=_caller_span(memory,destination,24)
+                life.consumer=threading.current_thread();life.owner=owner
+            node=memory.load(node+8,8)
 
     def publish_pending_payloads(self,node,record):
         from .primary_request_transport import dispatch

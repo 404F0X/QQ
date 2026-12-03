@@ -8,6 +8,103 @@ from qq_nt_replica.primary_request_manager import raw_rehash
 
 
 @pytest.mark.parametrize('crt', [False, True])
+@pytest.mark.parametrize('case', ['transferred', 'unpublished', 'wrong_queue', 'consumer_exited'])
+def test_online_queue_real_threads_publish_splice_and_destroy(crt, case):
+    import threading
+    from qq_nt_replica.primary_caller_diagnostics import _Strings
+    from qq_nt_replica.primary_caller_queue import _initialize_list, _write, append_node, push
+    from qq_nt_replica.primary_worker_entry import _splice_vector
+    from qq_nt_replica.primary_task_exit import clear_vector_queue
+    from qq_nt_replica.primary_custom_allocator import CustomDomainUnsupported
+    from qq_nt_replica.primary_sign_lifecycle import region_at
+    from qq_nt_replica.errors import InputError
+    r, reg = fixtures.CacheUpperDelete().fixture(crt, primary_backend='reference')
+    m = r.memory
+    task, record, local, other = (r._operator_new(size) for size in (0x100, 40, 24, 24))
+    m.write(task, bytes(0x100), source='MODEL mode1 online task')
+    m.store(task + 0xD8, 1, 4, source='MODEL mode1')
+    head = task + 0x60
+    for queue in (head, local, other): _initialize_list(r, queue)
+    m.store(head + 40, 10, 4, source='MODEL source queue capacity')
+    m.store(head + 45, 1, 1, source='MODEL source queue enabled')
+    m.write(record, bytes(40), source='MODEL input record')
+    backend = r._custom_allocator_backend
+    saved, failures = {}, []
+    published, finish = threading.Event(), threading.Event()
+    def producer():
+        try:
+            columns = _Strings(r)
+            columns.push(_String.construct(r, b'MODEL producer long online column' * 3))
+            _write(r, record, columns)
+            if case == 'unpublished':
+                append_node(r, head, record)
+                columns.destroy()
+            else:
+                push(r, head, record, False)
+            node = m.load(head + 8, 8)
+            vector = m.load(node + 24, 8)
+            payload = _String.read(r, vector).get(16, 8)
+            upper = backend.records[payload]
+            saved.update(node=node, vector=vector, payload=payload, upper=upper,
+                lower=backend.storage.live.get(payload), region=region_at(m, payload),
+                producer=threading.current_thread())
+            published.set()
+            assert finish.wait(5)
+        except BaseException as error:
+            failures.append(error)
+            published.set()
+    def consumer():
+        try:
+            assert published.wait(5)
+            if failures: return
+            _splice_vector(r, local, head)
+            payload = saved['payload']
+            if case == 'consumer_exited': return
+            if case == 'wrong_queue':
+                with pytest.raises(InputError, match='another original publication'):
+                    _splice_vector(r, other, local)
+            elif case == 'unpublished':
+                with pytest.raises(CustomDomainUnsupported, match='unproved cross-thread upper'):
+                    clear_vector_queue(r, local)
+            else:
+                # A handed-off pointer still cannot be deleted outside its
+                # owning Source vector destructor, even on the consumer.
+                with pytest.raises(CustomDomainUnsupported):
+                    _invoke(r, 0xB75029, payload)
+                assert backend.records[payload] is saved['upper']
+                clear_vector_queue(r, local)
+                assert payload not in backend.records
+                assert payload not in backend.storage.live
+                assert saved['node'] not in r.allocations
+                assert saved['vector'] not in r.allocations
+        except BaseException as error:
+            failures.append(error)
+        finally:
+            finish.set()
+    producer_thread, consumer_thread = threading.Thread(target=producer), threading.Thread(target=consumer)
+    try:
+        producer_thread.start(); consumer_thread.start()
+        producer_thread.join(7); consumer_thread.join(7)
+        assert not producer_thread.is_alive() and not consumer_thread.is_alive()
+        assert not failures, failures
+        if case == 'consumer_exited':
+            with pytest.raises(CustomDomainUnsupported, match='no live transferred consumer'):
+                clear_vector_queue(r, local)
+        if case != 'transferred':
+            assert backend.records[saved['payload']] is saved['upper']
+            assert region_at(m, saved['payload']) is saved['region']
+            assert backend.storage.live.get(saved['payload']) is saved['lower']
+        assert saved['upper'][3] == saved['producer'].ident
+    finally:
+        finish.set()
+        producer_thread.join(5); consumer_thread.join(5)
+        # Explicit MODEL disposal preserves the distinction from Source frees
+        # in each intentionally failed handoff case.
+        dispose_model_allocator(r)
+        for pointer in tuple(r.allocations): r._free_allocation(pointer)
+
+
+@pytest.mark.parametrize('crt', [False, True])
 def test_mode1_online_queue_releases_cloned_strings_through_their_allocator(crt):
     from qq_nt_replica.primary_caller_diagnostics import _Strings
     from qq_nt_replica.primary_caller_queue import _initialize_list, _write, append_node, _destroy

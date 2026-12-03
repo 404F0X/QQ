@@ -68,9 +68,15 @@ def execution(service):
 class CloseQuiescence(unittest.TestCase):
     def crt_fixture(self, runtime, service):
         from qq_nt_replica.primary_windows_crt import WindowsCRTObservations
+        from qq_nt_replica.primary_windows_signer import WindowsSigner
         crt = WindowsCRTObservations.__new__(WindowsCRTObservations)
         crt._runtime, crt._owner = runtime, service._owner
-        crt._callback_context = service.crt_callback_context
+        # Use the actual production wrapper, including observer save/restore.
+        # This MODEL has no native owner eligibility or product execution.
+        owner = WindowsSigner.__new__(WindowsSigner)
+        owner._threads, owner._crt, owner._registrar = service, crt, service._registrar
+        owner._signer = SimpleNamespace(runtime=runtime)
+        crt._callback_context = owner._crt_callback_context
         crt._closed = False
         crt._callbacks_active = crt._source_callbacks_active = 0
         crt._active_callback_threads = {}
@@ -181,6 +187,25 @@ class CloseQuiescence(unittest.TestCase):
             _srw(runtime, task + 0x40, True)
             with self.assertRaisesRegex(PrimarySemanticUnavailable, 'CRT callback quiescence'):
                 service._wake_condition(runtime, (task + 0x48,))
+
+    def test_foreign_owner_callback_binding_is_rejected_with_exact_diagnostics(self):
+        runtime, service, task, target = fixture()
+        crt = self.crt_fixture(runtime, service)
+        crt._callbacks_active = 1
+        crt._callback_context.__self__._threads = object()
+        with execution(service):
+            _push(runtime, task + 0x28, _Function(None), False)
+            _srw(runtime, task + 0x40, True)
+            with self.assertRaisesRegex(PrimarySemanticUnavailable, 'CRT callback quiescence') as caught:
+                service._wake_condition(runtime, (task + 0x48,))
+        import ast
+        detail = ast.literal_eval(caught.exception.__notes__[0])
+        self.assertEqual((detail['observer_bound'], detail['service_callback_bound'],
+            detail['owner_callback_bound']), (True, False, False))
+        self.assertEqual((detail['callbacks_active'], detail['source_callbacks_active'],
+            detail['callback_failure']), (1, 0, None))
+        self.assertEqual(detail['current_thread_id'], threading.get_native_id())
+        self.assertEqual(detail['target_thread_id'], target['thread_id'])
 
     def test_unknown_active_callback_observer_is_still_rejected(self):
         runtime, service, task, target = fixture()

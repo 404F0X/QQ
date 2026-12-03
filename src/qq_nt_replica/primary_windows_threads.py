@@ -1206,16 +1206,34 @@ class WindowsSDKThreadService(WorkerObservations):
         if crt is not None:
             snapshot = crt.snapshot()
             from .primary_windows_crt import WindowsCRTObservations
+            from .primary_windows_signer import WindowsSigner
             callback_context = getattr(crt, '_callback_context', None)
+            callback_owner = getattr(callback_context, '__self__', None)
+            callback_function = getattr(callback_context, '__func__', None)
+            service_bound = callback_owner is self and callback_function is WindowsSDKThreadService.crt_callback_context
+            owner_bound = (type(callback_owner) is WindowsSigner and
+                callback_function is WindowsSigner._crt_callback_context and
+                callback_owner._threads is self and callback_owner._crt is crt and
+                callback_owner._registrar is self._registrar and
+                callback_owner._signer is not None and callback_owner._signer.runtime is runtime)
             # Native FLS callbacks count as active while waiting for this
             # execution lock and after restoring their Source domain. They
             # remain native teardown debt, but cannot race this queue wake.
             serialized_callbacks = (type(crt) is WindowsCRTObservations and crt._runtime is runtime and
-                getattr(callback_context, '__self__', None) is self and
-                getattr(callback_context, '__func__', None) is WindowsSDKThreadService.crt_callback_context and
+                (service_bound or owner_bound) and
                 snapshot.get('source_callbacks_active') == 0)
             if snapshot['callback_failure'] is not None or snapshot['callbacks_active'] and not serialized_callbacks:
-                raise PrimarySemanticUnavailable('condition wake cannot prove CRT callback quiescence')
+                error = PrimarySemanticUnavailable('condition wake cannot prove CRT callback quiescence')
+                error.add_note(str({'observer_bound': type(crt) is WindowsCRTObservations and crt._runtime is runtime,
+                    'service_callback_bound': service_bound, 'owner_callback_bound': owner_bound,
+                    'callbacks_active': snapshot['callbacks_active'],
+                    'source_callbacks_active': snapshot.get('source_callbacks_active'),
+                    'callback_failure': snapshot['callback_failure'], 'current_thread_id': tid,
+                    'callback_thread_ids': tuple(getattr(crt, '_active_callback_threads', ())),
+                    'current_roles': tuple((row.get('_kind'), row.get('_diagnostic_role'),
+                        row.get('task', runtime.image_base) - runtime.image_base) for row in current),
+                    'target_task_rva': task - runtime.image_base, 'target_thread_id': target['thread_id']}))
+                raise error
         states = []
         for row in self._threads:
             if (row.get('host_failure') is not None or not row.get('handle') or not row.get('thread_id') or
