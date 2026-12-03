@@ -1943,10 +1943,15 @@ class WindowsSDKThreadService(WorkerObservations):
                     raise PrimarySemanticUnavailable('caller drain timed out before original timed consumption completed')
         if row['state'] == 'parked_at_BD4B60':
             with self._execution_scope():
-                with self._registrar.operation(token=self._close_token):
-                    empty = self._queues_empty(row['task'])
-                    if consume and not empty:
-                        self._issue_ticket(row, 'drain')
+                previous_tid = self._execution_tid
+                self._execution_tid = threading.get_native_id()
+                try:
+                    with self._registrar.operation(token=self._close_token):
+                        empty = self._queues_empty(row['task'])
+                        if consume and not empty:
+                            self._issue_ticket(row, 'drain')
+                finally:
+                    self._execution_tid = previous_tid
             if not row['_checkpoint'].wait(timeout_ms / 1000):
                 raise PrimarySemanticUnavailable('secondary continuation has not returned to its source checkpoint')
         if row['state'] == 'parked_at_BD4B60':
@@ -2168,13 +2173,13 @@ class WindowsSDKThreadService(WorkerObservations):
         saved = self._save_domain()
         lease = self._registrar.current_lease()
         try:
+            if not caller:
+                for row in rows:
+                    self._issue_ticket(row, 'close')
             with lease.suspend():
                 self._active_owner, self._execution_tid = False, None
                 self._execution.release()
                 try:
-                    if not caller:
-                        for row in rows:
-                            self._issue_ticket(row, 'close')
                     for row in rows:
                         if not caller and not row['_checkpoint'].wait(self._timeout_ms / 1000):
                             raise PrimarySemanticUnavailable('source task shutdown has not returned through its native epilogue')

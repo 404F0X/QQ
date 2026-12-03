@@ -77,6 +77,117 @@ class FailureTransferTests(unittest.TestCase):
         self.assertIs(row['_host_exception'], second)
 
 
+class SerializedTicketBindingTests(unittest.TestCase):
+    # MODEL host scheduling boundaries; production issuer and both callers run.
+    def fixture(self):
+        from contextlib import contextmanager
+        service = object.__new__(WindowsSDKThreadService)
+        tid = threading.get_native_id()
+        row = dict(thread_id=tid, task=12, state='parked_at_BD4B60',
+                   joined=False, handle_closed=False, handle=1,
+                   _resume=threading.Event(), _checkpoint=threading.Event())
+        row['_checkpoint'].set()
+        service._secondary = [row]
+        service._runtime = NS(image_base=0, locks={}, memory=NS(load=lambda *a: 0))
+        service._failure = None
+        service._execution = threading.Lock()
+        service._execution_tid = None
+        service._closing = False
+        service._active_owner = False
+        service._owner = (0, tid)
+        service._ticket_sequence = 0
+        service._check_owner = lambda: None
+        service._sync_quiescent = lambda: True
+        service._close_token = object()
+        service._gate = threading.Event()
+        service._drain_timeout = lambda *a: 1
+        service._timeout_ms = 1
+        service._queues_empty = lambda task: False
+        @contextmanager
+        def operation(**kw):
+            self.assertIs(kw['token'], service._close_token)
+            self.assertTrue(service._execution.locked())
+            yield
+        service._registrar = NS(operation=operation)
+        return service, row
+
+    def test_drain_binds_and_restores_identity(self):
+        service, row = self.fixture()
+        service._join_secondary = lambda *a, **kw: None
+        # Return from the modeled continuation checkpoint without changing issuer.
+        class Checkpoint:
+            def wait(inner, timeout):
+                return True
+            def clear(inner):
+                pass
+        row['_checkpoint'] = Checkpoint()
+        service._drain_secondary(row, consume=True)
+        self.assertEqual(row['_ticket'][2], 'drain')
+        self.assertIsNone(service._execution_tid)
+        self.assertFalse(service._execution.locked())
+        self.assertFalse(service._active_owner)
+
+    def test_drain_exception_restores_identity_and_lock(self):
+        service, row = self.fixture()
+        failure = RuntimeError('issuer-primary')
+        service._failure = failure
+        service._execution_tid = -1
+        with self.assertRaises(RuntimeError) as caught:
+            service._drain_secondary(row, consume=True)
+        self.assertIs(caught.exception, failure)
+        self.assertEqual(service._execution_tid, -1)
+        self.assertFalse(service._execution.locked())
+        self.assertNotIn('_ticket', row)
+
+    def test_issuer_still_rejects_unlocked_and_wrong_thread(self):
+        service, row = self.fixture()
+        service._execution_tid = threading.get_native_id()
+        with self.assertRaisesRegex(InputError, 'current serialized execution'):
+            service._issue_ticket(row, 'drain')
+        with service._execution:
+            service._execution_tid = -1
+            with self.assertRaisesRegex(InputError, 'current serialized execution'):
+                service._issue_ticket(row, 'drain')
+        self.assertNotIn('_ticket', row)
+
+    def test_close_mints_before_suspend_and_waits_unlocked(self):
+        from contextlib import contextmanager
+        service, row = self.fixture()
+        service._closing = service._active_owner = True
+        service._execution_tid = service._owner[1]
+        service._execution.acquire()
+        self.addCleanup(service._execution.release)
+        service._save_domain = lambda: 'saved'
+        restored = []
+        service._restore_domain = restored.append
+        failure = RuntimeError('wait-primary')
+        @contextmanager
+        def suspend():
+            self.assertEqual(row['_ticket'][2], 'close')
+            self.assertTrue(service._execution.locked())
+            self.assertTrue(service._active_owner)
+            yield
+        service._registrar.current_lease = lambda: NS(suspend=suspend)
+        class Checkpoint:
+            def clear(inner):
+                pass
+            def wait(inner, timeout):
+                self.assertFalse(service._execution.locked())
+                self.assertIsNone(service._execution_tid)
+                self.assertFalse(service._active_owner)
+                raise failure
+        row['_checkpoint'] = Checkpoint()
+        with self.assertRaises(RuntimeError) as caught:
+            service.stop_checkpoint(service._runtime, row['task'])
+        self.assertIs(caught.exception, failure)
+        self.assertTrue(service._execution.locked())
+        self.assertEqual(service._execution_tid, service._owner[1])
+        self.assertTrue(service._active_owner)
+        self.assertEqual(restored, ['saved'])
+        self.assertEqual(row['_ticket'][2], 'close')
+        self.assertTrue(row['_resume'].is_set())
+
+
 class CleanupBoundaryTests(unittest.TestCase):
     def test_foreign_frame_cannot_release_even_with_native_held_marker(self):
         from qq_nt_replica.primary_sign_lifecycle import _resume_failure_cleanup
