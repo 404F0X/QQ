@@ -2592,7 +2592,7 @@
     {
       "path": "src/qq_nt_replica/primary_task_exit.py",
       "source_sha256": "7fefdcf7187ded0f9c2b9c6e60018450402cc90d06cdc1305d537906210bd3d1",
-      "sha256": "7fefdcf7187ded0f9c2b9c6e60018450402cc90d06cdc1305d537906210bd3d1",
+      "sha256": "2abae86bd142092a30c730fb4045cda5b761c33e21fe4f84ba0ac22be4357ea7",
       "classification": "project_source"
     },
     {
@@ -2730,7 +2730,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_crt.py",
       "source_sha256": "f79029cc38e11f7460b99679801ce18b037994e58c819375a6266bb0c1fda85e",
-      "sha256": "f777cd1a4fcd8c7f7cee6359aa6b3200f4590f2d4e24d3e94a8fe21286bcaa2d",
+      "sha256": "713be89805b067ae3e804614616fdf263c557411648631e38264a3da2b0536d9",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "6b64bd9b8b9c733a8629e7228581bd5d92e9ecd5d07197f3dd6cb431ec14972b",
+      "sha256": "5a732eae402cfa7cfb1028598d674127009357b01a422dfe1152a6f1627abd7f",
       "classification": "project_source"
     },
     {

@@ -8,6 +8,56 @@ from qq_nt_replica.primary_request_manager import raw_rehash
 
 
 @pytest.mark.parametrize('crt', [False, True])
+def test_mode1_online_queue_releases_cloned_strings_through_their_allocator(crt):
+    from qq_nt_replica.primary_caller_diagnostics import _Strings
+    from qq_nt_replica.primary_caller_queue import _initialize_list, _write, append_node, _destroy
+    from qq_nt_replica.primary_task_exit import clear_vector_queue
+    from qq_nt_replica.primary_sign_lifecycle import region_at
+    from qq_nt_replica.primary_vm import PrimaryProgramLimit
+    r, reg = fixtures.CacheUpperDelete().fixture(crt, primary_backend='reference')
+    m = r.memory
+    head, record, unrelated = (r._operator_new(size) for size in (24, 40, 64))
+    m.write(record, bytes(40), source='MODEL online record')
+    m.write(unrelated, b'U' * 64, source='MODEL unrelated lower allocation')
+    _initialize_list(r, head)
+    backend = r._custom_allocator_backend
+    try:
+        with reg.operation():
+            columns = _Strings(r)
+            columns.push(_String.construct(r, b'MODEL online long string payload' * 3))
+            original = columns.at(0).get(16, 8)
+            _write(r, record, columns)
+            append_node(r, head, record)
+            node = m.load(head + 8, 8)
+            vector = m.load(node + 24, 8)
+            cloned = _String.read(r, vector).get(16, 8)
+            original_region = region_at(m, original)
+            cloned_region = region_at(m, cloned)
+            assert cloned != original
+            assert backend.records[cloned][0] is cloned_region
+            assert backend.records[original][0] is original_region
+            assert vector in r.allocations and vector not in backend.records
+            if not crt:
+                with pytest.raises(PrimaryProgramLimit, match='actual allocation'):
+                    r._free_allocation(cloned)
+                assert region_at(m, cloned) is cloned_region
+            clear_vector_queue(r, head)
+            assert cloned not in backend.records
+            assert cloned not in r.allocations
+            assert node not in r.allocations and vector not in r.allocations
+            assert region_at(m, original) is original_region
+            assert columns.at(0).value() == b'MODEL online long string payload' * 3
+            assert m.read(unrelated, 64) == b'U' * 64
+            _destroy(r, record)
+            assert original not in backend.records
+        reg.close()
+    finally:
+        dispose_model_allocator(r)
+        for pointer in tuple(r.allocations):
+            r._free_allocation(pointer)
+
+
+@pytest.mark.parametrize('crt', [False, True])
 def test_registered_static_sets_large_rehash(crt):
     from qq_nt_replica.primary_notification_static_initializers import construct_process_names, construct_module_startup
     r, reg = fixtures.CacheUpperDelete().fixture(crt, primary_backend='reference')

@@ -1205,7 +1205,16 @@ class WindowsSDKThreadService(WorkerObservations):
         crt = getattr(runtime, 'crt_startup_observations', None)
         if crt is not None:
             snapshot = crt.snapshot()
-            if snapshot['callback_failure'] is not None or snapshot['callbacks_active']:
+            from .primary_windows_crt import WindowsCRTObservations
+            callback_context = getattr(crt, '_callback_context', None)
+            # Native FLS callbacks count as active while waiting for this
+            # execution lock and after restoring their Source domain. They
+            # remain native teardown debt, but cannot race this queue wake.
+            serialized_callbacks = (type(crt) is WindowsCRTObservations and crt._runtime is runtime and
+                getattr(callback_context, '__self__', None) is self and
+                getattr(callback_context, '__func__', None) is WindowsSDKThreadService.crt_callback_context and
+                snapshot.get('source_callbacks_active') == 0)
+            if snapshot['callback_failure'] is not None or snapshot['callbacks_active'] and not serialized_callbacks:
                 raise PrimarySemanticUnavailable('condition wake cannot prove CRT callback quiescence')
         states = []
         for row in self._threads:

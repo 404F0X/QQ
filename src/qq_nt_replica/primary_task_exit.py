@@ -8,7 +8,7 @@ from .primary_worker_tasks import _invoke
 
 def _string(runtime, pointer):
     if runtime.memory.load(pointer, 1) & 1:
-        runtime._free_allocation(runtime.memory.load(pointer + 16, 8))
+        _invoke(runtime, 0xB75029, runtime.memory.load(pointer + 16, 8))
 
 
 def _vector(runtime, pointer):

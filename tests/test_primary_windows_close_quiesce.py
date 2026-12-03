@@ -4,6 +4,7 @@ import threading
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from test_primary_feature4_worker import MemoryRuntime
 from qq_nt_replica.errors import InputError
@@ -65,6 +66,132 @@ def execution(service):
 
 
 class CloseQuiescence(unittest.TestCase):
+    def crt_fixture(self, runtime, service):
+        from qq_nt_replica.primary_windows_crt import WindowsCRTObservations
+        crt = WindowsCRTObservations.__new__(WindowsCRTObservations)
+        crt._runtime, crt._owner = runtime, service._owner
+        crt._callback_context = service.crt_callback_context
+        crt._closed = False
+        crt._callbacks_active = crt._source_callbacks_active = 0
+        crt._active_callback_threads = {}
+        crt._callback_failure = None
+        crt._slots, crt._locks, crt._modules = {}, {}, {}
+        crt._fls_free_records, crt._cache = [], 0
+        tid = threading.get_native_id()
+        crt._tokens = {123: (object(), 456, tid, 7)}
+        crt._values = {(tid, 7): 123}
+        runtime.crt_startup_observations = crt
+        return crt
+
+    def test_native_callback_waiting_and_returning_do_not_mean_source_is_executing(self):
+        runtime, service, task, target = fixture()
+        crt = self.crt_fixture(runtime, service)
+        acquiring, returned, checked = (threading.Event() for _ in range(3))
+        owner_tid = threading.get_native_id()
+        lock = threading.Lock()
+        class ExecutionLock:
+            def acquire(self):
+                if threading.get_native_id() == owner_tid:
+                    acquiring.set()
+                return lock.acquire()
+            def release(self): lock.release()
+            def locked(self): return lock.locked()
+            def __enter__(self): self.acquire()
+            def __exit__(self, *ignored): self.release()
+        service._execution = ExecutionLock()
+        failures = []
+        ready = threading.Event()
+        def worker():
+            try:
+                tid = threading.get_native_id()
+                service._registrar.authorize_thread(tid, service._close_token)
+                service._threads[0].update(thread_id=tid, callback_thread_id=tid)
+                with execution(service):
+                    _push(runtime, task + 0x28, _Function(None), False)
+                    _srw(runtime, task + 0x40, True)
+                    ready.set()
+                    self.assertTrue(acquiring.wait(5))
+                    self.assertEqual(crt.snapshot()['callbacks_active'], 1)
+                    self.assertEqual(crt.snapshot()['source_callbacks_active'], 0)
+                    service._wake_condition(runtime, (task + 0x48,))
+                    _srw(runtime, task + 0x40, False)
+                self.assertTrue(returned.wait(5))
+                with execution(service):
+                    _srw(runtime, task + 0x40, True)
+                    self.assertEqual(crt.snapshot()['callbacks_active'], 1)
+                    self.assertEqual(crt.snapshot()['source_callbacks_active'], 0)
+                    service._wake_condition(runtime, (task + 0x48,))
+                    _srw(runtime, task + 0x40, False)
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                checked.set()
+                ready.set()
+        def journal(observer, token, phase):
+            # No creator domain is installed in this host-only MODEL.
+            if phase == 'consumed':
+                self.assertIn(123, crt._tokens)
+                with self.assertRaisesRegex(PrimarySemanticUnavailable, 'retains FLS'):
+                    crt.close()
+                returned.set()
+                self.assertTrue(checked.wait(5))
+        def source_callback(actual_runtime, value):
+            self.assertIs(actual_runtime, runtime)
+            self.assertEqual(value, 456)
+            self.assertTrue(service._execution.locked())
+            self.assertEqual(crt.snapshot()['source_callbacks_active'], 1)
+            service._execution_tid, service._active_owner = owner_tid, True
+            try:
+                _srw(runtime, task + 0x40, True)
+                with self.assertRaisesRegex(PrimarySemanticUnavailable, 'CRT callback quiescence'):
+                    service._wake_condition(runtime, (task + 0x48,))
+                _srw(runtime, task + 0x40, False)
+            finally:
+                service._execution_tid, service._active_owner = None, False
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            self.assertTrue(ready.wait(5))
+            with patch('qq_nt_replica.primary_creator_domain._callback_ptd', side_effect=journal), \
+                 patch('qq_nt_replica.primary_crt_startup.fls_callback', side_effect=source_callback):
+                crt._cleanup_token(123)
+        finally:
+            returned.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(failures, [])
+        self.assertIsNone(crt._callback_failure)
+        self.assertEqual((crt._callbacks_active, crt._source_callbacks_active), (0, 0))
+        self.assertEqual(crt._tokens, {})
+        self.assertEqual(len(service._wake_records), 2)
+
+    def test_callback_failure_keeps_token_and_close_debt_after_source_counter_unwinds(self):
+        runtime, service, task, target = fixture()
+        crt = self.crt_fixture(runtime, service)
+        failure = RuntimeError('MODEL Source callback failure')
+        with patch('qq_nt_replica.primary_crt_startup.fls_callback', side_effect=failure):
+            crt._cleanup_token(123)
+        self.assertIs(crt._callback_failure, failure)
+        self.assertEqual((crt._callbacks_active, crt._source_callbacks_active), (0, 0))
+        self.assertIn(123, crt._tokens)
+        with self.assertRaisesRegex(PrimarySemanticUnavailable, 'retains FLS'):
+            crt.close()
+        with execution(service):
+            _push(runtime, task + 0x28, _Function(None), False)
+            _srw(runtime, task + 0x40, True)
+            with self.assertRaisesRegex(PrimarySemanticUnavailable, 'CRT callback quiescence'):
+                service._wake_condition(runtime, (task + 0x48,))
+
+    def test_unknown_active_callback_observer_is_still_rejected(self):
+        runtime, service, task, target = fixture()
+        runtime.crt_startup_observations = SimpleNamespace(snapshot=lambda: {
+            'callbacks_active': 1, 'source_callbacks_active': 0, 'callback_failure': None})
+        with execution(service):
+            _push(runtime, task + 0x28, _Function(None), False)
+            _srw(runtime, task + 0x40, True)
+            with self.assertRaisesRegex(PrimarySemanticUnavailable, 'CRT callback quiescence'):
+                service._wake_condition(runtime, (task + 0x48,))
+
     def test_prepare_close_allows_original_push_to_unlock_then_checkpoint_passes_lock_guard(self):
         runtime, service, task, target = fixture()
         def quiesce(*, consume):

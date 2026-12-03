@@ -39,6 +39,7 @@ class WindowsCRTObservations(WorkerObservations):
         self._cache_writable = False
         self._callback_failure = None
         self._callbacks_active = 0
+        self._source_callbacks_active = 0
         self._active_callback_threads = {}
         self._retired_callbacks = []
         self._fls_free_records = []
@@ -352,8 +353,12 @@ class WindowsCRTObservations(WorkerObservations):
             from .primary_creator_domain import _callback_ptd
             _callback_ptd(self,int(pointer),'begin')
             with self._callback_context(self._runtime, tid):
-                from .primary_crt_startup import fls_callback
-                fls_callback(self._runtime, value)
+                self._source_callbacks_active += 1
+                try:
+                    from .primary_crt_startup import fls_callback
+                    fls_callback(self._runtime, value)
+                finally:
+                    self._source_callbacks_active -= 1
             _callback_ptd(self,int(pointer),'consumed')
             completed = True
         except BaseException as error:
@@ -375,6 +380,7 @@ class WindowsCRTObservations(WorkerObservations):
                 'lock_count': len(self._locks), 'module_count': len(self._modules),
                 'cache_allocated': bool(self._cache),
                 'callbacks_active': self._callbacks_active,
+                'source_callbacks_active': self._source_callbacks_active,
                 'callback_failure': None if self._callback_failure is None else type(self._callback_failure).__name__}
 
     def close(self):
