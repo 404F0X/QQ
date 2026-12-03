@@ -580,6 +580,19 @@ class FreshNormalSdkSession:
             raise AuthenticatedSessionError('FRESH_NORMAL_DEADLINE')
         return remaining
 
+    def _record(self, event, **fields):
+        if self._capture is None:
+            return
+        self._capture.record('fresh_normal.'+event, **fields)
+        if not self._capture.available:
+            raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+
+    @staticmethod
+    def _receipt_fields(receipt):
+        from dataclasses import asdict
+        from .primary_signer import _RequestCompletionReceipt
+        return asdict(receipt) if type(receipt) is _RequestCompletionReceipt else None
+
     def _connect(self, *, timeout):
         channel = self._connector(timeout=timeout)
         capture = self._capture
@@ -672,12 +685,20 @@ class FreshNormalSdkSession:
                 raise AuthenticatedSessionError('FRESH_NORMAL_COMMAND_NOT_READY')
             self.diagnostics['type1']=snapshot.command in _TYPE1_COMMANDS
             self.diagnostics['sdk_mode']=int(snapshot.command in (_TYPE1_COMMANDS[0],_COMMANDS[1]))
+            self._record('pending', pending=dict(command=snapshot.command,body=snapshot.body,
+                sdk_sequence=snapshot.sdk_sequence,record=snapshot._record,node=snapshot._node,
+                receiver=snapshot._receiver,domain=snapshot._domain,
+                snapshot_identity=id(snapshot),producer_identity=id(snapshot._producer),
+                epoch_identity=id(snapshot._epoch),runtime_identity=id(runtime),owner_identity=id(owner),
+                signer_identity=id(owner.signer),service_identity=id(snapshot._service)))
             self.diagnostic_stage='fresh_normal_exchange'
             serial=owner.signer._request_completion_serial
             self._carrier.start()
             pair=dict(type1_request=self._request,type1_reply=self._reply) if self.diagnostics['type1'] else {}
             result=self._normal.step_once(drain_timeout_ms=min(60000,int(self._live()*1000)),**pair)
             receipt=owner.signer._last_request_completion
+            self._record('completion',sdk_sequence=snapshot.sdk_sequence,
+                runtime_identity=id(runtime),owner_identity=id(owner),receipt=self._receipt_fields(receipt))
             self._verify_install(snapshot,item,result,receipt,serial)
             self.diagnostic_stage='fresh_normal_proof'
             self._prove_sign(receipt)
@@ -686,6 +707,13 @@ class FreshNormalSdkSession:
         except BaseException as error:
             self._state='failed'
             error.fresh_normal_phase=self
+            try:
+                self._record('failure',stage=self.diagnostic_stage,error_type=type(error).__name__,
+                    receipt=self._receipt_fields(self._owner.signer._last_request_completion)
+                    if self._owner is not None else None)
+            except BaseException as capture_error:
+                error.fresh_normal_capture_failure=capture_error
+                error.add_note('FreshNormal passive failure capture failed: '+repr(capture_error))
             raise
 
     def _verify_install(self, snapshot, item, result, receipt, starting_serial):
@@ -713,10 +741,19 @@ class FreshNormalSdkSession:
         installed=cache.value
         if cache.runtime is not runtime or not installed:
             raise AuthenticatedSessionError('FRESH_NORMAL_INSTALLED_CACHE_EMPTY_OR_FOREIGN')
+        self._record('installed_cache',runtime_identity=id(runtime),owner_identity=id(owner),
+            sdk_sequence=receipt.sequence,receipt_serial=receipt.serial,cache_identity=id(cache),value=installed)
         command,body=b'fresh.normal.proof',b'authenticated Normal cache consumption'
         with _observe_cache_consumer(runtime,cache,installed) as observed:
             result=owner.sign_result(command,body)
         metadata=result.metadata if type(result) is PrimarySignatureResult else None
+        from dataclasses import asdict
+        if type(result) is PrimarySignatureResult:
+            self._record('sign_result',runtime_identity=id(runtime),owner_identity=id(owner),
+                sdk_sequence=receipt.sequence,receipt_serial=receipt.serial,command=command,body=body,
+                sign=result.sign,extra=result.extra,token=result.token,
+                metadata=asdict(metadata) if type(metadata) is SignInputMetadata else None,
+                observer=dict(observed))
         if (owner.signer.runtime is not runtime or owner.signer._last_request_completion is not receipt or
                 not observed['available'] or not observed['returned'] or type(metadata) is not SignInputMetadata or
                 metadata.runtime_identity!=id(runtime) or metadata.cache_selected is not True or
@@ -724,6 +761,8 @@ class FreshNormalSdkSession:
                 metadata.command_sha256!=sha256(command).hexdigest() or metadata.payload_sha256!=sha256(body).hexdigest() or
                 metadata.digest_sha256!=sha256(request_context_digest(result.extra,result.token,body)).hexdigest()):
             raise AuthenticatedSessionError('FRESH_NORMAL_NEXT_SIGN_NOT_PROVED')
+        self._record('proof',runtime_identity=id(runtime),sdk_sequence=receipt.sequence,
+            receipt_serial=receipt.serial,verified_install=self.diagnostics['verified_install'],next_sign_consumed=True)
         self.diagnostics['next_sign_consumed']=True
 
     def close(self):

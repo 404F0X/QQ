@@ -633,6 +633,9 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                                response_cache=SimpleNamespace(runtime=runtime,value=b'MODEL installed cache'))
         command=(_TYPE1_COMMANDS[0 if mode1 else 1] if a2 else _COMMANDS[1 if mode1 else 0])
         snapshot=SimpleNamespace(command=command,body=b'MODEL Source body',sdk_sequence=2**40+3,_runtime=runtime)
+        snapshot._record,snapshot._node,snapshot._receiver=100,200,300
+        snapshot._domain='MODEL-device'
+        snapshot._producer,snapshot._epoch,snapshot._service=object(),object(),object()
         item=SimpleNamespace(snapshot=snapshot,completion_attempted=False)
         class Resource:
             def __init__(self,name): self.name=name
@@ -747,6 +750,60 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 self.assertIs(caught.exception,cleanup)
             self.assertEqual(order[-2:],['normal.close','owner.close'])
             self.assertIsNotNone(phase._encoder);self.assertIsNotNone(phase._inputs)
+
+    def test_passive_capture_uses_only_primitives_and_actual_locals(self):
+        rows=[]
+        def primitive(value):
+            if type(value) in (str,bytes,int,bool,float,type(None)):return
+            if type(value) is dict:
+                for k,v in value.items():self.assertIs(type(k),str);primitive(v)
+                return
+            if type(value) in (tuple,list):
+                for v in value:primitive(v)
+                return
+            self.fail('nonprimitive capture object: '+type(value).__name__)
+        def record(event,**fields):primitive(fields);rows.append((event,fields))
+        capture=SimpleNamespace(available=True,record=record,close=Mock())
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            phase._capture=capture
+            phase.run()
+            self.assertEqual([r[0] for r in rows],['fresh_normal.pending','fresh_normal.completion',
+                'fresh_normal.installed_cache','fresh_normal.sign_result','fresh_normal.proof'])
+            pending=rows[0][1]['pending']
+            self.assertEqual((pending['command'],pending['body'],pending['sdk_sequence']),
+                (item.snapshot.command,item.snapshot.body,item.snapshot.sdk_sequence))
+            self.assertEqual(pending['runtime_identity'],id(owner.signer.runtime))
+            self.assertEqual(pending['producer_identity'],id(item.snapshot._producer))
+            self.assertEqual(rows[1][1]['receipt']['sequence'],item.snapshot.sdk_sequence)
+            self.assertEqual(rows[2][1]['value'],owner.signer.response_cache.value)
+            signed=rows[3][1]
+            self.assertEqual(signed['extra'],rows[2][1]['value'])
+            self.assertNotEqual(signed['token'],signed['command'])
+            self.assertTrue(signed['observer']['returned'])
+            self.assertTrue(rows[4][1]['next_sign_consumed'])
+            self.assertEqual(order.count('proof.sign'),1)
+            phase.close();capture.close.assert_not_called()
+
+    def test_passive_capture_failure_is_explicit_and_preserves_primary(self):
+        primary=RuntimeError('MODEL original SSO error')
+        secondary=RuntimeError('MODEL capture write failed')
+        def record(event,**fields):
+            if event=='fresh_normal.failure':raise secondary
+        with self.fixture(failure=primary) as (phase,owner,opened,order,pair,item):
+            phase._capture=SimpleNamespace(available=True,record=record)
+            with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,primary)
+            self.assertIs(primary.fresh_normal_capture_failure,secondary)
+            self.assertTrue(any('passive failure capture failed' in n for n in primary.__notes__))
+            phase.close()
+        write_error=RuntimeError('MODEL pending capture failed')
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            phase._capture=SimpleNamespace(available=True,record=Mock(side_effect=write_error))
+            with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,write_error)
+            self.assertFalse(phase.diagnostics['verified_install'])
+            self.assertNotIn('proof.sign',order)
+            phase.close()
 
     def test_proof_rejects_extra_mismatch_and_command_based_digest(self):
         from dataclasses import replace
