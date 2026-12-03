@@ -744,6 +744,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 self.assertEqual(opened['carrier_kwargs']['connection_index'],7)
                 self.assertEqual(opened['options'][1]['appid_override'],12345)
                 self.assertEqual(opened['owner_kwargs']['own_business_config'],{'uin':2**32+123,'machine_id':phase._machine})
+                self.assertIs(opened['owner_kwargs']['allow_qqprotect_registry'],True)
                 self.assertFalse(phase.diagnostics['configuration_change_covered'])
                 self.assertTrue(item.completion_attempted)
                 phase.close();phase.close()

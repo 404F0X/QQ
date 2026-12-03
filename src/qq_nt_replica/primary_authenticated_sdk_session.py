@@ -652,7 +652,7 @@ class FreshNormalSdkSession:
                     ownimage_module=OwnImageModuleSpec.for_loader_profile(loader),
                     own_business_config={'uin':self._uin,'machine_id':self._machine},
                     request_transport=self._normal.binding,construction_setup=self._normal.construction_setup,
-                    notification_environment=True)
+                    notification_environment=True,allow_qqprotect_registry=True)
             except BaseException as error:
                 self._owner=getattr(error,'independent_windows_owner',None)
                 raise
