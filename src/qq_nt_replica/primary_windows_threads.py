@@ -1234,38 +1234,50 @@ class WindowsSDKThreadService(WorkerObservations):
                         row.get('task', runtime.image_base) - runtime.image_base) for row in current),
                     'target_task_rva': task - runtime.image_base, 'target_thread_id': target['thread_id']}))
                 raise error
-        states = []
-        for row in self._threads:
-            if (row.get('host_failure') is not None or not row.get('handle') or not row.get('thread_id') or
-                    row.get('callback_thread_id') not in (None, row['thread_id'])):
-                raise PrimarySemanticUnavailable('condition wake retains a failed native continuation')
-            if current and row is current[0]:
-                states.append('current_running')
-                continue
-            state = row['state']
-            if state == 'created_pending':
-                if (not row.get('handle') or not row.get('thread_id') or row.get('_ticket') is not None or
-                        row.get('_kind') == 'secondary' and row['task'] in getattr(runtime, 'worker_entry_states', {})):
-                    raise PrimarySemanticUnavailable('condition wake cannot prove continuation precedes guest entry')
-            elif state == 'parked_at_BD4B60':
-                witness = row.get('_park_witness')
-                entry = getattr(runtime, 'worker_entry_states', {}).get(row.get('task'))
-                if (witness is None or witness[0] is not entry or entry is None or entry.failure is not None or
-                        entry.call_pending or witness[1] != self._park_signature(entry) or
-                        witness[2] != row.get('consumed_ticket', 0) or row.get('resident_rva') != 0xBD4B60 or
-                        row.get('source_frame') != entry.frame or row.get('_ticket') is not None or
-                        not row['_checkpoint'].is_set() or row['_resume'].is_set()):
+        if any(row.get('host_failure') is not None for row in self._threads):
+            raise PrimarySemanticUnavailable('condition wake retains a failed native continuation')
+        # Only this condition's task can wait on it. Other Source bodies may
+        # have returned while their native/FLS epilogues and host joins remain.
+        row, launch = target, target['_launch']
+        chain = row.get('_source_chain')
+        if (row.get('callback_thread_id') not in (None, row['thread_id']) or row.get('source_completed') or
+                getattr(launch, 'thread_id', None) != row['thread_id'] or
+                getattr(launch, 'handle', None) != row['handle'] or getattr(launch, 'failure', None) is not None or
+                type(chain) is not tuple or len(chain) != 4 or chain[0] != row.get('context') or chain[3] != task or
+                any(type(value) is not int or value <= 0 for value in chain) or
+                getattr(launch, 'context', None) != chain[0]):
+            raise PrimarySemanticUnavailable('condition wake target lost its original launch and source identity')
+        state = row['state']
+        if current and row is current[0]:
+            state = 'current_running'
+        elif state == 'created_pending':
+            if row.get('_ticket') is not None or task in getattr(runtime, 'worker_entry_states', {}):
+                raise PrimarySemanticUnavailable('condition wake cannot prove continuation precedes guest entry')
+        elif state in ('parked_at_BD4B60', 'continuation_issued'):
+            witness = row.get('_park_witness')
+            entry = getattr(runtime, 'worker_entry_states', {}).get(task)
+            if (type(witness) is not tuple or len(witness) != 4 or witness[0] is not entry or entry is None or entry.failure is not None or
+                    entry.call_pending or witness[1] != self._park_signature(entry) or
+                    witness[2] != row.get('consumed_ticket', 0) or row.get('resident_rva') != 0xBD4B60 or
+                    row.get('source_frame') != entry.frame or
+                    type(witness[3]) is not dict or self._crt_domains.get(row['thread_id']) is not witness[3]):
+                raise PrimarySemanticUnavailable('condition wake requires its original pre-read source park and domain')
+            if state == 'parked_at_BD4B60':
+                if row.get('_ticket') is not None or not row['_checkpoint'].is_set() or row['_resume'].is_set():
                     raise PrimarySemanticUnavailable('condition wake requires its verified unticketed pre-read source park')
-            elif state in ('returned', 'joined', 'retired'):
-                if not row.get('joined') or not row.get('handle_closed') or not row.get('source_completed'):
-                    raise PrimarySemanticUnavailable('condition wake continuation termination is not proved')
             else:
-                raise PrimarySemanticUnavailable('condition wake has an unproved running, issued, waiting or unknown continuation')
-            states.append(state)
+                ticket = row.get('_ticket')
+                if (type(ticket) is not tuple or len(ticket) != 3 or type(ticket[0]) is not int or
+                        not row.get('consumed_ticket', 0) < ticket[0] <= self._ticket_sequence or
+                        ticket[1] != row['thread_id'] or ticket[2] not in ('drain', 'close', 'request') or
+                        row['_checkpoint'].is_set() or not row['_resume'].is_set()):
+                    raise PrimarySemanticUnavailable('condition wake requires its fresh unclaimed original-thread ticket')
+        else:
+            raise PrimarySemanticUnavailable('condition wake target has an unproved source CV waiter state')
         if not hasattr(self, '_wake_records'):
             self._wake_records = []
         self._wake_records.append({'task': task, 'condition': condition, 'thread_id': tid,
-            'continuations': tuple(states), 'reason': 'serialized_no_source_CV_waiter'})
+            'continuations': (state,), 'reason': 'serialized_no_source_CV_waiter'})
         return None, ()
 
     @staticmethod
@@ -1389,7 +1401,7 @@ class WindowsSDKThreadService(WorkerObservations):
         self._restore_domain(domain['owner_state'])
         row['_resume'].clear()
         row['state'], row['resident_rva'], row['source_frame'] = 'parked_at_BD4B60', 0xBD4B60, state.frame
-        row['_park_witness'] = state, self._park_signature(state), row.get('consumed_ticket', 0)
+        row['_park_witness'] = state, self._park_signature(state), row.get('consumed_ticket', 0), domain
         with lease.suspend():
             self._execution_tid = None
             self._execution.release()

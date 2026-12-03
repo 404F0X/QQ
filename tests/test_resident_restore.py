@@ -25,17 +25,20 @@ class ResidentRestoreTests(unittest.TestCase):
                     if address in (head, head+8): return head
                     if address == head+16: return 0
                 raise AssertionError(address)
-        runtime = NS(image_base=0, memory=Memory(), allocations={0x2000:0xD78},
+        class ModelRuntime:
+            def __init__(self, **values): self.__dict__.update(values)
+        runtime = ModelRuntime(image_base=0, invoke=lambda:None, memory=Memory(), allocations={0x2000:0xD78},
                      tls_base_address=0x2000, tls_epoch_address=0x20A8,
                      _main_generation=0, _execute_depth=0, _program_calls=[],
                      _execute_thread=None, _active_main=None)
         service = object.__new__(WindowsSDKThreadService)
         service._runtime=runtime;service._owner=(os.getpid(),tid+1);service._closed=False
+        service._failure=None
         service._execution=threading.Lock();service._execution.acquire();service._execution_tid=tid
-        registrar=GuestExitRegistrar();registrar.bind(NS(image_base=0,invoke=lambda:None))
+        registrar=GuestExitRegistrar();registrar.bind(runtime)
         service._registrar=registrar
         state=NS(task=0x1000,call_pending=False,local_initialized=False,phase='loop',iterations=0,mode=2,frame=1,local_list=0)
-        row={'task':state.task,'_checkpoint':threading.Event(),'_resume':threading.Event()}
+        row={'task':state.task,'thread_id':tid,'_checkpoint':threading.Event(),'_resume':threading.Event()}
         service._secondary=[row]
         service._secondary_row=lambda:row
         domain={'tls':0x2000,'services_closed':False,'owner_state':{'tls_base_address':0x3000,'tls_epoch_address':0x30A8}}

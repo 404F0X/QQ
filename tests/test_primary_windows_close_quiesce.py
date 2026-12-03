@@ -48,8 +48,12 @@ def fixture():
                    callback_thread_id=tid, handle=1, host_failure=None)
     target = dict(_kind='secondary', task=task, state='created_pending', thread_id=tid + 1,
                   callback_thread_id=None, handle=2, host_failure=None,
-                  _launch=object(), joined=False, handle_closed=False)
+                  context=task + 0x1000, _source_chain=(task + 0x1000, task + 0x2000, task + 0x3000, task),
+                  joined=False, handle_closed=False, source_completed=False,
+                  _checkpoint=threading.Event(), _resume=threading.Event())
+    target['_launch'] = SimpleNamespace(handle=2, thread_id=tid + 1, context=target['context'], failure=None)
     service._threads, service._secondary = [current, target], [target]
+    service._ticket_sequence, service._crt_domains = 0, {}
     runtime.worker_observations = service
     return runtime, service, task, target
 
@@ -66,6 +70,184 @@ def execution(service):
 
 
 class CloseQuiescence(unittest.TestCase):
+    def parked_target(self, runtime, service, target):
+        from qq_nt_replica.primary_worker_entry import WorkerEntryState
+        state = WorkerEntryState(target['task'], frame=123, phase='loop', mode=2)
+        runtime.worker_entry_states = {target['task']: state}
+        domain = {}
+        service._crt_domains[target['thread_id']] = domain
+        target.update(state='parked_at_BD4B60', resident_rva=0xBD4B60, source_frame=state.frame)
+        target['_park_witness'] = state, service._park_signature(state), 0, domain
+        target['_checkpoint'].set()
+        return state
+
+    def test_wake_uses_only_target_wait_state_but_preserves_other_failures(self):
+        for kind in ('returned', 'source_terminated', 'caller_mode1_waiting', 'continuation_issued', 'heartbeat_wait'):
+            with self.subTest(kind=kind):
+                runtime, service, task, target = fixture()
+                unrelated = dict(state=kind, _kind='heartbeat' if kind == 'heartbeat_wait' else 'secondary',
+                    task=task + 0x10000, thread_id=target['thread_id'] + 1,
+                    callback_thread_id=target['thread_id'] + 1, handle=3,
+                    source_completed=kind in ('returned', 'source_terminated'), joined=False,
+                    handle_closed=False, host_failure=None)
+                service._threads.append(unrelated)
+                with execution(service):
+                    _push(runtime, task + 0x28, _Function(None), True)
+                    self.assertIsNone(target.get('_ticket'))
+                    self.assertFalse(unrelated['joined'])
+                    self.assertFalse(unrelated['handle_closed'])
+                    unrelated['host_failure'] = 'MODEL retained failure'
+                    _srw(runtime, task + 0x40, True)
+                    with self.assertRaisesRegex(PrimarySemanticUnavailable, 'failed native continuation'):
+                        service._wake_condition(runtime, (task + 0x48,))
+
+    def test_target_park_and_issued_witnesses_reject_tampering_without_consuming_ticket(self):
+        for tamper in ('signature', 'domain', 'thread', 'old_ticket', 'ticket_thread', 'resume_event', 'unknown_state'):
+            with self.subTest(tamper=tamper):
+                runtime, service, task, target = fixture()
+                state = self.parked_target(runtime, service, target)
+                service._ticket_sequence = 1
+                target.update(state='continuation_issued', _ticket=(1, target['thread_id'], 'drain'))
+                target['_checkpoint'].clear(); target['_resume'].set()
+                if tamper == 'signature': state.iterations += 1
+                elif tamper == 'domain': service._crt_domains[target['thread_id']] = {}
+                elif tamper == 'thread': target['_launch'].thread_id += 1
+                elif tamper == 'old_ticket': target['_ticket'] = (0, target['thread_id'], 'drain')
+                elif tamper == 'ticket_thread': target['_ticket'] = (1, target['thread_id'] + 1, 'drain')
+                elif tamper == 'resume_event': target['_resume'].clear()
+                else: target['state'] = 'source_terminated'
+                ticket = target['_ticket']
+                with execution(service):
+                    _push(runtime, task + 0x28, _Function(None), False)
+                    _srw(runtime, task + 0x40, True)
+                    with self.assertRaises(PrimarySemanticUnavailable):
+                        service._wake_condition(runtime, (task + 0x48,))
+                self.assertIs(target['_ticket'], ticket)
+                self.assertNotIn('consumed_ticket', target)
+
+    def test_only_current_running_target_has_no_self_condition_waiter(self):
+        runtime, service, task, target = fixture()
+        target.update(state='running', thread_id=threading.get_native_id(),
+            callback_thread_id=threading.get_native_id())
+        target['_launch'].thread_id = target['thread_id']
+        service._threads = [target]
+        with execution(service):
+            _push(runtime, task + 0x28, _Function(None), True)
+        self.assertEqual(service._wake_records[0]['continuations'], ('current_running',))
+        self.assertNotIn('_ticket', target)
+        for state in ('running', 'returned', 'source_terminated', 'caller_mode1_waiting'):
+            with self.subTest(state=state):
+                runtime, service, task, target = fixture()
+                target['state'] = state
+                with execution(service):
+                    _push(runtime, task + 0x28, _Function(None), False)
+                    _srw(runtime, task + 0x40, True)
+                    with self.assertRaisesRegex(PrimarySemanticUnavailable, 'unproved source CV waiter state'):
+                        service._wake_condition(runtime, (task + 0x48,))
+
+    def test_real_host_park_wake_issue_consume_repark_and_stop(self):
+        self.real_host_park_wake_issue_consume_repark_and_stop(unrelated=False)
+
+    def test_real_host_park_wake_ignores_unrelated_source_return_before_native_join(self):
+        self.real_host_park_wake_issue_consume_repark_and_stop(unrelated=True)
+
+    def real_host_park_wake_issue_consume_repark_and_stop(self, *, unrelated):
+        from qq_nt_replica.primary_worker_entry import WorkerEntryState
+        from qq_nt_replica.primary_worker_batch import take_function_batch, FunctionListCleanup, _clear
+        runtime, service, task, target = fixture()
+        service._threads = [target]
+        @contextmanager
+        def owner_execution():
+            with execution(service):
+                service._active_owner = True
+                try:
+                    yield
+                finally:
+                    service._active_owner = False
+        runtime._execute_depth, runtime._program_calls = 0, []
+        runtime._execute_thread = runtime._active_main = None
+        runtime._main_generation = 0
+        local = runtime._operator_new(24)
+        for offset, value in ((0, local), (8, local), (16, 0)):
+            runtime.memory.store(local + offset, value, 8, source='MODEL private list')
+        state = WorkerEntryState(task, frame=local + 0x1000, local_list=local, phase='loop', mode=2)
+        runtime.worker_entry_states = {task: state}
+        errors, consumed = [], []
+        ready, start = threading.Event(), threading.Event()
+        def worker():
+            tid = threading.get_native_id()
+            target.update(thread_id=tid, callback_thread_id=tid, state='running')
+            target['_launch'].thread_id = tid
+            service._registrar.authorize_thread(tid, service._close_token)
+            ready.set()
+            try:
+                self.assertTrue(start.wait(5))
+                with execution(service):
+                    if service._failure is not None:
+                        raise service._failure
+                    service._crt_domains[tid] = {'owner_state': service._save_domain()}
+                    service.resident_checkpoint(runtime, state)
+                    self.assertEqual(target['continuation_kind'], 'drain')
+                    take_function_batch(runtime, task + 0x28, local)
+                    node = runtime.memory.load(local + 8, 8)
+                    cleanup = FunctionListCleanup(local)
+                    _clear(runtime, cleanup, 'MODEL actual consumer cleanup')
+                    consumed.extend(cleanup.freed_nodes)
+                    self.assertIn(node, consumed)
+                    self.assertTrue(service._queues_empty(task))
+                    state.iterations += 1
+                    service.resident_checkpoint(runtime, state)
+                    self.assertEqual(target['continuation_kind'], 'close')
+            except BaseException as error:
+                errors.append(error)
+                target['_checkpoint'].set()
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            self.assertTrue(ready.wait(5)); start.set()
+            self.assertTrue(target['_checkpoint'].wait(5))
+            self.assertEqual(target['state'], 'parked_at_BD4B60')
+            self.assertEqual(service._registrar._active_operations, 0)
+            self.assertFalse(service._execution.locked())
+            if unrelated:
+                service._threads.append(dict(state='returned', thread_id=target['thread_id'] + 1,
+                    callback_thread_id=target['thread_id'] + 1, handle=3,
+                    source_completed=True, joined=False, handle_closed=False, host_failure=None))
+            with owner_execution():
+                _push(runtime, task + 0x28, _Function(None), True)
+                self.assertIsNone(target.get('_ticket'))  # Wake does not resume.
+                self.assertEqual(runtime.memory.load(task + 0x38, 8), 1)
+                service._issue_ticket(target, 'drain')
+                ticket = target['_ticket']
+                _srw(runtime, task + 0x40, True)
+                service._wake_condition(runtime, (task + 0x48,))
+                _srw(runtime, task + 0x40, False)
+                self.assertIs(target['_ticket'], ticket)
+                self.assertNotIn('consumed_ticket', target)  # Worker cannot claim under this lock.
+            self.assertTrue(target['_checkpoint'].wait(5))
+            self.assertEqual(target['state'], 'parked_at_BD4B60')
+            self.assertEqual(target['consumed_ticket'], ticket[0])
+            self.assertEqual(len(consumed), 1)
+            self.assertTrue(service._queues_empty(task))
+            with owner_execution():
+                service._closing = True
+                service._issue_ticket(target, 'close')
+            thread.join(5)
+            self.assertFalse(thread.is_alive())  # Real host wait; no fabricated Native close receipt.
+            self.assertFalse(target['joined'])
+            self.assertFalse(target['handle_closed'])
+            self.assertEqual(errors, [])
+            self.assertEqual(service._registrar._active_operations, 0)
+        finally:
+            # Release this test's real parked thread even after an assertion;
+            # cancellation uses the original failure/ticket path.
+            if thread.is_alive():
+                with execution(service):
+                    service._remember_failure(RuntimeError('MODEL test cancellation'), target)
+                    target['_resume'].set()
+                thread.join(5)
+            self.assertFalse(thread.is_alive())
+
     def crt_fixture(self, runtime, service):
         from qq_nt_replica.primary_windows_crt import WindowsCRTObservations
         from qq_nt_replica.primary_windows_signer import WindowsSigner
