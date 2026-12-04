@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-04。**Own bootstrap→confirm→sameOwner SIGN 两轮实证；整体 NOT_COMPLETE；Goal ACTIVE；原批生命周期修复5项定向MODEL通过；a4刷新在调用前命中120s SDK deadline，未实测到目标校验。关闭另有D78 backing错误，整体未完成。** 不使用“接近完成”百分比。
+更新：2026-12-04。**Own bootstrap→confirm→sameOwner SIGN 已实证；整体 NOT_COMPLETE；Goal ACTIVE；a5真实刷新已越过第二次validate并发包/回包，外层SSO -10003拒绝；无新材料安装/消费。关闭明确runtime_tls_base不匹配，整体仍未完成。** 不使用“接近完成”百分比。
 
 固定 Source 为 QQ **9.9.33-52230**。本工程负责签名、SDK材料及合法会话交接，不接管登录算法；历史登录 experimental51728/protocol12 与 Source52230 是不同实验轴，互操作资格不能混写。Own 指本方协议与复刻 runtime；Native 指原生 QQ 的参考观察。实际 Own 成功不等于 Tencent 原 DLL oracle、完整 SIGN 数学/逐位等价或任意业务服务器接受。
 
@@ -56,14 +56,15 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-当前已交付代码提交为 **`5eaf068fa26bcd3fe8cd42dcf2d4147abed788c4`**，已正常推送到 `origin/codex/signature-material-b-20261120` 并核远端一致；main未改。包含本轮12个代码/测试/manifest文件及当时唯一文档，历史e8fe52f是前置基线。后续纯文档提交不改变此代码交付标识。
+当前已交付代码提交为 **`ef7838149bb74bb5c8086714356f57647c5acc41`**，已正常推送到 `origin/codex/signature-material-b-20261120` 并核远端一致；main未改。前置5eaf068交付nonwait/FIFO/原批生命周期修复；ef78381仅追加D78失败原因细分及manifest，不宣称修复关闭。后续纯文档提交不改变此代码交付标识。
 
-本轮已交付的 **12文件**（本文件文档另计）覆盖nonwait、有限FIFO及原批生命周期修复：
+本轮已交付的 **13文件**（本文件文档另计）覆盖nonwait、有限FIFO、原批生命周期修复及D78失败诊断：
 
 - `src/qq_nt_replica/primary_qimei_module_backend.py`
 - `src/qq_nt_replica/primary_windows_qimei_composition.py`
 - `src/qq_nt_replica/primary_authenticated_sdk_session.py`
 - `src/qq_nt_replica/primary_device_request.py`
+- `src/qq_nt_replica/primary_creator_domain.py`
 - `tests/test_primary_qimei_module_backend.py`
 - `tests/test_primary_windows_qimei_composition.py`
 - `tests/test_primary_authenticated_sdk_session.py`
@@ -90,8 +91,8 @@ Root对范围收敛、事实归并和当前状态质量负责；不能把停滞�
 ## 当前最小推进顺序（具体运行另行登记）
 
 1. 锁序风险已修复，修前回归复现、修后10项相关检查及定向复核通过；复用这些证据，不重复修复或重跑无关基线。
-2. 复用a2/a3的bootstrap安装、confirm及sameOwner消费证明。已修复“原批完成证明＝最近批索引”的错误；真实pending所有权检查保留，5项定向MODEL通过。a4未走到修复目标，实际业务影响仍未证明；不因本地绿而标完成。
-3. 已核deadline为SDK阶段整体绝对截止，命中符合现有契约。已测刷新前置约154s，当前120s配置不足以覆盖这条实测路径；若扩大实验预算，须作为显式配置决定，不包装成算法修复。D78失败仍有五个候选子条件，先使既有失败诊断可区分，再考虑下一次有界复现，不改guard/重绑/重分配掩盖它。
+2. 复用a2/a3的bootstrap安装、confirm及sameOwner消费证明。已修复“原批完成证明＝最近批索引”的错误；真实pending所有权检查保留，5项定向MODEL通过。a4未走到修复目标，其实际通过证据现见a5；该局部不等于新材料业务闭环，不因本地绿而标完成。
+3. a5已证明原批生命周期修复在实际路径越过SIGN/drain后校验、完成请求/回包与原失败completion；当前最早材料断点是外层SSO -10003。只读核现有type1凭据与Origin20来源/peer映射；关闭则仅追已确定runtime_tls_base保存/恢复条件。无新事实不改协议/身份、不重跑或认定需QR。
 4. 后续 Qimei结果是否自然更新 SDK metadata仍 UNKNOWN；protocolTokenHex、完整通知／刷新、secure/empty/mode1、过期／失败保旧、取消／迟到／部分发布及剩余 close债务保持未完成，按实际依赖处理。
 
 **Goal 已由用户恢复为 ACTIVE。** 当前没有“必须扫码”的证据；若下一步确需扫码且用户仍不在，按已有指令暂停 Goal。旧 GO、网络预算、pin绑定和命令均不得自行恢复执行。
@@ -100,31 +101,44 @@ Root对范围收敛、事实归并和当前状态质量负责；不能把停滞�
 - 已有用户授权：可信本机采集及原始TLV／密钥／回包保存到任务私有G盘，不入聊天／Git；不因重新恢复任务而重复索要已给授权。
 - 共享注册表仅 `HKCU\SOFTWARE\Tencent\QQProtect`：installFlag读／创建覆盖、installStatus删除；既有私有备份保留。Seconfig写入和NetBIOS RESET仍禁；用户QQ／OneBot不因本任务重启，代理／TLS／hosts不擅改。
 - 每次网络实验仍需在本文件登记具体输入、目标、意图和有限范围；旧运行GO不复用。若真正需要新扫码且用户不在，按用户指令暂停Goal。运行证据和私有输入不是第二份当前状态文档。
-## 当前执行
+## 当前执行与证据适用范围
 
-- 已有业务正例：Fresh a2及a3均完成自身Origin20身份的非A2 `SsoEstablishShareKey` seq1/device真实认证、12B材料安装、confirm与sameOwner SIGN消费；该阶段不再当待实现。两次整体仍FAILED，证据为 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a{2,3}/execution/` 及各自child-result的Capture指针。
-- a3刷新初始N2：`SsoSecureA2Access` seq2/device/type1、seq3/online/type1。seq2在SIGN/drain后的第二次snapshot.validate因“原批须仍为最近批”被拒，原失败completion同错；刷新未send、无新receipt/安装，seq3未开始，remaining3。a3 normal.close同错、retained1，Owner/activation/core close未到；close_diag=not_present。本次未观察SDK join258；a2的正10000ms join258仍是另一个未解问题。两次原进程均已由父监督回收，不冒充Source正常关闭。
-- 根因与候选：原snapshot已持有原batch/grant/node；正常后续批只替换最近索引，不会释放pending。`primary_device_request.py` SHA `47ee66e208e72ecf5cf7dbb54b9f4335d401ca76914d901d57434cd9f37aa5b6` 将原批完整完成证明与当前live条件分开，保留owner/runtime/epoch、service/idle、原grant/entry/frame/list及pending/map/callback/backing校验，不新增registry/receipt、不读已释放producer函数节点。Source独立只读核对未发现本局部实质缺陷，不能替代业务验收。
-- 新行为检查：`LIFETIME-CHECK-RECOVERY/a1` 在上述Source及7项前后相同输入上，明确5个新增case **5 passed in0.65s，exit0**，监督总2.786s。含合法后续批、原批14个失败/归属subTest、grant=None、5个snapshot负例，以及SIGN→drain→原completion恰一次且tail保留。均为MODEL，不是实际Source回调闭环。证据 `A/fresh-bootstrap-composition-20261204/nonwait-init/pending-batch-lifetime-fix/recovery-focused-20261204.{execution.json,stdout.log,stderr.log,resources.json}`；本次supervisor33372、pytest32384均退出，线程join断言通过。
-- 历史检查边界：原“12项PASS”仅消息汇报，无完整原日志，reported/unverified；原3文件集中检查命令/returncode/完整日志缺失，UNKNOWN。PID17832已复用为ChatGPT（新birth16:32:18.890014Z），未处理；当前无该pytest命令，不倒填历史子进程清单。session8484是Root资源查询exit0，非pytest。P1锁修复、有限FIFO及私有close诊断的既有独立证据按原适用范围复用，不重跑整套。
-- `NONWAIT-ACTUAL/a4` 唯一实测FAILED；runner等字节SHA `9320cf3999a7f32819d4d359de7248b1c588cec4c8222a0ce0065a4b15bc9148`，最终cfg `967814ac74cf3871587c7d92e9159eaff7711c74775f25e87422ee3a2cf0d2d5`，24输入pin。bootstrap仍认证/安装/消费成功，但刷新N2（seq2/device、seq3/online，均type1 SsoSecureA2Access）仅head/snapshot/binding真；调用normal.step_once前_live即FRESH_NORMAL_DEADLINE，两项started/completion_attempted均false、remaining2。failure里的receipt是bootstrap seq1，不是刷新回包；本次没有刷新send/reply/新安装/新消费，也未到目标第二次validate。
-- a4时间按parent启动：Origin1.119s、bootstrap pending68.044s、receipt74.651s、SIGN proof92.207s、refresh batch153.844s、_live失败153.851s、close诊断164.160s。**600s global未耗尽，命中的是120s SDK deadline。** identity→pending47.723s、proof→batch61.637s内无更细计时，具体耗时UNKNOWN；不能据此盲目加时或推测卡在某函数。
-- a4关闭已完成construction_setup_owned、sdk_threads_prepare、heartbeat_joined_cleanup；首个失败guest_callbacks：InputError('creator aliases/D78 backing changed')。Owner正常close返回未证，activation/core close未到，retained1。Capture事件41诊断saved；available真、closed/complete假、failures0/unserialized0。证据 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a4/execution/{parent-result,child-result}.private.json`、`T/20261204-163715-y_8j5z11/`（41事件）。session21893 exit1；父29720/子5972均不存在，父确认reap/handle关闭，任务后台资源0；Source逻辑债务未清零。
-- a3/a4均未推进刷新业务，停止同路径自动实测；Opus原拒绝边界继续有效，不宣称其指挥了这两轮，也不包装新请求绕过边界。Goal完整范围保持ACTIVE，不缩成bootstrap成功。
-- `SDK-DEADLINE-CONTRACT/a1` 预留 `/root/nonwait_a4_execute`（6.1Sol read-only）：仅核已有Fresh/Normal options/_live及a4 runner/cfg调用链，分清session与per-exchange绝对deadline契约，解释120s在哪产生/被复用；不得先加时、修代码或实际重跑。`D78-CLOSE-CAUSE/a1` 预留独立6.1Sol源码叶子：仅基于a4已存close诊断和首个creator-alias检查定位2–3个相关符号，报告合法变化与真实损坏的判据；只读、不扩大到全DLL仿真或新增证明机制。
+### 已经完成及仍未证明
 
-- `SIGNATURE-CANDIDATE-GIT/a1` 预留6.1Sol deliver叶子：对当前已审12候选文件＋本唯一文档做必要diff/现有manifest一致性检查，复用限定MODEL/Source结论（不把a4FAILED说成集成PASS），定向正常提交并推送既有 `origin/codex/signature-material-b-20261120`；基准HEAD d168734，不merge/main/force/reset/stash/add-all，不入私有材料。根授权为用户此前要求维护404F0X/QQ与本轮必要交付；Source只读调查不改候选，Root在此Git操作终态前不写本文件。新事实后续原地合并，不为提交重复行为测试。
+- Own Fresh a2/a3/a4均取得自身Origin20身份的非A2 `SsoEstablishShareKey` seq1/device真实认证回包、12B材料安装、confirm及sameOwner SIGN消费。a2是本轮新增业务证据；后两次重复该阶段不算刷新进展。证据 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a{2,3,4}/execution/` 及各child-result实际Capture指针。
+- a3初始刷新N2：type1 `SsoSecureA2Access` seq2/device、seq3/online。seq2在SIGN/drain后第二次validate错误要求“原批仍为最近批”；原失败completion同错。刷新send/新receipt/安装0、remaining3，close同错保留retained1；OS父子均回收，不是正常Source关闭。该错误不能归因服务器/票据过期。
+- 原批生命周期修复已随代码 `5eaf068` 交付：`primary_device_request.py` SHA `47ee66e208e72ecf5cf7dbb54b9f4335d401ca76914d901d57434cd9f37aa5b6` 将原batch/grant完整完成证明与当前live条件分开；Source独立只读未发现本局部缺陷。`LIFETIME-CHECK-RECOVERY/a1` 对7项前后相同输入执行5新增case **5 passed in0.65s / exit0**，含后续批正例、14原批失败/归属subTest、grant=None、5个snapshot负例与SIGN→drain→原completion恰一次/tail保留。日志 `A/fresh-bootstrap-composition-20261204/nonwait-init/pending-batch-lifetime-fix/recovery-focused-20261204.*`。此为MODEL，不是实际Source回调闭环；a4尚未走到目标第二次validate。
+- 历史“12PASS”仅消息无完整原日志，reported/unverified；原3文件集中检查命令/returncode/日志缺失，UNKNOWN。旧PID17832已复用为ChatGPT（新birth16:32:18.890014Z），未处理；session8484只是Root资源查询exit0，非pytest。新5case监督33372/pytest32384退出且线程join断言通过；不倒填历史子进程清单。
 
-### 本轮只读结论（取代上面的调查预留）
+### a4失败与正确的预算解释
 
-- `SDK-DEADLINE-CONTRACT/a1` 完成：CLI与a4 runner仅一次计算 `min(global_deadline, now+sdk_timeout)`；Fresh保存为session/phase绝对截止，carrier与每次exchange都复用。现有120s覆盖Owner构造/Qimei/drain/confirm/SIGN/刷新，不逐exchange续期。global600未耗尽不能替代phase截止；无证据支持修改该语义。本轮不另做help/时钟基础设施工作。
-- `D78-CLOSE-CAUSE/a1` 完成：`primary_creator_domain._validate_domain` 同一异常涵盖region身份、span offset、domain TLS值、runtime TLS base、runtime epoch地址五项。前置creator身份/线程/epoch/lease与域发布/未退休/services未关闭检查均已越过，故错误名不能直接证明Owner失效或region被替换。失败在`_creator_closing_context`恢复保存状态后激活TLS入口，guest callback尚未真正进入；事后finally保存状态不能补写失败瞬间值。
-- a4无heartbeat角色；`heartbeat_joined_cleanup=completed`可能是无scheduler的直接返回，不能用作此前D78校验成功或改写backing的证据。原creator D78应在后续`crt_process_and_creator`/`_finish_domain`才退休，此阶段未到。普通free/unmap不因释放其他对象重建剩余region。原日志缺五个子判据/原域allocation和保存aliases的对应，**实际原因UNKNOWN**。
-- 下一项可实施范围仅是使这个已复现的现有失败检查给出可区分的无敏感关系诊断，保留原失败与所有权语义；不新增guard、不自动修复/重绑、不把诊断改动算签名业务进展。新代码所有权和实际运行须另登记，当前没有a5 GO。
+- a4唯一实测FAILED：最终cfg `967814ac74cf3871587c7d92e9159eaff7711c74775f25e87422ee3a2cf0d2d5`。刷新N2同上，head/snapshot/binding真，但normal.step_once调用前_live即FRESH_NORMAL_DEADLINE，started/completion_attempted均false、remaining2。failure.receipt仍是bootstrap seq1；无刷新send/reply/新安装/新消费，也未验证修复后的第二次validate。
+- 按parent启动计：Origin1.119s、bootstrap pending68.044s、receipt74.651s、SIGN proof92.207s、refresh batch153.844s、_live失败153.851s、close诊断164.160s。**global600未耗尽，命中SDK phase120s。** 现有CLI/runner一次计算min(global,now+sdk_timeout)，Fresh及carrier/exchange始终复用该绝对值，包含构造/Qimei/drain/confirm/SIGN/刷新，不逐项续期；命中符合现行契约，不是Source deadline错误。
+- Root实验设计缺陷：a4运行前未核120s能否覆盖完整刷新前置，导致又只重复bootstrap。已测前置约154s，后续SDK phase显式选480s，为初始有限两项请求及后续签名留有界余量，global600/parent720保持；这是配置决定，不改deadline语义、不保证成功、不自动重跑。identity→pending47.723s、proof→batch61.637s内无细阶段计时，具体耗时UNKNOWN，不编造归因。
+- a4关闭已完成construction_setup_owned、sdk_threads_prepare、heartbeat_joined_cleanup；guest_callbacks阶段激活creator TLS时抛 `InputError('creator aliases/D78 backing changed')`，callback尚未进入。无heartbeat角色，已完成阶段可能是无scheduler直接返回，不能证明此前D78校验/改写。Owner正常close未证，activation/core未到，retained1。Capture事件41诊断saved；available真、closed/complete假、failures0/unserialized0。证据 `actual-a4/execution/{parent-result,child-result}.private.json`、`T/20261204-163715-y_8j5z11/`（41事件）。session21893 exit1，parent29720/child5972均不存在且父确认reap/handle关闭，任务OS资源0；不清零逻辑债务。a2另有SDK secondary正10000ms join258，仍未解决。
+- a3/a4均未推进刷新业务，停止自动重复同路径。Opus原拒绝边界继续有效，不宣称其指挥了这两轮或包装请求规避。Goal完整范围保持ACTIVE，不缩成bootstrap成功。
 
-### 最新交付与当前责任
+### 当前已交付诊断与检查缺口
 
-- `SIGNATURE-CANDIDATE-GIT/a1` 已完成：上述5eaf068正常commit/push，远端一致、交付时工作树干净、无未决Git进程。4项Source blob/manifest/sidecar匹配；CRLF-aware必要diff检查exit0（默认diff把CR识别为尾空白，实际空格/tab尾白0），未改Git配置。未重跑行为测试；5case MODEL限定及a4失败保留。
-- 本轮实验设计缺陷：a4前未核阶段120s能否覆盖完整刷新前置，导致再次只取得已证bootstrap。不能把它归因全局600s耗尽或Source deadline错误。后续实验若沿用这条路径，SDK phase预算显式设480s（仍在global600s、parent720s内），理由为已测约154s前置，加两项真实网络处理与后续签名余量；这是有界实验配置取舍，不改现有phase截止语义，不保证成功，也不自动重跑。
-- `D78-FAILURE-DIAGNOSTIC/a1` → `/root/nonwait_a4_execute`（6.1Sol implement）预留：仅拥有 `primary_creator_domain.py`、其既有creator-domain相关测试（仅必要预期更新）、相应manifest行/sidecar，以及私有 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a5/` 准备输入。针对a4已复现的五条件混合错误，使现有失败能区分失败子条件，使用既有异常/Capture通道，无原指针/材料输出；保留失败类型与短路读取/所有权语义，不新增guard、重绑、分配、registry、receipt或日志框架。只做必要既有定向检查，不新建镜像测试矩阵。actual-a5可等字节复用runner并准备SDK480/global600草稿，但**无运行GO、无最终pin、不得进程/网络**。源码变更静止后Root另决下一次一次性运行。
-- `SIGNATURE-STATE-GIT/a1` → `/root/signature_candidate_git` 仅正常提交并推送本文件最新状态；新creator诊断候选由上方实现者独占，不加入此文档提交、不回滚。Root在文档Git终态前不改本文件，避免暂存竞态。
+- D78根因仍UNKNOWN：同一异常原覆盖region身份/span offset/domain TLS/runtime TLS base/runtime epoch地址五条件；前置creator身份/线程/epoch/lease及域发布/未退休/services未关闭均已过。`_creator_closing_context`先恢复保存state再激活TLS，finally后的快照不能补失败瞬间。原D78应在后续crt_process_and_creator/_finish_domain才退休，不能把此前释放/替换直接认作合法retirement。
+- `/root/nonwait_a4_execute` 已完成并静止唯一诊断候选：`primary_creator_domain.py` SHA `1f01132e29b63f47519f8936938bb106c1f8b5cfbc27c98246f8f37c03ba24db`，相应manifest `11ca4b5228f8c9c32e6737625f68696a429bd0e1e17fe8b7e34caee66e4ca1b4`。10增2删，五条件仅按原顺序拆开，原InputError前缀/失败类型/短路读取/正常路径不变，追加具体失败条件名；无指针/材料输出，无新guard/重绑/分配/registry/receipt/日志机制。独立`D78-DIAGNOSTIC-DELTA/a1`核对与5eaf068谓词/对象读取/次序一致，无额外读取或正常路径改变；这是静态结论，非业务验收。
+- 此诊断没有MODEL PASS：整文件pytest60s超时；随后2既有unittest首项60.501s未返、次项未开始，均not_pass，原因UNKNOWN，不是断言FAIL。日志 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a5/preparation-checks/creator-domain{,-focused}.*`；两轮原Popen已terminate/wait并关闭handle，后轮PID9356不存在，首轮未落PID缺单独复查，不补写。无第三轮检查，无测试文件修改。
+- Git已交付代码5eaf068及文档dcdd29b，远端签名分支一致；前次交付工作树干净。随后ef78381已正常提交/推送诊断Source/manifest/sidecar三文件并核远端一致；目前只有Root本文件修改，未暂存。原4Source blob/manifest匹配及CRLF-aware必要diff检查exit0；未改Git配置、main或远端历史。后续纯文档HEAD不替代代码交付标识。
+
+### a5：真实刷新回包，整体仍FAILED
+
+- 本次唯一运行使用SDK phase480/global600/parent720；此前a4的120s是整体phase截止，预算配置改变不改Source语义、不逐请求续期、不自动重跑。runner SHA `4e8e30adb24dfdca68b6d1fa328aaaeaec5079b60b8241437e663657239dc5bd` 相比a4仅固定预算值120→480；最终cfg `5775209ac924a3d692b21a1a386a9da6ef16acfebfbc104aa3889fe8fa590c1a`，25pins含creator，Doc/HEAD dcdd29b及必要Origin20 DTO均绑定。
+- 时间按parent启动：bootstrap receipt64.595s、sameOwner proof83.099s、初始batch151.546s、seq2 send168.107s/receive168.384s、失败168.590s、close诊断178.386s。初始N2同前，seq2/device/type1已越过`step_once→SIGN/drain→第二次validate`，实际发送并收到回复；不是到下一函数即记业务进展。
+- seq2原失败completion产生**新receipt serial2/seq2**：outcome=dispatched、pending_consumed/operation_completed真，transport_success假。Fresh显示completion_unverified，这个显示不覆盖原receipt已记录的失败completion事实，也不是成功回包/安装。既有解码器对原Capture事件39离线解析得到 **外层SSO -10003**（encryption2、wire_sequence7291697、SsoSecureA2Access），不同于SDK内层1003。未验签/解析SDK业务/触cache，无新安装/新消费；seq3未开始，remaining2，不追tail。不能仅据-10003断言过期或要求扫码。
+- 关闭具体失败为 `creator aliases/D78 backing changed: runtime_tls_base`：region身份/offset/domain TLS前三关系已过，后runtime epoch地址条件未读。guest_callbacks入口激活TLS未过，Owner正常close未证、activation/core未到、logicalretained1。新诊断没有放宽guard或重绑。
+- 证据 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a5/execution/{parent-result,child-result}.private.json`、`reply39-outer-summary.private.json`；`T/20261204-170500-nfjioqwh/`44事件，close诊断事件44 saved、available真、closed/complete假、failures0/unserialized0。session39735 exit1；preGO719.164≥660，父17276/子15504均不存在且父确认reap/handle关闭，任务OS资源0。a5已终态，无后续运行GO。
+
+### 最新归并：本轮无活跃运行或写入者
+
+- 代码最新交付 **ef7838149bb74bb5c8086714356f57647c5acc41**，已正常推送并核远端签名分支一致；Source/manifest/sidecar三文件、单项hash/CRLF-aware检查通过，不涉及main/历史改写。此时仅Root本文件改动待提交，无后台Git操作。
+- `TYPE1-ORIGIN-CONTRACT/a1` 已完成只读：a5 routing UIN与原DTO一致；machine=原GUID.hex；outer48=D2、inner18=TGT，请求可用原D2 key解密；store/project还原原TGT/D2/key，无重复投影；header DWORD **537376767=原profile.sub_app_id**（不是app_id1600001604）；payload等于seq2/device原pending.body，wire seq与回复匹配。未发现实际请求相对Origin20 DTO的具体映射/编码错误。encryption2回复走零key，不能说它实际验证了current-D2-key回包分支。experimental51728合法DTO与固定52230 SDK Source的服务器互操作资格、当前票据在原合法上下文中是否仍被接受、-10003具体原因均UNKNOWN；三字段匹配不等完整88h setter/原生issuer资格。
+- `D78-TLS-RESTORE/a1` 已完成只读：_save_domain明确保存tls_base_address/tls_epoch_address为新dict；_creator_closing_context与_restore_domain逐项恢复，_safe_restore不改TLS aliases；不存在已证“close恢复循环漏列base”这一直接缺项。_creator_crt_context退出又以当时runtime覆盖保存state。a5尚缺 `保存state含base`、`保存base==原域base`、`恢复后base==保存base` 三关系，不能区分坏快照与恢复后覆盖，故暂无可指定代码行的修复证据。保留校验，不强设原域alias/重绑/重分配，不伪称已修复。
+- 下一项高价值静态问题是**固定52230调用方对peer三字段来源及header DWORD角色的直接证据**。先复用既有A2/owner/Source材料；若已证则不重复调查，不为解释-10003猜改appid或票据。签名侧现有接口、a5实际请求/回包和最小失败复现均已具备，登录算法仍由另一负责人维护。
+- 关闭方向仅在需要合法有界复现时，补上述三关系的现有失败诊断，定位快照保存者/覆盖者后才修复；不扩全CRT仿真，不为日志另起基础设施，不用本地模型或进程回收冒充正常退出。
+- 当前所有本轮叶子已静止，a5终态后没有a6 GO；不自动重试、不要求扫码。Goal保持原完整范围ACTIVE；只有本文件描述当前状态，旧GO/报告仍是历史证据。
+- `SIGNATURE-STATE-GIT/a2` → `/root/signature_candidate_git`：仅正常提交/推送本文件最新归并，父为ef78381；Root在其Git终态前不写本文件。Source与所有测试静止，不重复行为检查，不把诊断消息或收到拒绝回包当完成新材料闭环。
