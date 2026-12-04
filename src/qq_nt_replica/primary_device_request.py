@@ -212,26 +212,37 @@ def _completed_sender(owner, host):
             runtime.__dict__.get('_primary_direct_scope') is not None or _device_row(service) is not row):
         raise PrimarySemanticUnavailable('device pending sender has not returned to its idle original owner')
     entry = _park(service, row)
-    if (runtime.worker_batch_states.get(row['task']) is not batch or batch.phase != 'complete' or
+    # The pending map owns its cloned callback after the producer list is freed.
+    # Later SIGN/drain batches may replace the runtime's latest-batch index.
+    if (batch.task != row['task'] or batch.phase != 'complete' or
             batch.call_pending or batch.failure is not None or batch.cleanup is None or
             batch.cleanup.phase != 'complete' or batch.cleanup.failure is not None or
             batch.cleanup.call_pending or owner.node not in batch.invoked_nodes or
             entry.local_list != batch.local_list or row.get('_device_drain_grant') is not None):
         raise PrimarySemanticUnavailable('device pending sender lost its completed Source batch')
+    transfer = batch.transfer
+    if (transfer is None or transfer.phase != 'complete' or transfer.failure is not None or
+            transfer.lock_acquired or transfer.source != batch.task + 40 or transfer.destination != batch.local_list or
+            transfer.cleanup is None or transfer.cleanup.phase != 'complete' or
+            transfer.cleanup.failure is not None or transfer.cleanup.call_pending or
+            transfer.move is None or transfer.move.phase != 'complete' or transfer.move.failure is not None or
+            transfer.move.cleanup is None or transfer.move.cleanup.phase != 'complete' or
+            transfer.move.cleanup.failure is not None or transfer.move.cleanup.call_pending):
+        raise PrimarySemanticUnavailable('device pending sender lost its completed Source transfer')
     grant = owner.grant
     if grant is not None:
         if (type(grant) is not _DeviceDrainGrant or grant.active or grant.batch is not batch or grant.entry is not entry or
-                grant.ticket[2] != 'drain' or row.get('continuation_kind') != 'drain' or
-                row.get('consumed_ticket') != grant.ticket[0] or row['thread_id'] != grant.ticket[1] or
-                entry.iterations != grant.parked[1] + 1 or entry.frame != grant.parked[4] or
+                grant.batch is grant.previous_batch or grant.ticket[2] != 'drain' or
+                row.get('consumed_ticket', 0) < grant.ticket[0] or row['thread_id'] != grant.ticket[1] or
+                entry.iterations < grant.parked[1] + 1 or entry.frame != grant.parked[4] or
                 entry.local_list != grant.parked[5]):
             raise PrimarySemanticUnavailable('device pending sender lost its consumed drain grant')
     else:
         receipt = row.get('_request_receipt')
         if (type(receipt) is not _DeviceRequestPumpReceipt or not receipt.parked or not receipt.batch_completed or
-                row.get('continuation_kind') != 'request' or
                 receipt.request_ticket != row.get('_request_ticket') or
-                receipt.request_ticket != row.get('consumed_ticket') or owner.node != row.get('_request_node')):
+                receipt.request_ticket > row.get('consumed_ticket', 0) or
+                entry.iterations < 1 or owner.node != row.get('_request_node')):
             raise PrimarySemanticUnavailable('device pending sender lost its original pump checkpoint')
 
 

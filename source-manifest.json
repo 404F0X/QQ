@@ -749,7 +749,7 @@
     {
       "path": "src/qq_nt_replica/primary_authenticated_sdk_session.py",
       "source_sha256": "3f72c50b36a3359f8ac4d63e401ba8b9e99377546e63f63c60598b34f9b5ceac",
-      "sha256": "90a9176efb6dca5228314103366abb3966b5d4b3765c7cd61d9f25c203958b93",
+      "sha256": "f09114fe8a6178e5b92e599bc37122900e7adc9188f10b6441be681d035d6326",
       "classification": "project_source",
       "origin": "MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1 first retained authored snapshot: authenticated-sdk-integration-a1/first-retained-source/primary_authenticated_sdk_session.py"
     },
@@ -1105,7 +1105,7 @@
     {
       "path": "src/qq_nt_replica/primary_device_request.py",
       "source_sha256": "7468e0fe8697b34b6ec6c729db186139c6b96a52eebf344ac5ea9763dccc8fae",
-      "sha256": "e19750a00f8564bacf968334bb38c3f9afaa82778de51994cc395d936c7b24cd",
+      "sha256": "47ee66e208e72ecf5cf7dbb54b9f4335d401ca76914d901d57434cd9f37aa5b6",
       "classification": "project_source"
     },
     {
@@ -2923,7 +2923,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_qimei_composition.py",
       "source_sha256": "728623a2e2eeed798fbed9811f9b17778a8c6633125f49ba90a10b3a544af770",
-      "sha256": "eec58688e4d959a4f5bc9ba824ee95f252a4cf8c9c0bd8cc6da9d536bee56f94",
+      "sha256": "1693cb7cff6118ac2b4b840ad3467c2c05ba4b1067545e05c57cd67ed3743480",
       "classification": "project_source"
     },
     {
@@ -3278,7 +3278,7 @@
     {
       "path": "src/qq_nt_replica/primary_qimei_module_backend.py",
       "source_sha256": "2e1bb4acc927175480a5583fda0e6a3ebc3aa2c60114d23cf6da0006afe9bf71",
-      "sha256": "eb00cbecb1fa60c52943fcd7a087a6abf29b8953ae63c4fc36da56f729158ca7",
+      "sha256": "0ce17452adff1ceb4bbb2ca2b436aefca1bd8b004bbffc53099ec37c7abe6f29",
       "classification": "project_source",
       "origin": "QIMEI-A2-GETTER-VERTICAL-IMPL/a1 Source-derived authored snapshot: qimei-a2-vertical/first-authored-source/primary_qimei_module_backend.py"
     },

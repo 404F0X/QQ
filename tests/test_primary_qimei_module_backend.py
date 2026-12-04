@@ -514,7 +514,10 @@ def test_notification_early_stop_tail_and_exception_does_not_clear():
         with pytest.raises(RuntimeError): m._notify(app, io)
         assert app.callbacks[0] == 1
         m.startup.identity1.set(1, b'')
-        with pytest.raises(QimeiRequestBoundary, match='AUX'): m.query(inputs.appid, bytearray(70))
+        out = bytearray(70)
+        assert m.query(inputs.appid, out) == 0
+        assert out[37:69] == m.pipeline.material_producer.globals.config(io=m.creator_io)[:32]
+        assert m.startup.identity1.get(1) == b''
     finally:
         m.close()
 
@@ -592,13 +595,115 @@ def test_empty_getter_requeries_and_cstring_truncates_then_caches():
     getter = QimeiGetterOwner()
     try:
         getter.initialize(m, inputs); assert m.tasks[0].done.wait(2)
-        m.startup.identity1.set(1, b'aux')  # Explicit controlled supported domain.
         assert getter.get() == b''
         m.startup.main.set(1, b'abc\0trailing')
         assert getter.get() == b'abc'
         m.startup.main.set(1, b'other')
         assert getter.get() == b'abc'
     finally:
+        m.close()
+
+
+def test_query_empty_primary_preserves_caller_and_aux_uses_current_io(monkeypatch):
+    m, inputs, api, ios, entered, leave = module_fixture(opens=(44,))
+    try:
+        m.initialize(inputs); assert m.tasks[0].done.wait(2)
+        app = m.applications[inputs.appid]
+        m.startup.main.set(1, b'')
+        m.startup.identity1.set(1, b'')
+        flags = bytes(m.settings.record)
+        calls = []
+        def config(*, io):
+            calls.append(io)
+            return b'a' * 32 + b'not-exported'
+        monkeypatch.setattr(m.pipeline.material_producer.globals, 'config', config)
+        out = bytearray(b'z' * 70)
+        assert m.query(inputs.appid, out) == 1
+        assert out == b'z' * 70 and calls == [m.creator_io]
+        assert m.startup.main.get(1) == m.startup.identity1.get(1) == b''
+        assert bytes(m.settings.record) == flags
+        m.startup.main.set(1, b'main')
+        assert m.query(inputs.appid, out) == 0
+        assert out == b'main' + bytes(33) + b'a' * 32 + b'\0'
+        worker = NS(settings_dependencies=m.creator_io.settings_dependencies)
+        m._notify(app, worker)
+        assert calls[-1] is worker
+        m.startup.identity1.set(1, b'preferred')
+        count = len(calls)
+        assert m.query(inputs.appid, out) == 0
+        assert out[37:47] == b'preferred\0' and len(calls) == count
+        assert bytes(m.settings.record) == flags
+        m.startup.identity1.set(1, b'')
+        failure = OSError('real config producer failure')
+        def fail(*, io):
+            assert io is m.creator_io
+            raise failure
+        monkeypatch.setattr(m.pipeline.material_producer.globals, 'config', fail)
+        before = bytes(out)
+        with pytest.raises(OSError) as caught: m.query(inputs.appid, out)
+        assert caught.value is failure and out == before
+        assert m.startup.identity1.get(1) == b''
+    finally:
+        m.close()
+
+
+def test_empty_aux_releases_settings_before_background_globals_model(monkeypatch):
+    m, inputs, api, ios, entered, leave = module_fixture(opens=(44,))
+    threads, errors = [], []
+    globals_held, snapshot = threading.Event(), threading.Event()
+    try:
+        m.initialize(inputs); assert m.tasks[0].done.wait(2)
+        app = m.applications[inputs.appid]
+        m.startup.main.set(1, b'main')
+        m.startup.identity1.set(1, b'')
+        m.settings.record[0x31 + 9 * 4:0x35 + 9 * 4] = (1).to_bytes(4, 'little')
+        globals = m.pipeline.material_producer.globals
+        expected_aux = globals.config(io=m.creator_io)[:32]
+        globals._model = None
+        settings_lock, original_flag = m.settings._lock, m.settings.flag
+        # A failing old lock order must release both test threads, not hang pytest.
+        class BoundedSettingsLock:
+            def __enter__(self):
+                if not settings_lock.acquire(timeout=1):
+                    raise TimeoutError('settings/globals lock inversion')
+                return self
+            def __exit__(self, *args): settings_lock.release()
+        monkeypatch.setattr(m.settings, '_lock', BoundedSettingsLock())
+        def flag(number, **dependencies):
+            value = original_flag(number, **dependencies)
+            if number == 12:
+                snapshot.set()
+            return value
+        monkeypatch.setattr(m.settings, 'flag', flag)
+        worker = NS(settings_dependencies=m.creator_io.settings_dependencies)
+        def background():
+            try:
+                with globals._lock:
+                    globals_held.set()
+                    assert snapshot.wait(2)
+                    extension = NS(firmware_strings=lambda: NS(values=(b'',) * 5 + (b'model',)))
+                    assert globals.model(extension, None, m.settings,
+                        settings_dependencies=worker.settings_dependencies) == b'model'
+            except BaseException as error:
+                errors.append(error)
+        def notify():
+            try:
+                m._notify(app, worker)
+            except BaseException as error:
+                errors.append(error)
+        threads.append(threading.Thread(target=background))
+        threads[0].start(); assert globals_held.wait(2)
+        threads.append(threading.Thread(target=notify)); threads[1].start()
+        for thread in threads: thread.join(4)
+        assert all(not thread.is_alive() for thread in threads)
+        assert not errors
+        assert app.buffer[:5] == b'main\0' and app.buffer[37:69] == expected_aux
+        assert m.startup.main.get(1) == b'main' and m.startup.identity1.get(1) == b''
+    finally:
+        snapshot.set()
+        for thread in threads:
+            if thread.ident is not None: thread.join(4)
+        assert all(not thread.is_alive() for thread in threads)
         m.close()
 
 

@@ -121,6 +121,62 @@ class NormalAdapter(unittest.TestCase):
 
 
 class PostSignHandoff(unittest.TestCase):
+    def test_original_device_completion_survives_sign_drain_next_batch_once(self):
+        from test_primary_device_request_capi import completed_sender_trace,advance_sender_batch
+        from qq_nt_replica.primary_device_request import _completed_sender
+        from qq_nt_replica.primary_normal_sdk_transport import _Pending
+        from qq_nt_replica.primary_signature_result import PrimarySignatureResult
+        from qq_nt_replica.primary_source_cold12 import (_TYPE1_COMMANDS,SourceType1StoredPeer,
+            SourceType1RequestInputs,SourceType1ReplyInputs)
+        # The checkpoint/finished batch are MODEL inputs. Real Normal scheduling
+        # and sender validation run; wire and original business callback are ports.
+        with completed_sender_trace() as (owner,producer,row,entry,batch):
+            transport=adapter()
+            transport._owner,transport._runtime=owner,producer.runtime
+            producer.runtime.request_transport=transport.binding
+            command=_TYPE1_COMMANDS[0]
+            peer=SourceType1StoredPeer(b'',b'',bytes(16))
+            pair=dict(type1_request=SourceType1RequestInputs(b'MODEL-route',peer),
+                      type1_reply=SourceType1ReplyInputs(b'MODEL-route',peer))
+            def validate(actual):
+                self.assertIs(actual,owner)
+                _completed_sender(producer,actual)
+            snapshot=SimpleNamespace(command=command,body=b'MODEL',sdk_sequence=81,validate=validate)
+            item=_Pending(snapshot)
+            tail=_Pending(SimpleNamespace(sdk_sequence=82))
+            transport._queue.append(item)
+            operations=[]
+            def sign(c,b):
+                self.assertEqual((c,b),(command,b'MODEL'))
+                operations.append('sign')
+                return PrimarySignatureResult(b'S',b'E',b'T')
+            def drain(**kw):
+                operations.append('drain')
+                advance_sender_batch(producer,row,entry)
+                transport._queue.append(tail)
+            def complete(c,p,**kw):
+                operations.append(('callback',c,p,kw))
+                return 'dispatched'
+            owner.sign_result,owner.drain,owner.complete_request=sign,drain,complete
+            transport._carrier.reply=lambda frame:b'MODEL reply'
+            def decode(frame,**kw):
+                return SimpleNamespace(wire_sequence=item.wire_sequence,command=command,status=0,payload=b'MODEL payload')
+            with patch('qq_nt_replica.primary_normal_sdk_transport.decode_source_cold12_reply',side_effect=decode):
+                self.assertEqual(transport.step_once(**pair),'dispatched')
+            self.assertEqual(operations,['sign','drain',('callback',command,b'MODEL payload',
+                dict(success=1,sequence=81,error=0))])
+            self.assertEqual(len(transport._carrier.frames),1)
+            self.assertTrue(item.completion_attempted)
+            self.assertIs(producer.state,batch)
+            self.assertIs(transport._queue[0],tail)
+            self.assertFalse(tail.started or tail.completion_attempted)
+            with self.assertRaisesRegex(Exception,'OUTCOME_UNCERTAIN'):
+                transport._complete(item,b'no second completion',success=1,error=0)
+            self.assertEqual(len(operations),3)
+            # This fixture supplied the tail; it owns no Source pending resource.
+            transport._queue.clear()
+            transport.close()
+
     def test_sign_worker_handoff_preserves_original_request_and_failures(self):
         # MODEL boundaries only: no WindowsSigner factory, native thread or wire.
         for outcome, drain_timeout_ms, a2 in ((o, t, a) for o in ('returned', 'drain_failed', 'snapshot_stale') for t in (None, 60000) for a in (None, 0, 1)):

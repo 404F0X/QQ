@@ -639,6 +639,7 @@ class FreshNormalSdkSession:
             physical_namespace=b'FreshNormal_'+namespace, schedule_namespace=namespace,
             default_counter_owner=b'FreshNormal_'+namespace, convert_ansi=WindowsAnsiConversion(),
             crt_initial_state=1, sign_enabled=True, readiness_timeout=min(45,self._live()),
+            wait_for_material=False,
             receiver_setup=setup, provenance_observer=self._qimei_provenance,
             ownimage_module=OwnImageModuleSpec.for_loader_profile(loader),
             request_transport=self._normal.binding, notification_environment=True,
@@ -743,10 +744,12 @@ class FreshNormalSdkSession:
             self._drain()
             self.diagnostics['natural_refresh_pending']=self._normal.unsettled_count
             if self._normal.unsettled_count:
-                receipt=self._exchange_pending('refresh')
-                self.diagnostic_stage='fresh_normal_refresh_proof'
-                self._prove_sign(receipt)
+                self._exchange_refresh_batch()
+                self.diagnostic_stage='fresh_normal_refresh_drain'
                 self._drain()
+                self.diagnostics['refresh_batch']['remaining_pending']=self._normal.unsettled_count
+                self.diagnostic_stage='fresh_normal_refresh_handoff'
+                self._record('batch_handoff',**self.diagnostics['refresh_batch'])
                 if self._normal.unsettled_count:
                     raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_REMAINS_PENDING')
             self._state='returned'
@@ -763,15 +766,24 @@ class FreshNormalSdkSession:
                 error.add_note('FreshNormal passive failure capture failed: '+repr(capture_error))
             raise
 
-    def _exchange_pending(self, phase):
+    def _exchange_pending(self, phase, *, expected=None, progress=None):
         from .primary_source_cold12 import _TYPE1_COMMANDS, _COMMANDS
-        if self._normal.unsettled_count!=1:
+        if expected is None and self._normal.unsettled_count!=1:
             raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_NOT_ONE_NOT_READY')
         owner,runtime=self._owner,self._runtime
-        item=self._normal._queue[0]
-        snapshot=item.snapshot
-        if snapshot.validate(owner) is not snapshot or snapshot._runtime is not runtime:
+        with self._normal._lock:
+            if not self._normal._queue or expected is not None and self._normal._queue[0] is not expected[0]:
+                raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_HEAD_CHANGED')
+            item=self._normal._queue[0]
+            snapshot=item.snapshot
+        if expected is not None and snapshot is not expected[1]:
+            raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_SNAPSHOT_CHANGED')
+        if (owner.signer.runtime is not runtime or snapshot.validate(owner) is not snapshot or
+                snapshot._runtime is not runtime):
             raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_RUNTIME')
+        if progress is not None: progress['binding_validated']=True
+        if item.started or item.completion_attempted:
+            raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_ALREADY_ATTEMPTED')
         if snapshot.command not in _TYPE1_COMMANDS+_COMMANDS:
             raise AuthenticatedSessionError('FRESH_NORMAL_COMMAND_NOT_READY')
         self.diagnostics['type1']=snapshot.command in _TYPE1_COMMANDS
@@ -790,24 +802,101 @@ class FreshNormalSdkSession:
         receipt=owner.signer._last_request_completion
         self._record('completion',phase=phase,sdk_sequence=snapshot.sdk_sequence,
             runtime_identity=id(runtime),owner_identity=id(owner),receipt=self._receipt_fields(receipt))
-        self._verify_install(snapshot,item,result,receipt,serial)
+        self._verify_completion(snapshot,item,result,receipt,serial)
+        if phase=='bootstrap': self._verify_install(receipt)
         return receipt
 
-    def _verify_install(self, snapshot, item, result, receipt, starting_serial):
+    def _verify_completion(self, snapshot, item, result, receipt, starting_serial):
         from .primary_signer import _RequestCompletionReceipt
         if (type(receipt) is not _RequestCompletionReceipt or receipt.serial<=starting_serial or
                 receipt.sequence!=snapshot.sdk_sequence or result!='dispatched' or
-                not item.completion_attempted or self._normal.unsettled_count or
+                not item.completion_attempted or any(pending is item for pending in self._normal._queue) or
+                self._owner.signer.runtime is not self._runtime or
                 not receipt.operation_completed or receipt.failure_type is not None or
                 receipt.observation_failure_type is not None or receipt.outcome!='dispatched' or
-                not receipt.pending_consumed or not receipt.transport_success or not receipt.wire_nonempty or
-                receipt.decryption_authenticated is not True or receipt.business_success is not True or
+                not receipt.pending_consumed):
+            raise AuthenticatedSessionError('FRESH_NORMAL_COMPLETION_NOT_VERIFIED')
+
+    def _installation_verified(self, receipt):
+        return not (not receipt.transport_success or not receipt.wire_nonempty or
+                receipt.decryption_authenticated is not True or receipt.material_accepted is False or
+                receipt.business_success is not True or
                 receipt.business_parsed is not True or not receipt.cache_timestamp_written or
                 not receipt.cache_value_touched or not receipt.cache_bound_touched or receipt.cache_nonempty is not True or
                 (not self.diagnostics['sdk_mode'] and
-                 (not receipt.verification_performed or receipt.material_accepted is not True))):
+                 (not receipt.verification_performed or receipt.material_accepted is not True)))
+
+    def _verify_install(self, receipt):
+        if not self._installation_verified(receipt):
             raise AuthenticatedSessionError('FRESH_NORMAL_INSTALL_NOT_VERIFIED')
         self.diagnostics['verified_install']=True
+
+    def _exchange_refresh_batch(self):
+        # Snapshot only this drain's ordered work. SIGN/drain may append more;
+        # those requests retain their original callbacks for a later handoff.
+        with self._normal._lock:
+            pending=tuple((item,item.snapshot) for item in self._normal._queue)
+        rows=[dict(command=snapshot.command,sdk_sequence=snapshot.sdk_sequence,domain=snapshot._domain,
+                   started=item.started,completion_attempted=item.completion_attempted,
+                   head_matches=False,snapshot_matches=False,binding_validated=False,completion_verified=False,
+                   installation_verified=False,next_sign_consumed=False,classification='not_started')
+              for item,snapshot in pending]
+        batch=dict(phase='refresh',count=len(pending),items=rows,status='running',
+                   remaining_pending=self._normal.unsettled_count)
+        self.diagnostics['refresh_batch']=batch
+        self.diagnostic_stage='fresh_normal_refresh_batch'
+        self._record('batch',**batch)
+        try:
+            for index,((item,snapshot),row) in enumerate(zip(pending,rows)):
+                self.diagnostic_stage='fresh_normal_refresh_exchange'
+                with self._normal._lock:
+                    row['head_matches']=bool(self._normal._queue and self._normal._queue[0] is item)
+                    row['snapshot_matches']=item.snapshot is snapshot
+                try:
+                    row['classification']='completion_unverified'
+                    receipt=self._exchange_pending('refresh',expected=(item,snapshot),progress=row)
+                    row['completion_verified']=True
+                    row['receipt_serial']=receipt.serial
+                    row['installation_verified']=self._installation_verified(receipt)
+                    if row['installation_verified']:
+                        row['classification']='installed'
+                        self.diagnostic_stage='fresh_normal_refresh_proof'
+                        self._prove_sign(receipt)
+                        row['next_sign_consumed']=True
+                    elif (not receipt.transport_success or receipt.decryption_authenticated is False or
+                          receipt.material_accepted is False or receipt.business_success is False or
+                          receipt.business_parsed is False):
+                        row['classification']='response_rejected'
+                        raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_RESPONSE_REJECTED')
+                    elif receipt.cache_mutated:
+                        row['classification']='cache_update_unverified'
+                        raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_INSTALL_NOT_VERIFIED')
+                    else:
+                        row['classification']=('empty_response' if not receipt.wire_nonempty else
+                            'mode1_no_update' if self.diagnostics['sdk_mode'] else 'no_update')
+                finally:
+                    row['started']=item.started
+                    row['completion_attempted']=item.completion_attempted
+                    primary=sys.exception()
+                    try:
+                        self._record('batch_item',phase='refresh',count=len(pending),index=index,**row)
+                    except BaseException as capture_error:
+                        if primary is None: raise
+                        primary.fresh_normal_capture_failure=capture_error
+                        primary.add_note('FreshNormal passive item capture failed: '+repr(capture_error))
+            batch['status']='completed'
+        except BaseException:
+            batch['status']='failed'
+            raise
+        finally:
+            batch['remaining_pending']=self._normal.unsettled_count
+            primary=sys.exception()
+            try:
+                self._record('batch',**batch)
+            except BaseException as capture_error:
+                if primary is None: raise
+                primary.fresh_normal_capture_failure=capture_error
+                primary.add_note('FreshNormal passive batch capture failed: '+repr(capture_error))
 
     def _prove_sign(self, receipt):
         from hashlib import sha256

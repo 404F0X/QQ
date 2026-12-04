@@ -21,7 +21,7 @@ from qq_nt_replica.primary_logger import _String
 from qq_nt_replica.primary_vm import PrimarySemanticUnavailable
 from qq_nt_replica.primary_windows_signer import WindowsSigner
 from qq_nt_replica.primary_windows_threads import WindowsSDKThreadService
-from qq_nt_replica.primary_worker_batch import PhysicalWorkerBatch, FunctionListCleanup
+from qq_nt_replica.primary_worker_batch import PhysicalWorkerBatch, FunctionListCleanup, FunctionListTransfer
 from qq_nt_replica.primary_worker_entry import WorkerEntryState
 
 
@@ -47,6 +47,10 @@ def parked_trace():
     entry = WorkerEntryState(task, frame=100, local_list=200, iterations=2, local_initialized=True)
     batch = PhysicalWorkerBatch(task, 200, phase='complete', invoked_nodes=[node],
         cleanup=FunctionListCleanup(200, phase='complete'))
+    batch.transfer = FunctionListTransfer(0xBD5330, 200, task + 40, phase='complete',
+        cleanup=FunctionListCleanup(task + 40, phase='complete'),
+        move=FunctionListTransfer(0xBD54F0, 200, task + 40, phase='complete',
+            cleanup=FunctionListCleanup(200, phase='complete')))
     runtime.worker_entry_states, runtime.worker_batch_states = {task: entry}, {task: batch}
     row = dict(task=task, _kind='secondary', state='parked_at_BD4B60', handle=50,
         context=300, _source_chain=(300, task), source_frame=100, resident_rva=0xBD4B60,

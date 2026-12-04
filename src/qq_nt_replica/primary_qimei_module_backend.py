@@ -327,35 +327,41 @@ class OwnQimeiModuleBackend:
                     raise
                 primary_error.add_note("worker IO cleanup also failed: " + repr(cleanup))
 
-    def _fill(self, app, out, dependencies):
-        with app.settings._lock:
-            return self._fill_locked(app, out, dependencies)
-
-    def _fill_locked(self, app, out, dependencies):
+    def _fill(self, app, out, io):
         if type(out) is not bytearray or len(out) != 70:
             raise QimeiRequestBoundary('b requires existing 70-byte output backing')
-        for flag, offset, length, store in ((0, 0, 36, self.startup.main),
-                                           (12, 37, 32, self.startup.identity1)):
-            if app.settings.flag(flag, **dependencies):
-                value = store.get(1).split(b'\0', 1)[0]
-                if offset and not value:
-                    raise QimeiRequestBoundary('empty AUX690A5 remains outside fresh supported domain')
-                value = value[:length]
-                out[offset:offset + len(value) + 1] = value + b'\0'
+        with app.settings._lock:
+            values = tuple((offset, length, store.get(1).split(b'\0', 1)[0])
+                for flag, offset, length, store in ((0, 0, 36, self.startup.main),
+                                                   (12, 37, 32, self.startup.identity1))
+                if app.settings.flag(flag, **io.settings_dependencies))
+        # Keep one flag/store snapshot, but never take globals under settings:
+        # the background model producer takes these locks in the other order.
+        for offset, length, value in values:
+            if offset and not value:
+                value = self.pipeline.material_producer.globals.config(io=io).split(b'\0', 1)[0]
+            value = value[:length]
+            out[offset:offset + len(value) + 1] = value + b'\0'
         return out
 
     def query(self, appid, out70):
         self._check(creator=True)
+        if type(out70) is not bytearray or len(out70) != 70:
+            raise QimeiRequestBoundary('b requires existing 70-byte output backing')
         app = self.applications.get(appid)
         if app is None or not app.initialized:
             raise QimeiRequestBoundary('query requires normally initialized canonical application')
+        local = bytearray(70)
         with app.lock:
-            self._fill(app, out70, self.creator_io.settings_dependencies)
+            self._fill(app, local, self.creator_io)
+        if not local[0]:
+            return 1
+        out70[:] = local
         return 0
 
     def _notify(self, app, io):
         with app.lock:
-            self._fill(app, app.buffer, io.settings_dependencies)
+            self._fill(app, app.buffer, io)
             if not app.buffer[0]:
                 return
             for index, pointer in enumerate(app.callbacks):

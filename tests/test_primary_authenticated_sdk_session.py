@@ -654,13 +654,19 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         snapshot._record,snapshot._node,snapshot._receiver=100,200,300
         snapshot._domain='MODEL-device'
         snapshot._producer,snapshot._epoch,snapshot._service=object(),object(),object()
-        item=SimpleNamespace(snapshot=snapshot,completion_attempted=False)
+        item=SimpleNamespace(snapshot=snapshot,started=False,completion_attempted=False)
         class Resource:
             def __init__(self,name): self.name=name
             def close(self): order.append(self.name+'.close')
         owner=SimpleNamespace(signer=signer,own_business_identity=Mock(side_effect=lambda:
             (_String.read(runtime,config+8).value(),machine if cached_machine is None else cached_machine)))
         snapshot.validate=lambda actual:snapshot if actual is owner else None
+        def pending(sequence,domain='online',command=command):
+            other=SimpleNamespace(**vars(snapshot))
+            other.sdk_sequence,other._domain,other.command=sequence,domain,command
+            other.validate=lambda actual:other if actual is owner else None
+            return SimpleNamespace(snapshot=other,started=False,completion_attempted=False)
+        opened['pending']=pending
         def close_owner():
             order.append('owner.close')
             if owner_close_error: raise owner_close_error
@@ -671,7 +677,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             if confirm_updates:
                 install_string(config+0x108,route)
                 install_string(config+8,route)
-            if refresh: opened['normal']._queue.append(item)
+            if refresh: opened['normal']._queue.append(pending(snapshot.sdk_sequence+1))
+            if 'on_confirm' in opened:opened['on_confirm'](opened['normal'])
         owner.confirm_uin=confirm
         owner.drain=lambda **kw:order.append('drain')
         owner.device_refresh_is_async=lambda:True
@@ -681,6 +688,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         owner.request_device_refresh=lambda:(_ for _ in ()).throw(AssertionError('wrong producer'))
         def sign(c,b):
             order.append('proof.sign')
+            if 'on_sign' in opened:opened['on_sign'](opened['normal'])
             cache=signer.response_cache.value
             sha=lambda x:hashlib.sha256(x).hexdigest()
             token=b'MODEL caller-context distinct from command'
@@ -694,17 +702,28 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             True,not mode1,True if not mode1 else None,True,verified,True,True,True,True,operation_completed=True)
         class Normal(Resource):
             def __init__(self,**kw):
+                import threading
                 super().__init__('normal');self.kw=kw;self.binding=object()
+                self._lock=threading.RLock()
                 self.construction_setup=lambda owner:order.append('normal.setup')
                 self._queue=[item] if existing else [];opened['normal']=self
             @property
             def unsettled_count(self):return len(self._queue)
             def step_once(self,**kw):
                 order.append(('step',kw))
+                actual=self._queue[0]
+                actual.started=True
+                if 'on_step' in opened:opened['on_step'](self,actual)
                 if failure:raise failure
-                item.completion_attempted=True;self._queue.pop(0)
+                actual.completion_attempted=True;self._queue.pop(0)
                 signer._request_completion_serial+=1
-                signer._last_request_completion=replace(receipt,serial=signer._request_completion_serial)
+                actual_mode=actual.snapshot.command in (_TYPE1_COMMANDS[0],_COMMANDS[1])
+                response_fields=dict(verification_performed=not actual_mode,
+                    material_accepted=None if actual_mode else True)
+                response_fields.update(opened.get('receipt_fields',{}).get(actual.snapshot.sdk_sequence,{}))
+                signer._last_request_completion=replace(receipt,serial=signer._request_completion_serial,
+                    sequence=actual.snapshot.sdk_sequence,**response_fields)
+                if 'after_step' in opened:opened['after_step'](self,actual)
                 return 'dispatched'
         class Carrier(Resource):
             def __init__(self,*a,**kw):super().__init__('carrier');opened['carrier_kwargs']=kw
@@ -765,6 +784,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 self.assertEqual(kw['inputs'].second,b'{"GUID":"'+phase._machine+b'"}')
                 self.assertEqual((kw['inputs'].first,kw['inputs'].third,kw['inputs'].option),(b'',b'',1))
                 self.assertEqual(kw['qimei_worker_bridge_path'],'MODELqimei')
+                self.assertIs(kw['wait_for_material'],False)
                 self.assertIs(kw['current_epoch'](owner.signer.runtime),kw['epoch'])
                 self.assertIs(opened['owner_kwargs']['allow_qqprotect_registry'],True)
                 self.assertFalse(phase.diagnostics['configuration_change_covered'])
@@ -970,6 +990,198 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             for row in order:
                 if isinstance(row,tuple) and row[0]=='step':self.assertNotIn('type1_request',row[1])
             phase.close()
+
+    def test_refresh_batch_keeps_fifo_and_distinct_original_items(self):
+        from qq_nt_replica.primary_source_cold12 import _TYPE1_COMMANDS,_COMMANDS
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            first=opened['pending'](81,'online',_TYPE1_COMMANDS[1])
+            second=opened['pending'](82,'heartbeat',_COMMANDS[0])
+            opened['on_confirm']=lambda normal:normal._queue.extend((first,second))
+            completed=[]
+            def after(normal,actual):
+                completed.append(actual)
+                if actual is first:self.assertIs(normal._queue[0],second)
+            opened['after_step']=after
+            phase.run()
+            self.assertEqual([id(x) for x in completed],[id(item),id(first),id(second)])
+            batch=phase.diagnostics['refresh_batch']
+            self.assertEqual((batch['count'],batch['status'],batch['remaining_pending']),(2,'completed',0))
+            self.assertEqual([row['sdk_sequence'] for row in batch['items']],[81,82])
+            self.assertEqual([row['domain'] for row in batch['items']],['online','heartbeat'])
+            for row in batch['items']:
+                self.assertTrue(all(row[name] for name in ('started','completion_attempted','head_matches',
+                    'snapshot_matches','binding_validated','completion_verified','installation_verified','next_sign_consumed')))
+            steps=[row[1] for row in order if isinstance(row,tuple) and row[0]=='step']
+            self.assertIs(steps[1]['type1_request'],pair[0])
+            self.assertNotIn('type1_request',steps[2])
+            self.assertEqual(order.count('proof.sign'),3)
+            phase.close()
+
+    def test_refresh_batch_failure_never_retries_or_drops_tail(self):
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            pending=[opened['pending'](n) for n in (81,82,83)]
+            opened['on_confirm']=lambda normal:normal._queue.extend(pending)
+            sent=[]
+            failure=RuntimeError('MODEL uncertain second completion')
+            def step(normal,actual):
+                sent.append(actual.snapshot.sdk_sequence)
+                if actual is pending[1]:
+                    actual.completion_attempted=True
+                    raise failure
+            opened['on_step']=step
+            with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,failure)
+            self.assertEqual(sent,[item.snapshot.sdk_sequence,81,82])
+            self.assertEqual([id(x) for x in opened['normal']._queue],[id(pending[1]),id(pending[2])])
+            batch=phase.diagnostics['refresh_batch']
+            self.assertEqual((batch['status'],batch['remaining_pending']),('failed',2))
+            self.assertFalse(batch['items'][1]['completion_verified'])
+            self.assertFalse(batch['items'][2]['started'])
+            self.assertEqual(phase.diagnostic_stage,'fresh_normal_refresh_exchange')
+            phase.close()
+
+    def test_refresh_without_install_does_not_borrow_bootstrap_receipt(self):
+        from qq_nt_replica.primary_source_cold12 import _COMMANDS
+        cases=(('empty_response',_COMMANDS[0],dict(wire_nonempty=False,decryption_authenticated=None,
+                    business_parsed=None)),
+               ('mode1_no_update',_COMMANDS[1],dict(decryption_authenticated=True,business_parsed=None)),
+               ('no_update',_COMMANDS[0],dict(decryption_authenticated=None,business_parsed=None)))
+        for classification,command,fields in cases:
+            with self.subTest(classification=classification), self.fixture() as (phase,owner,opened,order,pair,item):
+                update=opened['pending'](81,command=command)
+                opened['on_confirm']=lambda normal:normal._queue.append(update)
+                response_fields=dict(verification_performed=False,material_accepted=None,
+                    cache_timestamp_written=False,cache_value_touched=False,cache_bound_touched=False,
+                    cache_nonempty=None)
+                response_fields.update(fields)
+                opened['receipt_fields']={81:response_fields}
+                result=phase.run()
+                self.assertTrue(result.verified_install and result.next_sign_consumed)  # bootstrap scope
+                row=phase.diagnostics['refresh_batch']['items'][0]
+                self.assertEqual(row['classification'],classification)
+                self.assertEqual(row['receipt_serial'],2)
+                self.assertTrue(row['completion_verified'])
+                self.assertFalse(row['installation_verified'])
+                self.assertFalse(row['next_sign_consumed'])
+                self.assertEqual(order.count('proof.sign'),1)
+                phase.close()
+
+    def test_refresh_new_tail_is_retained_without_expanding_batch(self):
+        for append_at in ('step','proof','drain'):
+            with self.subTest(append_at=append_at), self.fixture(refresh=True) as (phase,owner,opened,order,pair,item):
+                tail=opened['pending'](99,'heartbeat')
+                if append_at=='step':
+                    opened['after_step']=lambda normal,actual:normal._queue.append(tail) if actual is not item else None
+                elif append_at=='proof':
+                    def sign(normal):
+                        if owner.signer._request_completion_serial==2:normal._queue.append(tail)
+                    opened['on_sign']=sign
+                else:
+                    def drain(**kw):
+                        order.append('drain')
+                        if owner.signer._request_completion_serial==2:opened['normal']._queue.append(tail)
+                    owner.drain=drain
+                with self.assertRaisesRegex(subject.AuthenticatedSessionError,'REFRESH_REMAINS_PENDING'):phase.run()
+                batch=phase.diagnostics['refresh_batch']
+                self.assertEqual((batch['count'],batch['remaining_pending']),(1,1))
+                self.assertEqual(owner.signer._request_completion_serial,2)
+                self.assertIs(opened['normal']._queue[0],tail)
+                self.assertFalse(tail.started or tail.completion_attempted)
+                phase.close()
+
+    def test_refresh_snapshot_guards_and_uncertain_completion_refuse_send(self):
+        for problem in ('owner','epoch','runtime','started','completion','head','snapshot'):
+            with self.subTest(problem=problem), self.fixture() as (phase,owner,opened,order,pair,item):
+                first,second=(opened['pending'](n) for n in (81,82))
+                opened['on_confirm']=lambda normal:normal._queue.extend((first,second))
+                if problem in ('owner','epoch'):
+                    def invalid(actual):raise ValueError('MODEL '+problem+' changed')
+                    first.snapshot.validate=invalid
+                elif problem=='runtime':first.snapshot._runtime=object()
+                elif problem=='started':first.started=True
+                elif problem=='completion':first.completion_attempted=True
+                else:
+                    record=phase._record
+                    def changed(event,**fields):
+                        if event=='batch' and fields['status']=='running':
+                            if problem=='head':opened['normal']._queue.reverse()
+                            else:first.snapshot=opened['pending'](88).snapshot
+                        record(event,**fields)
+                    phase._record=changed
+                with self.assertRaises((subject.AuthenticatedSessionError,ValueError)):phase.run()
+                self.assertEqual(sum(isinstance(row,tuple) and row[0]=='step' for row in order),1)
+                self.assertEqual(len(opened['normal']._queue),2)
+                self.assertFalse(phase.diagnostics['refresh_batch']['items'][0]['completion_verified'])
+                phase.close()
+
+    def test_refresh_receipt_must_bind_current_completed_item(self):
+        from dataclasses import replace
+        cases=(dict(sequence=700),dict(serial=1),dict(operation_completed=False),dict(pending_consumed=False),
+               dict(failure_type='MODELFailure'),dict(observation_failure_type='MODELObservation'))
+        for fields in cases:
+            with self.subTest(fields=fields), self.fixture(refresh=True) as (phase,owner,opened,order,pair,item):
+                def corrupt(normal,actual):
+                    if actual is not item:
+                        owner.signer._last_request_completion=replace(owner.signer._last_request_completion,**fields)
+                opened['after_step']=corrupt
+                with self.assertRaisesRegex(subject.AuthenticatedSessionError,'COMPLETION_NOT_VERIFIED'):phase.run()
+                self.assertFalse(phase.diagnostics['refresh_batch']['items'][0]['installation_verified'])
+                self.assertEqual(order.count('proof.sign'),1)
+                phase.close()
+
+    def test_refresh_completion_must_remove_original_item(self):
+        with self.fixture(refresh=True) as (phase,owner,opened,order,pair,item):
+            def retained(normal,actual):
+                if actual is not item:normal._queue.insert(0,actual)
+            opened['after_step']=retained
+            with self.assertRaisesRegex(subject.AuthenticatedSessionError,'COMPLETION_NOT_VERIFIED'):phase.run()
+            self.assertEqual(len(opened['normal']._queue),1)
+            self.assertTrue(opened['normal']._queue[0].completion_attempted)
+            self.assertEqual(order.count('proof.sign'),1)
+            phase.close()
+
+    def test_refresh_item_metadata_is_private_and_capture_failure_keeps_original(self):
+        with self.fixture(refresh=True) as (phase,owner,opened,order,pair,item):
+            rows=[]
+            phase._capture=SimpleNamespace(available=True,record=lambda event,**fields:rows.append((event,fields)))
+            phase.run()
+            row=next(fields for event,fields in rows if event=='fresh_normal.batch_item')
+            self.assertEqual((row['phase'],row['count'],row['sdk_sequence']),('refresh',1,item.snapshot.sdk_sequence+1))
+            self.assertTrue(row['binding_validated'] and row['completion_verified'])
+            self.assertFalse(any('identity' in name or name in ('body','key','owner','runtime','epoch') for name in row))
+            phase.close()
+        with self.fixture(refresh=True) as (phase,owner,opened,order,pair,item):
+            original=RuntimeError('MODEL refresh completion uncertain')
+            capture_error=RuntimeError('MODEL batch capture failed')
+            def step(normal,actual):
+                if actual is not item:raise original
+            def record(event,**fields):
+                if event=='fresh_normal.batch_item' or event=='fresh_normal.batch' and fields['status']=='failed':
+                    raise capture_error
+            opened['on_step']=step
+            phase._capture=SimpleNamespace(available=True,record=record)
+            with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,original)
+            self.assertIs(original.fresh_normal_capture_failure,capture_error)
+            self.assertEqual(len(opened['normal']._queue),1)
+            phase.close()
+
+    def test_refresh_rejected_response_and_partial_update_remain_failures(self):
+        for fields in (dict(transport_success=False),dict(decryption_authenticated=False),
+                       dict(business_success=False),dict(material_accepted=False),
+                       dict(business_parsed=False),dict(cache_bound_touched=False)):
+            with self.subTest(fields=fields), self.fixture(a2=False,mode1=False,refresh=True) as (phase,owner,opened,order,pair,item):
+                opened['receipt_fields']={item.snapshot.sdk_sequence+1:fields}
+                with self.assertRaisesRegex(subject.AuthenticatedSessionError,'REFRESH_(RESPONSE_REJECTED|INSTALL_NOT_VERIFIED)'):
+                    phase.run()
+                self.assertEqual(order.count('proof.sign'),1)
+                batch=phase.diagnostics['refresh_batch']
+                self.assertEqual(batch['status'],'failed')
+                self.assertTrue(batch['items'][0]['completion_verified'])
+                self.assertFalse(batch['items'][0]['next_sign_consumed'])
+                if fields==dict(cache_bound_touched=False):
+                    self.assertEqual(batch['items'][0]['classification'],'cache_update_unverified')
+                phase.close()
 
     def test_fresh_qimei_root_and_request_budget_do_not_fallback(self):
         with self.fixture() as (phase,owner,opened,order,pair,item):

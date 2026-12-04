@@ -1,4 +1,4 @@
-"""Opt-in Own Windows Qimei acquisition before the SDK's first configuration copy."""
+"""Opt-in Own Windows Qimei initialization for the SDK's first configuration copy."""
 import math
 from pathlib import Path
 import threading
@@ -98,9 +98,9 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
         qimei_root, uin, machine_id, inputs, epoch, current_epoch, permit,
         physical_namespace, schedule_namespace, default_counter_owner,
         convert_ansi, crt_initial_state, sign_enabled, readiness_timeout, receiver_setup=None,
-        provenance_observer=None,
+        provenance_observer=None, wait_for_material=True,
         **signer_options):
-    """Return the original WindowsSigner with live Own Qimei in its first SDK copy.
+    """Return the original WindowsSigner with Own Qimei metadata in its first SDK copy.
 
     Calling this explicitly authorizes the existing Own Qimei worker/IO path,
     including WinInet and writes beneath qimei_root. It never loads Tencent's
@@ -111,6 +111,9 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
     The caller supplies the Own epoch accessors, namespaces and counter naming tag.
     receiver_setup, when provided, runs once on that owner before Qimei setup.
     provenance_observer is borrowed and forwarded to the Qimei IO factory.
+    wait_for_material defaults to the acquisition barrier. False preserves the
+    Source initialize/get sequence: the first metadata may contain an empty Qimei,
+    and accepted background tasks remain owned until close.
     Close the returned owner (or use its context manager) on the creator thread.
     """
     if receiver_setup is not None and not callable(receiver_setup):
@@ -129,7 +132,8 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
         raise InputError('SDK and Qimei worker bridges require different DLL loading paths')
     if (not isinstance(inputs, QimeiApplicationInputs) or epoch is None
             or not callable(current_epoch) or not callable(permit) or not callable(convert_ansi)
-            or type(sign_enabled) is not bool or type(crt_initial_state) is not int
+            or type(sign_enabled) is not bool or type(wait_for_material) is not bool
+            or type(crt_initial_state) is not int
             or type(readiness_timeout) not in (int, float)
             or not math.isfinite(readiness_timeout) or readiness_timeout <= 0):
         raise InputError('Own Qimei composition requires explicit application, epoch and bounded readiness inputs')
@@ -192,7 +196,8 @@ def open_windows_qimei_signer(*, bridge_path, worker_bridge_path, qimei_worker_b
             default_counter_owner=default_counter_owner)
         if getter.initialize(module, inputs) != 0:
             raise QimeiRequestBoundary('Own Qimei module did not initialize normally')
-        _wait_for_material(module, inputs, getter, readiness_timeout)
+        if wait_for_material:
+            _wait_for_material(module, inputs, getter, readiness_timeout)
 
     return open_windows_signer(bridge_path=bridge_path, worker_bridge_path=worker_bridge_path,
         storage_root=storage_root, host_profile_string=BUSINESS_QUA, primary_backend='direct',

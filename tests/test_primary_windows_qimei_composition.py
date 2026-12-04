@@ -46,8 +46,12 @@ def test_material_wait_does_not_treat_initialize_return_as_ready(missing):
     assert failed.value.exceptions[0] is task.errors[0]
 
 
-@pytest.mark.parametrize('receiver_mode', ['none', 'setup', 'failure'])
-def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_path, receiver_mode):
+@pytest.mark.parametrize('receiver_mode,wait_for_material,query_fails', [
+    ('none', True, False), ('setup', True, False), ('failure', True, False),
+    ('none', False, False), ('setup', False, False), ('failure', False, False),
+    ('setup', False, True)])
+def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_path,
+        receiver_mode, wait_for_material, query_fails):
     events = []
     runtime, epoch = object(), object()
     codec = composition.QimeiCacheCodec()
@@ -56,6 +60,7 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
     settings = NS(_lock=nullcontext(), flag=lambda *a, **k: 1)
     sdk = NS(get=lambda appid: object())
     values = {'main': b''}
+    background_failure, getter_failure = OSError('background request failed'), ValueError('getter failed')
     observer = None if receiver_mode == 'none' else Mock()
     startup = NS(main=NS(get=lambda i: values['main']), identity1=NS(get=lambda i: b'aux'))
     monkeypatch.setattr(composition.StartupState, 'cold', lambda: startup)
@@ -91,6 +96,7 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
             assert kwargs['bridge'] is bridge
             assert kwargs['default_counter_owner'] == b'caller-counter'
             self.runtime = r
+            self.tasks = [] if wait_for_material else [NS(errors=[background_failure])]
         def initialize(self, actual):
             assert actual is inputs
             events.append('initialize')
@@ -98,13 +104,17 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
         def _check(self, **kw): pass
         def query(self, appid, out):
             assert appid == inputs.appid
+            if query_fails: raise getter_failure
             out[:len(values['main'])] = values['main']
-        def close(self): events.append('qimei-close')
+        def close(self):
+            if not wait_for_material: assert self.tasks[0].errors == [background_failure]
+            events.append('qimei-close')
     # Patch the local type check too; MODEL does not create a production issuer.
     from qq_nt_replica import primary_qimei_module_backend
     monkeypatch.setattr(primary_qimei_module_backend, 'OwnQimeiModuleBackend', Module)
     monkeypatch.setattr(composition, 'OwnQimeiModuleBackend', Module)
     def wait(module, actual, getter, timeout):
+        assert wait_for_material
         assert getter.status == 'INITIALIZED' and actual is inputs
         assert not values['main']
         events.append('acquire')
@@ -134,9 +144,14 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
                 raise
             pytest.fail('receiver failure swallowed')
         kwargs['construction_setup'](owner)
-        metadata = business_metadata(**kwargs['own_business_config'])
+        try:
+            metadata = business_metadata(**kwargs['own_business_config'])
+        except ValueError as error:
+            assert query_fails and error is getter_failure
+            kwargs['construction_cleanup']()
+            raise
         events.append('first-copy')
-        assert metadata.field_08 == b'new-qimei'
+        assert metadata.field_08 == (b'new-qimei' if wait_for_material else b'')
         kwargs['construction_cleanup']()
         return owner
     monkeypatch.setattr(composition, 'open_windows_signer', open_model)
@@ -151,15 +166,20 @@ def test_assembly_uses_same_runtime_inputs_and_first_metadata(monkeypatch, tmp_p
         convert_ansi=lambda b: b, crt_initial_state=1, sign_enabled=True,
         readiness_timeout=1, request_transport=binding,
         receiver_setup=None if receiver_mode == 'none' else receiver,
-        provenance_observer=observer)
+        provenance_observer=observer, **({} if wait_for_material else dict(wait_for_material=False)))
     if receiver_mode == 'failure':
         with pytest.raises(ValueError) as caught:
             invoke()
         assert caught.value is failure
         assert events == ['receiver']
+    elif query_fails:
+        with pytest.raises(ValueError) as caught: invoke()
+        assert caught.value is getter_failure
+        assert events == ['receiver', 'initialize', 'qimei-close']
     else:
         assert invoke() is owner
-        assert events == ([] if receiver_mode == 'none' else ['receiver']) + ['initialize', 'acquire', 'first-copy', 'qimei-close']
+        assert events == ([] if receiver_mode == 'none' else ['receiver']) + ['initialize'] + (
+            ['acquire'] if wait_for_material else []) + ['first-copy', 'qimei-close']
     bridge.close.assert_not_called()  # Backend alone owns its dedicated bridge.
 
 
@@ -378,7 +398,7 @@ def test_cleanup_failure_retains_backing_once_and_legacy_none(monkeypatch):
             assert sum(row['stage'] == 'construction_setup_owned' for row in owner._cleanup_outcomes) == int(enabled)
 
 
-def test_pair_validation_and_existing_empty_runtime_aux_rejections(monkeypatch):
+def test_pair_validation_and_empty_aux_producer_failure(monkeypatch):
     from qq_nt_replica.errors import InputError
     from qq_nt_replica.primary_vm import PrimarySemanticUnavailable
     from qq_nt_replica.primary_qimei_getter import QimeiGetterOwner
@@ -407,8 +427,13 @@ def test_pair_validation_and_existing_empty_runtime_aux_rejections(monkeypatch):
     module.applications = {b'app': app}
     module.creator_io = NS(settings_dependencies={})
     module.startup = NS(main=NS(get=lambda i: b'main'), identity1=NS(get=lambda i: b''))
-    with pytest.raises(QimeiRequestBoundary, match='empty AUX690A5'):
-        module.query(b'app', bytearray(70))
+    failure = QimeiRequestBoundary('actual AUX producer failed')
+    def config(*, io):
+        assert io is module.creator_io
+        raise failure
+    module.pipeline.material_producer = NS(globals=NS(config=config))
+    with pytest.raises(QimeiRequestBoundary) as caught: module.query(b'app', bytearray(70))
+    assert caught.value is failure
     with pytest.raises(PrimarySemanticUnavailable):
         QimeiGetterOwner().initialize(None, None)
 
