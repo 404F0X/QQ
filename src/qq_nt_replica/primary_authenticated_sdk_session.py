@@ -545,10 +545,11 @@ class FreshNormalSdkSession:
     Construct only after the login runner has closed its Owner and activation.
     Admission/projection is not authentication, freshness or cross-build proof.
     The caller owns the borrowed capture and login material; this phase owns its
-    new Normal carrier, Source Owner, encoder and Windows inputs.
+    Normal carrier view, Source Owner, encoder and Windows inputs. An injected
+    carrier keeps physical connection ownership with its caller.
     """
     def __init__(self, material, profile, *, bridge_path, worker_bridge_path, qimei_worker_bridge_path,
-                 storage_root, loader_profile, connector, deadline, connection_index, capture=None):
+                 storage_root, loader_profile, connector=None, deadline, connection_index, capture=None, carrier=None):
         self.diagnostic_stage = 'fresh_normal_admission'
         self._state, self._close_failure = 'new', None
         self._normal = self._owner = self._encoder = self._inputs = self._carrier = self._runtime = None
@@ -560,7 +561,10 @@ class FreshNormalSdkSession:
         self._uin = material.uin
         self._route = str(self._uin).encode('ascii')
         self._request, self._reply = normal_type1_inputs(material, profile, reply_routing=self._route)
-        if (not callable(connector) or type(deadline) not in (int,float) or
+        if ((carrier is None and not callable(connector) or carrier is not None and
+                (connector is not None or any(not callable(getattr(carrier,name,None))
+                                              for name in ('start','exchange','close')))) or
+                type(deadline) not in (int,float) or
                 not math.isfinite(deadline) or deadline <= time.monotonic() or
                 type(connection_index) is not int or not 0 <= connection_index < 1 << 32 or
                 capture is not None and not callable(getattr(capture,'record',None))):
@@ -572,6 +576,7 @@ class FreshNormalSdkSession:
         self._appid = profile.sub_app_id
         self._paths = bridge_path, worker_bridge_path, qimei_worker_bridge_path, storage_root, loader_profile
         self._connector, self._deadline, self._index, self._capture = connector, deadline, connection_index, capture
+        self._carrier = carrier
         self.diagnostics = dict(profile='auth51728/source52230-normal-experimental',
                                 configuration_change_covered=False, verified_install=False, next_sign_consumed=False)
 
@@ -698,8 +703,9 @@ class FreshNormalSdkSession:
             self._encoder=SourceCold12Encoder(self._inputs,routing_number=0,own_inputs=False)
             options=fresh_options(self._machine,appid_override=self._appid,
                                   env_setting=DisabledEnvironment(),appid_service=None)
-            self._carrier=SsoFrameCarrier(self._connect,routing_number=0,
-                connection_index=self._index,deadline=self._deadline,clock=time.monotonic)
+            if self._carrier is None:
+                self._carrier=SsoFrameCarrier(self._connect,routing_number=0,
+                    connection_index=self._index,deadline=self._deadline,clock=time.monotonic)
             self._normal=NormalSdkTransport(image_base=0x180000000,receiver_context=0,
                 encoder=self._encoder,options=options,carrier=self._carrier)
             self.diagnostic_stage='fresh_normal_owner'

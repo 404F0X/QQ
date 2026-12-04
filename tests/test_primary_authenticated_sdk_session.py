@@ -616,7 +616,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
     @contextmanager
     def fixture(self, *, a2=True, existing=True, failure=None, owner_close_error=None,
                 verified=True, mode1=True, owner_factory_error=None, configured_uin=None,
-                cached_machine=None, sdk_machine=None, refresh=False, confirm_updates=True):
+                cached_machine=None, sdk_machine=None, refresh=False, confirm_updates=True, carrier=None):
         from contextlib import ExitStack
         from dataclasses import replace
         from qq_nt_replica.primary_source_cold12 import (SourceType1StoredPeer,
@@ -707,6 +707,9 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 self._lock=threading.RLock()
                 self.construction_setup=lambda owner:order.append('normal.setup')
                 self._queue=[item] if existing else [];opened['normal']=self
+            def close(self):
+                super().close()
+                if carrier is not None:self.kw['carrier'].close()
             @property
             def unsettled_count(self):return len(self._queue)
             def step_once(self,**kw):
@@ -755,10 +758,26 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             for value in patches:stack.enter_context(value)
             storage=Path(stack.enter_context(tempfile.TemporaryDirectory()))/'sdk'
             phase=subject.FreshNormalSdkSession(material,profile,bridge_path='MODELbridge',worker_bridge_path='MODELworker',
-                qimei_worker_bridge_path='MODELqimei',storage_root=storage,loader_profile='MODEL',connector=Mock(side_effect=AssertionError('network forbidden')),
-                deadline=time.monotonic()+60,connection_index=7)
+                qimei_worker_bridge_path='MODELqimei',storage_root=storage,loader_profile='MODEL',
+                connector=None if carrier is not None else Mock(side_effect=AssertionError('network forbidden')),
+                deadline=time.monotonic()+60,connection_index=7,carrier=carrier)
             self.assertEqual(order,[])  # construction is pure admission
             yield phase,owner,opened,order,pair,item
+
+    def test_injected_carrier_reuses_normal_without_constructing_connection(self):
+        carrier=Mock(spec=('start','exchange','close'))
+        with self.fixture(carrier=carrier) as (phase,owner,opened,order,pair,item):
+            phase.run()
+            self.assertIs(opened['normal'].kw['carrier'],carrier)
+            self.assertNotIn('carrier_kwargs',opened)
+            carrier.start.assert_called_once_with()
+            phase.close()
+            carrier.close.assert_called_once_with()
+            with self.assertRaises(subject.AuthenticatedSessionError):
+                subject.FreshNormalSdkSession(SimpleNamespace(uin=123),SimpleNamespace(sub_app_id=1),
+                    bridge_path='b',worker_bridge_path='w',qimei_worker_bridge_path='q',storage_root='s',
+                    loader_profile='model',connector=lambda **kw:None,carrier=carrier,
+                    deadline=time.monotonic()+60,connection_index=7)
 
     def test_same_pending_binding_account_and_close_order(self):
         for a2,existing,mode1 in ((True,True,True),(True,True,False),(False,True,False)):
@@ -1265,3 +1284,239 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 subject.FreshNormalSdkSession(object(),object(),bridge_path='',worker_bridge_path='',qimei_worker_bridge_path='',storage_root='',
                     loader_profile='',connector=lambda **kw:None,deadline=time.monotonic()+60,connection_index=0)
             owner.assert_not_called()
+
+
+class ResidentComposition(unittest.TestCase):
+    """Real C lifecycle and L exchange; synthetic login, cores, socket and SDK work."""
+    LOGIN = Path('G:/Hackergame/.codex-workflow/reports/pmhq-analysis-20261010/replica-primary-sign-core-20261019/main96-independent-qr-resident-login-20261119')
+
+    @contextmanager
+    def composition(self, *, exchanges=9, inflight=False, login_error=None,
+                    login_close_error=None, sdk_error=None, sdk_close_error=None, raw_close_error=None):
+        from contextlib import ExitStack
+        from types import ModuleType
+        order=[]; state=dict(order=order,raw=None,cores=[],kwargs=None,notices=[],records=[])
+        material,profile=object(),object()
+        def module(name,**values):
+            value=ModuleType(name);value.__dict__.update(values);return value
+        class QrError(RuntimeError):
+            code='QR_SSO_CORRELATION'
+        class ResidentError(RuntimeError):pass
+        class Policy:
+            def __init__(self,deadline):self.deadline=deadline;self.clock=time.monotonic
+            def operation(self,name,timeout,call):return call()
+        def heartbeat(frame,*,sequence):
+            if frame!=b'heartbeat':raise QrError()
+            state['heartbeat_seen']=True
+        class Wire:
+            def __init__(self,**kwargs):
+                self._buffer=bytearray(b'retained');self._heartbeat_pending=True;self._heartbeat_sequence=1
+                self._status=dict(closed=False,close_attempted=False,close_unknown=False)
+                self.responses=[b'heartbeat',b'\0\0\0\x08REPL',b'\0\0\0\x08REPL']
+                self.sent=[];self.close_calls=0
+            def connect(self,**kwargs):order.append('connect')
+            def startup(self,*args,**kwargs):order.append('startup')
+            def _send(self,frame,deadline,stage):self.sent.append((frame,deadline));order.append('send')
+            def _receive(self,deadline,stage):return self.responses.pop(0)
+            def close(self):
+                self.close_calls+=1;self._status['close_attempted']=True;order.append('raw.close')
+                if raw_close_error is not None:
+                    self._status['close_unknown']=True;raise raw_close_error
+                self._status['closed']=True
+            def status(self):return dict(self._status)
+        class Guard:
+            def begin_startup(self):order.append('guard.begin')
+            def stop(self):order.append('guard.stop')
+            def audit(self,event,args):raise PermissionError('MODEL_NEW_NETWORK_DENIED')
+            def resolve(self,*args):raise AssertionError('MODEL_DNS_FORBIDDEN')
+            def socket(self,*args):raise AssertionError('MODEL_SOCKET_FORBIDDEN')
+        class Owner:
+            def confirm_uin(self,*args):raise AssertionError('MODEL_CONFIRM_NOT_EXPECTED')
+            def close(self):
+                order.append('login.owner.close')
+                if login_close_error is not None:raise login_close_error
+        owner=Owner()
+        signer=SimpleNamespace(close_observer=lambda:order.append('login.observer.close'))
+        class Core:
+            def __init__(self,name):self.name=name;self.active=False;self.binding={};state['cores'].append(self)
+            def activate(self):
+                core=self
+                class Activation:
+                    def __enter__(activation):
+                        if any(n=='qq_nt_replica' or n.startswith('qq_nt_replica.') for n in sys.modules):
+                            raise AssertionError('MODEL_CORE_NAMESPACE_OVERLAP')
+                        order.append(core.name+'.activate');core.active=True
+                        activation.patch=patch.dict(sys.modules,login_modules if core.name=='login' else sdk_modules)
+                        activation.patch.start();core.activation=activation;return core
+                    def __exit__(activation,*exc):
+                        if core.active:
+                            order.append(core.name+'.exit');activation.patch.stop();core.active=False
+                return Activation()
+            def close(self):
+                if self.active:raise AssertionError('MODEL_CORE_CLOSED_ACTIVE')
+                order.append(self.name+'.core.close')
+        class Sdk:
+            diagnostic_stage='sdk_refresh'
+            def __init__(self,m,p,**kwargs):
+                if m is not material or p is not profile:raise AssertionError('MODEL_DTO_IDENTITY')
+                state['kwargs']=kwargs;self.carrier=kwargs['carrier']
+                if kwargs['connector'] is not None:raise AssertionError('MODEL_NEW_CONNECTOR')
+            def run(self):
+                order.append('sdk.run');self.carrier.start()
+                if sdk_error is not None:raise sdk_error
+                for _ in range(2):self.carrier.exchange(b'\0\0\0\x08SDK!')
+                return SimpleNamespace(profile='MODEL resident',verified_install=True,next_sign_consumed=True)
+            def close(self):
+                order.append('sdk.close');self.carrier.close()
+                if sdk_close_error is not None:raise sdk_close_error
+        login_modules={'qq_nt_replica':module('qq_nt_replica'),
+            'qq_nt_replica.primary_windows_signer':module('login.signer',open_windows_signer=lambda **kw:owner),
+            'qq_nt_replica.primary_windows_ownimage':module('login.image',OwnImageModuleSpec=SimpleNamespace(for_loader_profile=lambda _:object())),
+            'qq_nt_replica.primary_signature_result':module('login.result',PrimarySignatureResult=type('SyntheticResult',(),{}))}
+        sdk_modules={'qq_nt_replica':module('qq_nt_replica'),
+            'qq_nt_replica.primary_authenticated_sdk_session':module('sdk.session',AuthenticatedSdkSession=Sdk,FreshNormalSdkSession=Sdk)}
+        login_core=Core('login')
+        adapter=SimpleNamespace(load_core=lambda:login_core,
+            FreshIdentity=SimpleNamespace(create=lambda:SimpleNamespace(guid=bytes(16))),
+            plan_factory=lambda *a,**kw:SimpleNamespace(options={},queue=object()))
+        Q=SimpleNamespace(QrDevice=lambda *a:object(),EcdhKeys=SimpleNamespace(from_private_scalar=lambda _:object()),
+                          QrError=QrError,decode_startup_heartbeat=heartbeat)
+        G=SimpleNamespace(LoginContinuation=type('Continuation',(),{}))
+        W=SimpleNamespace(FiniteTcpTransport=Wire)
+        def resident_session(*args,transport,on_authenticated,notify,policy,**kwargs):
+            transport.connect(deadline=policy.deadline);transport.startup()
+            raw=transport.raw;state['raw']=raw;raw.exchanges=exchanges;raw.inflight=inflight
+            try:
+                on_authenticated(material,profile)
+                if login_error is not None:raise login_error
+            finally:
+                transport.close();notify('STATUS','ONLINE_OBSERVED_CONNECTION_CLOSED')
+            return dict(online_observed=True,online=False,state='ONLINE_OBSERVED_CONNECTION_CLOSED',connection_closed=True)
+        @contextmanager
+        def diagnostics(*args):yield
+        capture=SimpleNamespace(dto_types=set(),record=lambda label,**values:state['records'].append((label,values)),
+            configure=lambda *a:None,effective_parser=lambda *a:None,exception=lambda *a:None)
+        G.LoginContinuation.accept_ticket_exchange=lambda:None
+        with ExitStack() as stack:
+            # Model a fresh entry process; restore the test runner's imports afterward.
+            stack.enter_context(patch.dict(sys.modules))
+            for name in tuple(sys.modules):
+                if name=='qq_nt_replica' or name.startswith('qq_nt_replica.'):sys.modules.pop(name)
+            stack.enter_context(patch.dict(sys.modules,{'resident':module('resident',ResidentError=ResidentError,Policy=Policy)}))
+            envelope=runpy.run_path(str(self.LOGIN/'envelope.py'))
+            stack.enter_context(patch.dict(sys.modules,{
+                'envelope':module('envelope',Envelope=envelope['Envelope'],resident_transport=envelope['resident_transport']),
+                'mode1_binding':module('mode1_binding',checked=lambda pin:None,compose_mode1=lambda core:None),
+                'https_once':module('https_once',GetFaceOnce=lambda *a:object()),
+                'network_guard':module('network_guard',NetworkGuard=Guard),
+                'resident_core_composition':module('resident_core_composition',run_session=resident_session,login_diagnostics=diagnostics),
+                'public_events':module('public_events',exception_origin=lambda *a:None),
+                'core_result_r10':module('core_result_r10',CoreObservedSigner=lambda *a,**kw:signer),
+                'signature_core':module('signature_core',__file__=str(ROOT/'signature_core.py'),load_core=lambda:Core('sdk'))}))
+            stack.enter_context(patch.object(entry,'_checked_inputs',return_value={}))
+            stack.enter_context(patch.object(entry,'_load_login_components',return_value=(Q,object(),G,W,adapter)))
+            stack.enter_context(patch.object(entry,'_remember_glue_failure'))
+            stack.enter_context(patch.object(entry,'_RETAINED',[]))
+            stack.enter_context(patch.object(sys,'addaudithook'))
+            stack.enter_context(patch.object(entry.secrets,'randbelow',return_value=1))
+            state['new_connection']=stack.enter_context(patch.object(entry._NetworkDomain,'connect_sdk',side_effect=AssertionError('MODEL_NEW_CONNECTION')))
+            temp=Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            options=SimpleNamespace(timeout=600,sdk_timeout=60,qimei_worker_bridge=Path('q'),connection_index=1,
+                login_root=self.LOGIN,inputs=temp/'inputs.json',storage_root=temp/'storage',bridge=Path('b'),
+                worker_bridge=Path('w'),loader_profile='MODEL')
+            state['call']=lambda **kw:entry.run(options,lambda *a:state['notices'].append(a),local_capture=capture,**kw)
+            try:yield state
+            finally:
+                for core in reversed(state['cores']):
+                    if core.active:core.activation.__exit__(None,None,None)
+
+    def test_same_connection_after_login_cleanup_and_real_exchange_state(self):
+        with self.composition() as state:
+            result=state['call']()
+            self.assertTrue(result.verified_install)
+            raw=state['raw'];order=state['order'];kwargs=state['kwargs']
+            self.assertEqual(raw.exchanges,11)
+            self.assertTrue(state['heartbeat_seen'])
+            self.assertFalse(raw._heartbeat_pending)
+            self.assertEqual(raw._buffer,bytearray(b'retained'))
+            self.assertEqual(raw.sent,[(b'\0\0\0\x08SDK!',kwargs['deadline'])]*2)
+            self.assertEqual(order.count('connect'),1);self.assertEqual(order.count('startup'),1)
+            self.assertEqual(raw.close_calls,1);state['new_connection'].assert_not_called()
+            for first,second in zip(('login.observer.close','login.owner.close','login.exit','login.core.close',
+                                    'sdk.activate','sdk.run','sdk.close','sdk.exit','sdk.core.close','raw.close'),
+                                   ('login.owner.close','login.exit','login.core.close','sdk.activate','sdk.run',
+                                    'sdk.close','sdk.exit','sdk.core.close','raw.close','guard.stop')):
+                self.assertLess(order.index(first),order.index(second))
+            self.assertEqual(state['notices'],[('STATUS','ONLINE_OBSERVED_TRANSPORT_RETAINED')])
+            handoff=next(v for k,v in state['records'] if k=='normal.resident_login_handoff')
+            self.assertFalse(handoff['result']['connection_closed'])
+            self.assertFalse(handoff['result']['online'])
+            self.assertTrue(handoff['result']['transport_borrow_released'])
+            final=next(v for k,v in state['records'] if k=='normal.resident_transport_final')
+            self.assertTrue(final['status']['closed'])
+
+    def test_original_budget_and_inflight_failure_never_connect_elsewhere(self):
+        for exchanges,inflight in ((11,False),(9,True)):
+            with self.subTest(exchanges=exchanges,inflight=inflight),self.composition(exchanges=exchanges,inflight=inflight) as state:
+                with self.assertRaisesRegex(RuntimeError,'TRANSPORT_CAP_OR_INFLIGHT'):state['call']()
+                self.assertEqual(state['raw'].exchanges,exchanges)
+                self.assertEqual(state['raw'].sent,[])
+                self.assertEqual(state['raw'].close_calls,1)
+                state['new_connection'].assert_not_called()
+
+    def test_login_and_cleanup_failure_preserve_both_and_prevent_sdk(self):
+        original=RuntimeError('MODEL login failed');cleanup=RuntimeError('MODEL login owner close failed')
+        with self.composition(login_error=original,login_close_error=cleanup) as state:
+            with self.assertRaises(BaseExceptionGroup) as caught:state['call']()
+            self.assertEqual(caught.exception.exceptions,(original,cleanup))
+            self.assertNotIn('sdk.activate',state['order'])
+            self.assertNotIn('login.core.close',state['order'])
+            self.assertEqual(state['raw'].close_calls,1)
+            self.assertEqual(state['order'][-1],'guard.stop')
+
+    def test_sdk_and_cleanup_failures_retain_physical_close_unknown(self):
+        original=RuntimeError('MODEL sdk failed');cleanup=RuntimeError('MODEL sdk close failed')
+        physical=RuntimeError('MODEL physical close failed')
+        with self.composition(sdk_error=original,sdk_close_error=cleanup,raw_close_error=physical) as state:
+            with self.assertRaises(BaseExceptionGroup) as caught:state['call']()
+            self.assertIs(caught.exception.exceptions[0],original)
+            self.assertEqual(caught.exception.exceptions[1].exceptions,(cleanup,physical))
+            self.assertNotIn('sdk.core.close',state['order'])
+            self.assertEqual(state['raw'].close_calls,1)
+            final=next(v for k,v in state['records'] if k=='normal.resident_transport_final')
+            self.assertFalse(final['status']['closed']);self.assertTrue(final['status']['close_unknown'])
+            self.assertEqual(state['order'][-1],'guard.stop')
+
+    def test_fixed_deadline_binding_thread_and_borrow_release(self):
+        raw=SimpleNamespace(status=lambda:dict(closed=False,close_attempted=False),exchange=Mock(return_value=b'reply'),close=Mock())
+        network=SimpleNamespace(deadline=300,close_login=Mock())
+        carrier=entry._ResidentSdkCarrier(network,None);view=carrier.attach(raw)
+        material,profile=object(),object();carrier.accept(material,profile);view.close();carrier.login_complete()
+        with self.assertRaises(entry.EntryError):carrier.bind(object(),profile,200)
+        carrier.bind(material,profile,200)
+        with patch.object(entry.time,'monotonic',return_value=100):
+            with patch.object(entry.threading,'get_ident',return_value=-1),self.assertRaises(entry.EntryError):
+                carrier.start()
+            carrier.start();carrier.exchange(b'\0\0\0\x04')
+        with patch.object(entry.time,'monotonic',return_value=201),self.assertRaises(entry.EntryError):
+            carrier.exchange(b'\0\0\0\x04')
+        raw.exchange.assert_called_once_with(b'\0\0\0\x04',deadline=200)
+        carrier.close();raw.close.assert_not_called();carrier.finish();carrier.finish();raw.close.assert_called_once_with()
+        network.close_login.assert_called_once_with()
+
+        domain=entry._NetworkDomain(time.monotonic()+30)
+        guard=Mock();guard.audit.side_effect=PermissionError('MODEL_RESIDENT_NEW_NETWORK_DENIED')
+        domain.login,domain.stage=guard,'resident_sdk'
+        for event in ('socket.getaddrinfo','socket.__new__','socket.connect'):
+            with self.assertRaisesRegex(PermissionError,'MODEL_RESIDENT_NEW_NETWORK_DENIED'):
+                domain.audit(event,())
+        self.assertEqual(guard.audit.call_count,3)
+        guard.stop.assert_not_called()
+        domain.close_login();guard.stop.assert_called_once_with()
+
+    def test_custom_fresh_factory_cannot_fall_back_to_new_connection(self):
+        def unsupported(material,profile,*,connector):raise AssertionError('unreachable')
+        with self.composition() as state:
+            with self.assertRaises(TypeError):state['call'](own_bootstrap_factory=unsupported)
+            state['new_connection'].assert_not_called()
+            self.assertEqual(state['raw'].close_calls,1)

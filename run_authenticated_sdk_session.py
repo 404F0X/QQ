@@ -34,7 +34,7 @@ _STAGES = frozenset(('entry', 'inputs', 'login_inputs', 'login_factory', 'login_
 _LOGIN_STATES = frozenset(('FAILED', 'QR_ISSUED', 'PHONE_CONFIRMED', 'EXPIRED',
     'CANCELLED', 'UNKNOWN_STATUS', 'LOCAL_EXPIRED', 'POLL_CAP_REACHED',
     'LOGIN_NOT_COMPLETED', 'CREDENTIALS_VALIDATED', 'ONLINE',
-    'REGISTRATION_REJECTED', 'ONLINE_OBSERVED_CONNECTION_CLOSED'))
+    'REGISTRATION_REJECTED', 'ONLINE_OBSERVED_CONNECTION_CLOSED', 'ONLINE_OBSERVED_TRANSPORT_RETAINED'))
 
 
 # Fixed public literals from the selected T/Q source contracts; no prefix acceptance.
@@ -331,7 +331,7 @@ class _NetworkDomain:
             return
         if threading.get_native_id() != self.thread or time.monotonic() >= self.deadline:
             raise PermissionError('AUTH_NETWORK_OWNER_OR_DEADLINE')
-        if self.stage == 'login' and self.login is not None:
+        if self.stage in ('login', 'resident_sdk') and self.login is not None:
             return self.login.audit(event, args)
         if self.stage != 'sdk_connect':
             raise PermissionError('AUTH_NETWORK_PHASE')
@@ -357,7 +357,8 @@ class _NetworkDomain:
         raise PermissionError('AUTH_NETWORK_OPERATION')
 
     def close_login(self):
-        self.login.stop()
+        if self.login is not None:
+            self.login.stop()
         self.login = None
         self.stage = 'closed'
 
@@ -442,7 +443,118 @@ def _require_online(result, captured):
         raise error
 
 
-def _login_phase(options, network, notify, sleep, timing=None, local_capture=None):
+class _BorrowedLoginTransport:
+    def __init__(self, raw):
+        self.raw, self.released = raw, False
+
+    def _live(self):
+        if self.released:
+            raise EntryError('AUTH_LOGIN_TRANSPORT_BORROW_RELEASED')
+        return self.raw
+
+    @property
+    def envelope(self):
+        return self._live().envelope
+
+    @property
+    def _buffer(self):
+        return self._live()._buffer
+
+    def connect(self, **options):
+        return self._live().connect(**options)
+
+    def startup(self, *args, **options):
+        return self._live().startup(*args, **options)
+
+    def exchange(self, frame, *, deadline):
+        return self._live().exchange(frame, deadline=deadline)
+
+    def close(self):
+        self.released = True
+
+
+class _ResidentSdkCarrier:
+    """C owns one physical transport; login and SDK receive separate borrows."""
+    def __init__(self, network, capture):
+        self.network, self.capture = network, capture
+        self.identity = os.getpid(), threading.get_ident()
+        self.raw = self.login_view = self.accepted = self.bound = None
+        self.ready = self.started = self.released = self.finished = False
+
+    def attach(self, raw):
+        if self.raw is not None:
+            raise EntryError('AUTH_RESIDENT_TRANSPORT_ONCE')
+        self.raw = raw
+        self.login_view = _BorrowedLoginTransport(raw)
+        return self.login_view
+
+    def accept(self, material, profile):
+        if self.accepted is not None or self.raw is None:
+            raise EntryError('AUTH_RESIDENT_ACCEPTED_ONCE')
+        self.accepted = material, profile
+
+    def login_complete(self):
+        if self.accepted is None or not self.login_view.released:
+            raise EntryError('AUTH_RESIDENT_LOGIN_HANDOFF')
+        self.ready = True
+
+    def bind(self, material, profile, deadline):
+        if (not self.ready or self.bound is not None or
+                material is not self.accepted[0] or profile is not self.accepted[1]):
+            raise EntryError('AUTH_RESIDENT_ACCEPTED_BINDING')
+        self.bound = material, profile
+        self.deadline = min(self.network.deadline, deadline)
+        return self
+
+    def _live(self):
+        if ((os.getpid(), threading.get_ident()) != self.identity or self.bound is None or
+                not self.ready or self.released or self.finished or time.monotonic() >= self.deadline):
+            raise EntryError('AUTH_RESIDENT_CARRIER_SCOPE')
+        status = self.raw.status()
+        if status['close_attempted'] or status['closed']:
+            raise EntryError('AUTH_RESIDENT_TRANSPORT_CLOSED')
+
+    def start(self):
+        self._live()
+        if self.started:
+            raise EntryError('AUTH_RESIDENT_CARRIER_START_ONCE')
+        self.started = True
+
+    def exchange(self, frame):
+        self._live()
+        if not self.started:
+            raise EntryError('AUTH_RESIDENT_CARRIER_NOT_STARTED')
+        if type(frame) is not bytes or len(frame) < 4 or int.from_bytes(frame[:4], 'big') != len(frame):
+            raise EntryError('AUTH_RESIDENT_COMPLETE_FRAME_REQUIRED')
+        return self.raw.exchange(frame, deadline=self.deadline)
+
+    def close(self):
+        self.released = True
+
+    def finish(self):
+        if self.finished:
+            return
+        self.finished = True
+        primary = None
+        try:
+            if self.raw is not None:
+                self.raw.close()
+        except BaseException as error:
+            primary = error
+        try:
+            self.network.close_login()
+        except BaseException as error:
+            if primary is not None:
+                raise BaseExceptionGroup('Resident transport and network cleanup failed', [primary, error]) from None
+            raise
+        finally:
+            if self.capture is not None and self.raw is not None:
+                self.capture.record('normal.resident_transport_final', status=self.raw.status())
+        if primary is not None:
+            raise primary
+
+
+def _login_phase(options, network, notify, sleep, timing=None, local_capture=None, *, resident=None):
     global _STAGE
     _STAGE = 'login_inputs'
     import mode1_binding as binding
@@ -500,12 +612,21 @@ def _login_phase(options, network, notify, sleep, timing=None, local_capture=Non
                 0xFFFFFFFFFFFFFFFFFFFFFFFE26F2FC170F69466A74DEFD8D - 1) + 1))
         signer = CoreObservedSigner(Q, G, identity, owner, PrimarySignatureResult, plan.queue, policy, capture=local_capture)
         transport = resident_transport(W, Q, Envelope(Q, G), clock=policy.clock, guard=guard, capture=local_capture)
+        login_transport = transport if resident is None else resident.attach(transport)
         guard.begin_startup()
 
         def capture(material, profile):
             if captured:
                 raise EntryError('AUTH_HANDOFF_ONCE')
             captured.append((material, profile))
+            if resident is not None:
+                resident.accept(material, profile)
+
+        def login_notify(kind, value):
+            if (resident is not None and kind == 'STATUS' and value == 'ONLINE_OBSERVED_CONNECTION_CLOSED'
+                    and not transport.status()['closed']):
+                value = 'ONLINE_OBSERVED_TRANSPORT_RETAINED'
+            notify(kind, value)
 
         _STAGE = 'login_protocol'
         # Match the existing normal resident worker's parser composition.
@@ -514,15 +635,22 @@ def _login_phase(options, network, notify, sleep, timing=None, local_capture=Non
             if local_capture is not None:
                 local_capture.effective_parser(G.LoginContinuation.accept_ticket_exchange)
             try:
-                result = run_session(Q, T, G, W, device=device, signer=signer, transport=transport,
+                result = run_session(Q, T, G, W, device=device, signer=signer, transport=login_transport,
                     https=GetFaceOnce(G, guard), confirm_uin=owner.confirm_uin, policy=policy,
-                    entropy=os.urandom, unix_seconds=lambda: int(time.time()), notify=notify,
+                    entropy=os.urandom, unix_seconds=lambda: int(time.time()), notify=login_notify,
                     system_kernel=platform.version(), sleep=sleep, on_authenticated=capture,
                     timing=timing, capture=local_capture)
             finally:
                 if local_capture is not None:
                     local_capture.record('normal.login_diagnostics', records=diagnostics)
         _require_online(result, captured)
+        if resident is not None:
+            result = dict(result, connection_closed=transport.status()['closed'],
+                          transport_borrow_released=login_transport.released)
+            if result.get('state') == 'ONLINE_OBSERVED_CONNECTION_CLOSED' and not result['connection_closed']:
+                result['state'] = 'ONLINE_OBSERVED_TRANSPORT_RETAINED'
+            if local_capture is not None:
+                local_capture.record('normal.resident_login_handoff', result=result, status=transport.status())
     except BaseException as error:
         _remember_failure(error)
         _remember_glue_failure(error, G, core.binding if core is not None else None, options.login_root)
@@ -531,18 +659,24 @@ def _login_phase(options, network, notify, sleep, timing=None, local_capture=Non
         captured.clear()
         raise
     finally:
+        primary = sys.exception()
         try:
             if timing is not None:
                 timing('login.cleanup.begin')
-            _close_login(transport, signer, owner, activation, core)
+            _close_login(transport if resident is None else None, signer, owner, activation, core)
             if timing is not None:
                 timing('login.cleanup.end')
         except BaseException as error:
             _remember_failure(error)
             captured.clear()
             _RETAINED.append((transport, signer, owner, activation, core, guard))
+            if primary is not None:
+                raise BaseExceptionGroup('Login session and cleanup failed', [primary, error]) from None
             raise
-        network.close_login()
+        if resident is None:
+            network.close_login()
+    if resident is not None:
+        resident.login_complete()
     return captured.pop()
 
 
@@ -564,11 +698,15 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         raise EntryError('AUTH_FRESH_NAMESPACE_REQUIRED')
     _prepare_storage_root(options.storage_root)
     network = _NetworkDomain(time.monotonic() + options.timeout)
+    resident = _ResidentSdkCarrier(network, local_capture) if qimei_worker is not None else None
     sys.addaudithook(network.audit)
     sys.path.insert(0, str(options.login_root))
     core = activation = phase = None
     try:
-        material, profile = _login_phase(options, network, notify, sleep, timing, local_capture)
+        if resident is None:
+            material, profile = _login_phase(options, network, notify, sleep, timing, local_capture)
+        else:
+            material, profile = _login_phase(options, network, notify, sleep, timing, local_capture, resident=resident)
         _STAGE = 'sdk_core'
         import signature_core
         if Path(signature_core.__file__).resolve() != ROOT / 'signature_core.py':
@@ -579,7 +717,7 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         activation = entering
         from qq_nt_replica.primary_authenticated_sdk_session import AuthenticatedSdkSession, FreshNormalSdkSession
 
-        network.stage = 'sdk_connect'
+        network.stage = 'sdk_connect' if resident is None else 'resident_sdk'
         _STAGE = 'sdk_inputs'
         factory = AuthenticatedSdkSession if own_bootstrap_factory is None else own_bootstrap_factory
         phase_options = dict(bridge_path=options.bridge,
@@ -590,7 +728,8 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         if qimei_worker is not None:
             if own_bootstrap_factory is None: factory = FreshNormalSdkSession
             phase_options.update(qimei_worker_bridge_path=qimei_worker,
-                                 connection_index=connection_index, capture=local_capture)
+                                 connection_index=connection_index, capture=local_capture,
+                                 connector=None, carrier=resident.bind(material, profile, phase_options['deadline']))
         phase = factory(material, profile, **phase_options)
         material = profile = None
         return phase.run()
@@ -598,7 +737,10 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         _remember_failure(error, phase.diagnostic_stage if phase is not None else _STAGE)
         raise
     finally:
-        network.stage = 'closed'
+        primary = sys.exception()
+        cleanup = None
+        if resident is None:
+            network.stage = 'closed'
         try:
             if phase is not None:
                 try:
@@ -615,9 +757,21 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         except BaseException as error:
             _remember_failure(error)
             _RETAINED.append((phase, activation, core, network))
-            raise
+            cleanup = error
         finally:
-            sys.path.remove(str(options.login_root))
+            try:
+                if resident is not None:
+                    resident.finish()
+            except BaseException as error:
+                _RETAINED.append((resident, network))
+                cleanup = (error if cleanup is None else
+                    BaseExceptionGroup('SDK and resident cleanup failed', [cleanup, error]))
+            finally:
+                sys.path.remove(str(options.login_root))
+        if cleanup is not None:
+            if primary is not None:
+                raise BaseExceptionGroup('SDK session and cleanup failed', [primary, cleanup]) from None
+            raise cleanup
 
 
 def main(argv=None):
@@ -629,7 +783,7 @@ def main(argv=None):
     parser.add_argument('--timeout', type=float, default=600)
     parser.add_argument('--sdk-timeout', type=float, default=60)
     parser.add_argument('--qimei-worker-bridge', type=Path,
-        help='explicit fresh Own Qimei/Normal composition; uses a new storage-root/sdk/qimei')
+        help='Fresh Own Qimei/Normal on the accepted login connection; uses storage-root/sdk/qimei')
     parser.add_argument('--connection-index', type=int,
         help='uint32 SSO connection index; required together with --qimei-worker-bridge')
     parser.add_argument('--qr-timing-events', type=Path, help='owned fixed-label monotonic JSONL diagnostic')
@@ -700,7 +854,7 @@ def main(argv=None):
             show_attention()
         elif kind == 'STATUS':
             label.configure(text=value)
-            if value in ('PHONE_CONFIRMED', 'ONLINE', 'ONLINE_OBSERVED_CONNECTION_CLOSED',
+            if value in ('PHONE_CONFIRMED', 'ONLINE', 'ONLINE_OBSERVED_CONNECTION_CLOSED', 'ONLINE_OBSERVED_TRANSPORT_RETAINED',
                     'EXPIRED', 'CANCELLED', 'UNKNOWN_STATUS', 'LOCAL_EXPIRED', 'FAILED',
                     'POLL_CAP_REACHED', 'LOGIN_NOT_COMPLETED', 'REGISTRATION_REJECTED'):
                 clear_attention()
