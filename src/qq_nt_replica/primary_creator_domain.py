@@ -191,8 +191,16 @@ def _validate_domain(service,domain,*,active=True):
     if d is None or d['value'] is not domain or d['retired'] or service._crt_domains.get(record.thread[2]) is not domain or domain.get('services_closed') is not False:
         raise InputError('creator domain publication/lifetime changed')
     region,offset=r.memory._span(d['tls'],0xd78)
-    if region is not d['region'] or offset or domain['tls']!=d['tls'] or r.tls_base_address!=d['tls'] or r.tls_epoch_address!=d['tls']+0xa8:
-        raise InputError('creator aliases/D78 backing changed')
+    if region is not d['region']:
+        raise InputError('creator aliases/D78 backing changed: region_identity')
+    if offset:
+        raise InputError('creator aliases/D78 backing changed: span_offset')
+    if domain['tls']!=d['tls']:
+        raise InputError('creator aliases/D78 backing changed: domain_tls')
+    if r.tls_base_address!=d['tls']:
+        raise InputError('creator aliases/D78 backing changed: runtime_tls_base')
+    if r.tls_epoch_address!=d['tls']+0xa8:
+        raise InputError('creator aliases/D78 backing changed: runtime_tls_epoch_address')
     r.memory.load(d['tls']+0xa8,4)
     if active and not d['active']:raise InputError('creator consumer is not active')
     return record
