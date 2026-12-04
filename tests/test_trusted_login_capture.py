@@ -1,5 +1,6 @@
 """Synthetic private bundles only; no authentication, network or native APIs."""
 import dataclasses
+import hashlib
 import importlib.util
 import io
 import json
@@ -60,7 +61,22 @@ class TrustedCapture(unittest.TestCase):
         entry = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(entry)
         evidence = subject.CAPTURE_ROOT.parent / 'authenticated-sdk-integration-a1/trusted-capture-a1/source-binding-replan-a1'
-        current = evidence / 'INPUTS.json'
+        historical = (evidence / 'INPUTS.json').read_bytes()
+        fixture = json.loads(historical)
+        # The legacy login pins stay immutable; this test exercises today's C
+        # loader, not the historical C snapshot named by the evidence document.
+        for row in fixture['files']:
+            path = Path(row['path']).resolve()
+            if path.is_relative_to(entry.ROOT):
+                row['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+        current = self.inputs
+        current.write_text(json.dumps(fixture), encoding='utf-8')
+        tampered = json.loads(current.read_bytes())
+        tampered['files'][0]['sha256'] = '0' * 64
+        rejected = current.with_name('TAMPERED.json')
+        rejected.write_text(json.dumps(tampered), encoding='utf-8')
+        with self.assertRaisesRegex(entry.EntryError, '^AUTH_SOURCE_CHANGED$'):
+            entry._checked_inputs(rejected, LOGIN_ROOT)
         legacy = json.loads((LOGIN_ROOT / 'ENTRY-SOURCE-BINDING.json').read_bytes())
         old_snapshot = (evidence / 'legacy-ENTRY-SOURCE-BINDING.json').read_bytes()
         self.assertTrue((LOGIN_ROOT / 'ENTRY-SOURCE-BINDING.json').read_bytes() == old_snapshot)
@@ -69,6 +85,7 @@ class TrustedCapture(unittest.TestCase):
         changed = [name for name, row in legacy['sources'].items()
             if pins[Path(row['path']).resolve()] != row['sha256']]
         self.assertEqual(changed, ['envelope.py'])
+        before_modules = set(sys.modules)
         sys.path.insert(0, str(LOGIN_ROOT))
         try:
             import mode1_binding as binding
@@ -81,8 +98,13 @@ class TrustedCapture(unittest.TestCase):
             self.assertIs(G.StateError, sys.modules['independent_login_account_registration.common'].StateError)
             self.assertTrue(adapter.HERE.resolve() == (LOGIN_ROOT / 'adapter').resolve())
             self.assertTrue((LOGIN_ROOT / 'ENTRY-SOURCE-BINDING.json').read_bytes() == old_snapshot)
+            self.assertEqual((evidence / 'INPUTS.json').read_bytes(), historical)
         finally:
             sys.path.remove(str(LOGIN_ROOT))
+            for name in set(sys.modules) - before_modules:
+                if name.startswith(('independent_qr_login', 'independent_login_ticket_exchange',
+                                    'independent_login_account_registration', '_independent_')):
+                    sys.modules.pop(name, None)
 
     def test_binary_order_alias_and_unavailable_are_explicit(self):
         capture = self.capture()
@@ -129,6 +151,92 @@ class TrustedCapture(unittest.TestCase):
         manifest = json.loads((capture.path / 'manifest.json').read_text())
         self.assertEqual(manifest['status'], 'incomplete')
         self.assertTrue(manifest['capture_failures'])
+
+    def test_nested_exception_groups_preserve_wininet_fields_and_argument_shape(self):
+        from qq_nt_replica.primary_windows_qimei_carrier import WinInetFailure
+        first = WinInetFailure('HttpSendRequestA', 12029, b'', False)
+        first.send_attempted = first.remote_send_unknown = True
+        first.close_results = ((101, True, None), (102, False, 6))
+        second = WinInetFailure('InternetReadFile', 12030, b'synthetic partial body', True, 7)
+        second.send_attempted = second.remote_send_unknown = True
+        second.close_results = ((201, True, None),)
+        group = ExceptionGroup('outer', [ExceptionGroup('inner', [first]), second])
+        capture = self.capture()
+        with self.assertRaises(ExceptionGroup) as caught:
+            try:
+                raise group
+            except ExceptionGroup as error:
+                capture.exception('fixture.exception', error)
+                raise
+        self.assertIs(caught.exception, group)
+        capture.close()
+        event = json.loads((capture.path / 'events.jsonl').read_text())
+        tree = subject.decode_value(event['values'], capture.path)['exception']
+        inner, leaf2 = tree['exceptions']
+        leaf1, = inner['exceptions']
+        for actual, original in ((leaf1, first), (leaf2, second)):
+            for name in ('phase', 'error', 'close_results', 'send_attempted',
+                         'send_return_success', 'remote_send_unknown', 'read_count'):
+                self.assertEqual(actual[name], getattr(original, name))
+            self.assertEqual(actual['args'], original.args)
+            self.assertNotIn('partial_body', actual)  # not in the explicit field policy
+        self.assertIs(type(tree['args']), tuple)
+        self.assertIs(type(tree['args'][1]), list)
+        self.assertEqual(tree['args'][1], [{'exception_ref': inner['exception_id']},
+                                         {'exception_ref': leaf2['exception_id']}])
+        self.assertEqual(inner['args'][1], [{'exception_ref': leaf1['exception_id']}])
+        self.assertIn('test_nested_exception_groups', tree['traceback'])
+        self.assertEqual(capture.unserialized, [])
+        self.assertTrue(capture.available)
+
+    def test_exception_references_cycles_and_unsupported_values_remain_explicit(self):
+        leaf = ValueError('synthetic leaf')
+        loop = [leaf]
+        loop.append(loop)
+        unsupported = object()
+        payload = {'ordered': (b'ordinary', leaf), 'loop': loop, 'again': loop,
+                   'unsupported': unsupported}
+        primary = RuntimeError('synthetic primary', payload)
+        primary.extra_private_field = object()
+        primary.__cause__ = leaf
+        leaf.__context__ = primary
+        capture = self.capture()
+        capture.exception('fixture.exception', primary)
+        capture.close()
+        event = json.loads((capture.path / 'events.jsonl').read_text())
+        tree = subject.decode_value(event['values'], capture.path)['exception']
+        arguments = tree['args'][1]
+        described_leaf = arguments['ordered'][1]
+        self.assertEqual(arguments['ordered'][0], b'ordinary')
+        self.assertEqual(described_leaf['args'], leaf.args)
+        self.assertEqual(described_leaf['context'], {'exception_ref': tree['exception_id']})
+        self.assertEqual(tree['cause'], {'exception_ref': described_leaf['exception_id']})
+        self.assertTrue(tree['suppress_context'])
+        self.assertEqual(arguments['loop'][0], {'exception_ref': described_leaf['exception_id']})
+        self.assertEqual(arguments['loop'][1], arguments['again'])
+        self.assertIn('container_ref', arguments['again'])
+        self.assertEqual(len(capture.unserialized), 1)
+        self.assertEqual(capture.unserialized[0]['type'], 'builtins.object')
+        self.assertIn('$unserialized', arguments['unsupported'])
+        self.assertNotIn('extra_private_field', tree)
+
+    def test_exception_nodes_in_hashable_argument_containers(self):
+        leaf = ValueError('synthetic key')
+        primary = RuntimeError({(leaf,): 'value'}, {leaf}, frozenset((leaf,)))
+        capture = self.capture()
+        capture.exception('fixture.exception', primary)
+        capture.close()
+        event = json.loads((capture.path / 'events.jsonl').read_text())
+        tree = subject.decode_value(event['values'], capture.path)['exception']
+        mapping, mutable, frozen = tree['args']
+        self.assertEqual(mapping['container_type'], 'dict')
+        self.assertEqual(mapping['items'][0][1], 'value')
+        described_leaf = mapping['items'][0][0][0]
+        self.assertEqual(described_leaf['args'], leaf.args)
+        for container, kind in ((mutable, 'set'), (frozen, 'frozenset')):
+            self.assertEqual(container['container_type'], kind)
+            self.assertEqual(container['items'], [{'exception_ref': described_leaf['exception_id']}])
+        self.assertEqual(capture.unserialized, [])
 
     def test_normal_composition_effective_capture_and_offline_difference(self):
         sys.path.insert(0, str(LOGIN_ROOT))

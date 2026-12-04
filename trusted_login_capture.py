@@ -143,27 +143,69 @@ class LoginCapture:
 
     def exception(self, label, error):
         """Full private chain and business decoder locals; never stdout."""
-        seen = set()
+        seen, containers = {}, {}
+        def ordinary(value, location):
+            if isinstance(value, BaseException):
+                return describe(value)
+            kind = type(value)
+            if kind not in (tuple, list, dict, types.MappingProxyType, set, frozenset):
+                return value
+            if id(value) in containers:
+                return {'container_ref': containers[id(value)][1]}
+            containers[id(value)] = value, location
+            if kind in (dict, types.MappingProxyType):
+                pairs = [(ordinary(key, location + f'.key{i}'),
+                          ordinary(item, location + f'.value{i}'))
+                         for i, (key, item) in enumerate(value.items())]
+                # Exception descriptions are mappings, so an exception key can
+                # no longer be a Python dict key. Preserve that shape explicitly.
+                def unhashable(key):
+                    try:
+                        hash(key)
+                        return False
+                    except TypeError:
+                        return True
+                if any(unhashable(key) for key, item in pairs):
+                    return {'container_type': kind.__name__, 'items': pairs}
+                return dict(pairs)
+            items = [ordinary(item, location + f'[{i}]') for i, item in enumerate(value)]
+            if kind in (set, frozenset):
+                return {'container_type': kind.__name__, 'items': items}
+            return tuple(items) if kind is tuple else items
+
         def describe(current):
             if current is None:
                 return None
             if id(current) in seen:
-                return {'cycle': True}
-            seen.add(id(current))
+                return {'exception_ref': seen[id(current)]}
+            token = seen[id(current)] = len(seen) + 1
+            location = f'exception[{token}]'
+            children = (tuple(describe(child) for child in current.exceptions)
+                        if isinstance(current, BaseExceptionGroup) else None)
             frames, tb = [], current.__traceback__
             while tb is not None:
                 frame = tb.tb_frame
                 path = Path(frame.f_code.co_filename).resolve()
                 item = dict(file=str(path), function=frame.f_code.co_name, line=tb.tb_lineno)
                 if path.is_relative_to(self.login_root) and ('candidate' in path.parts or 'login119_overlay' in path.parts):
-                    item['locals'] = dict(frame.f_locals)
+                    item['locals'] = ordinary(dict(frame.f_locals), location + f'.frame{len(frames)}.locals')
                 frames.append(item)
                 tb = tb.tb_next
-            return dict(type=type(current).__module__ + '.' + type(current).__qualname__,
-                code=getattr(current, 'code', None), args=current.args,
+            result = dict(exception_id=token, type=type(current).__module__ + '.' + type(current).__qualname__,
+                code=ordinary(getattr(current, 'code', None), location + '.code'),
+                args=ordinary(current.args, location + '.args'),
                 text=str(current), traceback=''.join(traceback.format_exception(current)), frames=frames,
                 suppress_context=current.__suppress_context__, cause=describe(current.__cause__),
                 context=describe(current.__context__))
+            if children is not None:
+                result['exceptions'] = children
+            missing = object()
+            for name in ('phase', 'error', 'close_results', 'send_attempted',
+                         'send_return_success', 'remote_send_unknown', 'read_count'):
+                value = getattr(current, name, missing)
+                if value is not missing:
+                    result[name] = ordinary(value, location + '.' + name)
+            return result
         try:
             self.record(label, exception=describe(error))
         except BaseException as failure:
