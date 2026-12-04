@@ -599,6 +599,9 @@ class FreshNormalSdkSession:
                 if time.monotonic() >= self._deadline or self._qimei_calls >= 8:
                     raise AuthenticatedSessionError('FRESH_NORMAL_QIMEI_REQUEST_BUDGET')
                 self._qimei_calls += 1
+            if event == 'carrier-error' and self._capture is not None:
+                payload = dict(payload)
+                self._capture.exception('fresh_normal.qimei_exception', payload.pop('exception'))
             self._record('qimei', event_name=event, payload=payload)
 
     def _open_owner(self):
@@ -877,6 +880,7 @@ class FreshNormalSdkSession:
                 finally:
                     row['started']=item.started
                     row['completion_attempted']=item.completion_attempted
+                    row['wire_sequence']=item.wire_sequence
                     primary=sys.exception()
                     try:
                         self._record('batch_item',phase='refresh',count=len(pending),index=index,**row)

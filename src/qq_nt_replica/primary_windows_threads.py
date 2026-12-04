@@ -1541,7 +1541,16 @@ class WindowsSDKThreadService(WorkerObservations):
                         if value is _ABSENT:self._runtime.__dict__.pop(name,None)
                         else:setattr(self._runtime,name,value)
                     if record.ptd is not None and not record.ptd['consumed']:
-                        _activate_creator_module_tls(self._runtime,self,d['value'])
+                        try:
+                            _activate_creator_module_tls(self._runtime,self,d['value'])
+                        except InputError as error:
+                            if str(error)=='creator aliases/D78 backing changed: runtime_tls_base':
+                                state=d['value']['state'];base=state.get('tls_base_address',_ABSENT)
+                                error.add_note('creator close alias relations: '
+                                    'saved_state_has_tls_base='+str('tls_base_address' in state)+
+                                    ', saved_base_matches_domain='+str(base==d['tls'])+
+                                    ', restored_base_matches_saved='+str(self._runtime.tls_base_address==base))
+                            raise
                 yield
             finally:
                 try:

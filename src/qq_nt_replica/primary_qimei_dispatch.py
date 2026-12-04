@@ -68,7 +68,7 @@ class QimeiSourceDispatch:
                 outcome=carrier.perform(prepared.http)
             except BaseException as error:
                 try:
-                    observe('carrier-error', exception_type=type(error).__name__)
+                    observe('carrier-error', exception_type=type(error).__name__, exception=error)
                 except BaseException as secondary:
                     error.add_note('provenance observer also failed: ' + repr(secondary))
                 raise

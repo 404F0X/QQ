@@ -189,6 +189,29 @@ class TrustedCapture(unittest.TestCase):
         self.assertEqual(capture.unserialized, [])
         self.assertTrue(capture.available)
 
+    def test_nested_normal_sdk_status_preserves_code_and_notes(self):
+        from qq_nt_replica.primary_normal_sdk_transport import NormalSdkTransportError
+        failure = NormalSdkTransportError('NORMAL_SDK_OUTER_SSO_FAILURE', status=-10003)
+        failure.add_note('synthetic SDK failure context')
+        tagged = NormalSdkTransportError('synthetic tagged error', status=-10001)
+        tagged.code = 'SYNTHETIC_CODE'
+        group = ExceptionGroup('outer', [ExceptionGroup('inner', [failure, tagged])])
+        capture = self.capture()
+        capture.exception('fixture.exception', group)
+        capture.close()
+        event = json.loads((capture.path / 'events.jsonl').read_text())
+        tree = subject.decode_value(event['values'], capture.path)['exception']
+        leaf, tagged_leaf = tree['exceptions'][0]['exceptions']
+        self.assertEqual(leaf['type'], 'qq_nt_replica.primary_normal_sdk_transport.NormalSdkTransportError')
+        self.assertEqual(leaf['status'], -10003)
+        self.assertIsNone(leaf['code'])
+        self.assertEqual(leaf['args'], failure.args)
+        self.assertIn('synthetic SDK failure context', leaf['traceback'])
+        self.assertIn('synthetic SDK failure context', tree['traceback'])
+        self.assertEqual((tagged_leaf['status'], tagged_leaf['code']), (-10001, 'SYNTHETIC_CODE'))
+        self.assertEqual(capture.unserialized, [])
+        self.assertTrue(capture.available)
+
     def test_exception_references_cycles_and_unsupported_values_remain_explicit(self):
         leaf = ValueError('synthetic leaf')
         loop = [leaf]

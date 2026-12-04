@@ -654,7 +654,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         snapshot._record,snapshot._node,snapshot._receiver=100,200,300
         snapshot._domain='MODEL-device'
         snapshot._producer,snapshot._epoch,snapshot._service=object(),object(),object()
-        item=SimpleNamespace(snapshot=snapshot,started=False,completion_attempted=False)
+        item=SimpleNamespace(snapshot=snapshot,wire_sequence=None,started=False,completion_attempted=False)
         class Resource:
             def __init__(self,name): self.name=name
             def close(self): order.append(self.name+'.close')
@@ -665,7 +665,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             other=SimpleNamespace(**vars(snapshot))
             other.sdk_sequence,other._domain,other.command=sequence,domain,command
             other.validate=lambda actual:other if actual is owner else None
-            return SimpleNamespace(snapshot=other,started=False,completion_attempted=False)
+            return SimpleNamespace(snapshot=other,wire_sequence=None,started=False,completion_attempted=False)
         opened['pending']=pending
         def close_owner():
             order.append('owner.close')
@@ -1140,13 +1140,65 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             self.assertEqual(order.count('proof.sign'),1)
             phase.close()
 
+    def test_qimei_carrier_error_uses_exception_capture_and_preserves_metadata(self):
+        import threading
+        import trusted_login_capture as capture_api
+        from qq_nt_replica.primary_windows_qimei_carrier import WinInetFailure
+        failure=WinInetFailure('HttpSendRequestA',12029,b'',False)
+        failure.send_attempted=failure.remote_send_unknown=True
+        failure.close_results=((101,True,None),)
+        failure.__cause__=ValueError('synthetic carrier cause')
+        failure.add_note('synthetic carrier context')
+        metadata=dict(sequence=7,owner=b'synthetic owner',runtime=123,appid=b'synthetic app',
+                      exception_type='WinInetFailure')
+        payload=dict(metadata,exception=failure)
+        phase=object.__new__(subject.FreshNormalSdkSession)
+        phase._capture_lock=threading.RLock()
+        phase._capture=None
+        phase._qimei_provenance('carrier-error',payload)
+        self.assertIs(payload['exception'],failure)
+        capture_api.CAPTURE_ROOT.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='controlled-qimei-',dir=capture_api.CAPTURE_ROOT) as directory:
+            inputs=Path(directory)/'INPUTS.json'
+            inputs.write_text('{}',encoding='utf-8')
+            capture=capture_api.LoginCapture(capture_api.CAPTURE_ROOT,login_root=ROOT,
+                inputs=inputs,parameters=dict(synthetic_controlled_fixture=True))
+            phase._capture=capture
+            try:phase._qimei_provenance('carrier-error',payload)
+            finally:capture.close()
+            events=[json.loads(line) for line in (capture.path/'events.jsonl').read_text().splitlines()]
+            self.assertEqual([row['label'] for row in events],['fresh_normal.qimei_exception','fresh_normal.qimei'])
+            tree=capture_api.decode_value(events[0]['values'],capture.path)['exception']
+            original=capture_api.decode_value(events[1]['values'],capture.path)
+            self.assertEqual((tree['phase'],tree['error']),('HttpSendRequestA',12029))
+            self.assertEqual(tree['close_results'],failure.close_results)
+            self.assertTrue(tree['send_attempted'] and tree['remote_send_unknown'])
+            self.assertFalse(tree['send_return_success'])
+            self.assertIn('synthetic carrier context',tree['traceback'])
+            self.assertEqual(tree['cause']['args'],('synthetic carrier cause',))
+            self.assertEqual(original,dict(event_name='carrier-error',payload=metadata))
+            self.assertIs(payload['exception'],failure)
+            manifest=json.loads((capture.path/'manifest.json').read_text())
+            self.assertEqual(manifest['unserialized'],[])
+            self.assertEqual(manifest['capture_failures'],[])
+            self.assertTrue(manifest['available'])
+        phase._capture=SimpleNamespace(available=False,exception=Mock(),record=Mock())
+        with self.assertRaisesRegex(subject.AuthenticatedSessionError,'^FRESH_NORMAL_CAPTURE_UNAVAILABLE$'):
+            phase._qimei_provenance('carrier-error',payload)
+        phase._capture.exception.assert_called_once_with('fresh_normal.qimei_exception',failure)
+        phase._capture.record.assert_called_once_with('fresh_normal.qimei',event_name='carrier-error',payload=metadata)
+
     def test_refresh_item_metadata_is_private_and_capture_failure_keeps_original(self):
         with self.fixture(refresh=True) as (phase,owner,opened,order,pair,item):
             rows=[]
             phase._capture=SimpleNamespace(available=True,record=lambda event,**fields:rows.append((event,fields)))
+            opened['on_step']=lambda normal,actual:setattr(actual,'wire_sequence',7291697)
             phase.run()
             row=next(fields for event,fields in rows if event=='fresh_normal.batch_item')
             self.assertEqual((row['phase'],row['count'],row['sdk_sequence']),('refresh',1,item.snapshot.sdk_sequence+1))
+            self.assertEqual(row['wire_sequence'],7291697)
+            self.assertNotEqual(row['wire_sequence'],row['sdk_sequence'])
+            self.assertEqual(phase.diagnostics['refresh_batch']['items'][0]['wire_sequence'],row['wire_sequence'])
             self.assertTrue(row['binding_validated'] and row['completion_verified'])
             self.assertFalse(any('identity' in name or name in ('body','key','owner','runtime','epoch') for name in row))
             phase.close()
@@ -1156,6 +1208,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             def step(normal,actual):
                 if actual is not item:raise original
             def record(event,**fields):
+                if event=='fresh_normal.batch_item':
+                    self.assertIsNone(fields['wire_sequence'])
                 if event=='fresh_normal.batch_item' or event=='fresh_normal.batch' and fields['status']=='failed':
                     raise capture_error
             opened['on_step']=step

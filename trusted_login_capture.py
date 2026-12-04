@@ -200,7 +200,7 @@ class LoginCapture:
             if children is not None:
                 result['exceptions'] = children
             missing = object()
-            for name in ('phase', 'error', 'close_results', 'send_attempted',
+            for name in ('status', 'phase', 'error', 'close_results', 'send_attempted',
                          'send_return_success', 'remote_send_unknown', 'read_count'):
                 value = getattr(current, name, missing)
                 if value is not missing:

@@ -42,12 +42,17 @@ class Dispatch(unittest.TestCase):
         failure=RuntimeError('carrier failure')
         def fail(request):raise failure
         carrier.fn=fail
+        error_payloads=[]
         def observe(event,payload):
-            if event=='carrier-error':raise ValueError('sink failure')
+            if event=='carrier-error':
+                error_payloads.append(payload)
+                raise ValueError('sink failure')
         io.provenance=observe
         with self.assertRaises(RuntimeError) as raised:
             d.dispatch(b'o',1,b'p',lambda *a:None,None,io=io)
         self.assertIs(raised.exception,failure)
+        self.assertIs(error_payloads[0]['exception'],failure)
+        self.assertEqual(error_payloads[0]['exception_type'],'RuntimeError')
         self.assertIn('sink failure',failure.__notes__[0])
 
     def test_io_borrowed_sink_close_and_store_snapshots(self):
