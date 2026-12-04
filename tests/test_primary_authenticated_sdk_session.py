@@ -616,7 +616,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
     @contextmanager
     def fixture(self, *, a2=True, existing=True, failure=None, owner_close_error=None,
                 verified=True, mode1=True, owner_factory_error=None, configured_uin=None,
-                cached_machine=None, sdk_machine=None):
+                cached_machine=None, sdk_machine=None, refresh=False, confirm_updates=True):
         from contextlib import ExitStack
         from dataclasses import replace
         from qq_nt_replica.primary_source_cold12 import (SourceType1StoredPeer,
@@ -644,7 +644,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 string=_String(runtime,header,b'\1'*24)
             string.write_to(address)
         install_string(config+8,b'0')
-        install_string(config+0x108,pair[0].lookup_key if configured_uin is None else configured_uin)
+        install_string(config+0x108,b'0' if configured_uin is None else configured_uin)
         install_string(config+0x70,machine if sdk_machine is None else sdk_machine)
         opened['config']=config
         signer=SimpleNamespace(runtime=runtime,_request_completion_serial=0,_last_request_completion=None,
@@ -665,7 +665,14 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             order.append('owner.close')
             if owner_close_error: raise owner_close_error
         owner.close=close_owner
-        owner.confirm_uin=lambda route:order.append(('confirm',route))
+        def confirm(route):
+            order.append(('confirm',route))
+            opened['writes_before_confirm']=list(runtime.memory.writes)
+            if confirm_updates:
+                install_string(config+0x108,route)
+                install_string(config+8,route)
+            if refresh: opened['normal']._queue.append(item)
+        owner.confirm_uin=confirm
         owner.drain=lambda **kw:order.append('drain')
         owner.device_refresh_is_async=lambda:True
         def produce():
@@ -687,7 +694,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             True,not mode1,True if not mode1 else None,True,verified,True,True,True,True,operation_completed=True)
         class Normal(Resource):
             def __init__(self,**kw):
-                super().__init__('normal');self.kw=kw;self.binding=object();self.construction_setup=object()
+                super().__init__('normal');self.kw=kw;self.binding=object()
+                self.construction_setup=lambda owner:order.append('normal.setup')
                 self._queue=[item] if existing else [];opened['normal']=self
             @property
             def unsettled_count(self):return len(self._queue)
@@ -695,13 +703,15 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 order.append(('step',kw))
                 if failure:raise failure
                 item.completion_attempted=True;self._queue.pop(0)
-                signer._request_completion_serial=1;signer._last_request_completion=receipt
+                signer._request_completion_serial+=1
+                signer._last_request_completion=replace(receipt,serial=signer._request_completion_serial)
                 return 'dispatched'
         class Carrier(Resource):
             def __init__(self,*a,**kw):super().__init__('carrier');opened['carrier_kwargs']=kw
             def start(self):order.append('carrier.start')
         def factory(**kw):
             order.append('owner.open');opened['owner_kwargs']=kw
+            kw['receiver_setup'](owner)
             if owner_factory_error:
                 owner_factory_error.independent_windows_owner=owner
                 raise owner_factory_error
@@ -717,41 +727,54 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 patch('qq_nt_replica.primary_source_cold12_binding.fresh_options',side_effect=lambda *a,**kw:opened.update(options=(a,kw)) or object()),
                 patch('qq_nt_replica.primary_sso_frame_carrier.SsoFrameCarrier',Carrier),
                 patch('qq_nt_replica.primary_normal_sdk_transport.NormalSdkTransport',Normal),
-                patch('qq_nt_replica.primary_windows_signer.open_windows_signer',side_effect=factory),
+                patch('qq_nt_replica.primary_windows_qimei_composition.open_windows_qimei_signer',side_effect=factory),
+                patch('qq_nt_replica.primary_windows_qimei_context.WindowsQimeiContextObservations',side_effect=lambda **kw:Resource('qimei_context')),
+                patch('qq_nt_replica.primary_windows_qimei_adapter.WindowsQimeiAdapterAPIBackend',return_value=object()),
+                patch('qq_nt_replica.primary_qimei_request.WindowsAnsiConversion',return_value=lambda value:value),
                 patch('qq_nt_replica.primary_windows_ownimage.OwnImageModuleSpec.for_loader_profile',return_value=object()),
                 patch.object(subject.OwnBootstrapSdkSession,'__init__',side_effect=AssertionError('Own binder forbidden'))]
             for value in patches:stack.enter_context(value)
+            storage=Path(stack.enter_context(tempfile.TemporaryDirectory()))/'sdk'
             phase=subject.FreshNormalSdkSession(material,profile,bridge_path='MODELbridge',worker_bridge_path='MODELworker',
-                storage_root=Path('MODEL'),loader_profile='MODEL',connector=Mock(side_effect=AssertionError('network forbidden')),
+                qimei_worker_bridge_path='MODELqimei',storage_root=storage,loader_profile='MODEL',connector=Mock(side_effect=AssertionError('network forbidden')),
                 deadline=time.monotonic()+60,connection_index=7)
             self.assertEqual(order,[])  # construction is pure admission
             yield phase,owner,opened,order,pair,item
 
     def test_same_pending_binding_account_and_close_order(self):
-        for a2,existing,mode1 in ((True,True,True),(True,False,False),(False,True,True)):
+        for a2,existing,mode1 in ((True,True,True),(True,True,False),(False,True,False)):
             with self.subTest(a2=a2,existing=existing,mode1=mode1), self.fixture(a2=a2,existing=existing,mode1=mode1) as (phase,owner,opened,order,pair,item):
                 borrowed_capture=Mock()
                 phase._capture=borrowed_capture
                 result=phase.run()
                 self.assertTrue(result.verified_install and result.next_sign_consumed)
-                self.assertEqual(order.count('producer'),int(not existing))
+                self.assertNotIn('producer',order)
                 self.assertEqual(order.count('proof.sign'),1)
+                self.assertLess(order.index('drain'),next(i for i,row in enumerate(order) if isinstance(row,tuple) and row[0]=='step'))
+                self.assertLess(next(i for i,row in enumerate(order) if isinstance(row,tuple) and row[0]=='step'),order.index(('confirm',phase._route)))
+                self.assertLess(order.index(('confirm',phase._route)),order.index('proof.sign'))
                 step=next(row[1] for row in order if isinstance(row,tuple) and row[0]=='step')
                 if a2:
                     self.assertIs(step['type1_request'],pair[0]);self.assertIs(step['type1_reply'],pair[1])
                 else:self.assertNotIn('type1_request',step)
-                self.assertEqual(opened['carrier_kwargs']['routing_number'],123)
+                self.assertEqual(opened['carrier_kwargs']['routing_number'],0)
                 self.assertEqual(opened['carrier_kwargs']['connection_index'],7)
                 self.assertEqual(opened['options'][1]['appid_override'],12345)
-                self.assertEqual(opened['owner_kwargs']['own_business_config'],{'uin':2**32+123,'machine_id':phase._machine})
+                kw=opened['owner_kwargs']
+                self.assertEqual((kw['uin'],kw['machine_id']),(0,phase._machine))
+                self.assertEqual(kw['inputs'].second,b'{"GUID":"'+phase._machine+b'"}')
+                self.assertEqual((kw['inputs'].first,kw['inputs'].third,kw['inputs'].option),(b'',b'',1))
+                self.assertEqual(kw['qimei_worker_bridge_path'],'MODELqimei')
+                self.assertIs(kw['current_epoch'](owner.signer.runtime),kw['epoch'])
                 self.assertIs(opened['owner_kwargs']['allow_qqprotect_registry'],True)
                 self.assertFalse(phase.diagnostics['configuration_change_covered'])
                 self.assertTrue(item.completion_attempted)
                 phase.close();phase.close()
                 borrowed_capture.close.assert_not_called()
-                self.assertEqual(order[-4:],['normal.close','owner.close','encoder.close','inputs.close'])
+                self.assertEqual(order[-5:],['normal.close','owner.close','qimei_context.close','encoder.close','inputs.close'])
+                self.assertIsNone(kw['current_epoch'](owner.signer.runtime))
 
-    def test_identity_reads_installed_configuration_once_without_rewriting_current(self):
+    def test_identity_checks_cold_then_public_confirmed_configuration(self):
         from qq_nt_replica.primary_logger import _String
         for capture_enabled in (False,True):
             with self.subTest(capture=capture_enabled), self.fixture() as (phase,owner,opened,order,pair,item):
@@ -766,12 +789,13 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 with patch.object(_String,'read',side_effect=observed_read) as reads:
                     phase.run()
                 self.assertEqual(reads.call_args_list,[unittest.mock.call(runtime,config+0x108),
-                    unittest.mock.call(runtime,config+0x70),unittest.mock.call(runtime,config+8)])
+                    unittest.mock.call(runtime,config+0x70),unittest.mock.call(runtime,config+8),
+                    unittest.mock.call(runtime,config+0x108),unittest.mock.call(runtime,config+8)])
                 for value in values:value.assert_called_once_with()
-                owner.own_business_identity.assert_called_once_with()
-                self.assertEqual(read(runtime,config+8).value(),b'0')
+                self.assertEqual(owner.own_business_identity.call_count,2)
+                self.assertEqual(read(runtime,config+8).value(),phase._route)
                 self.assertEqual(read(runtime,config+0x108).value(),phase._route)
-                self.assertEqual(runtime.memory.writes,before)
+                self.assertEqual(opened['writes_before_confirm'],before)
                 self.assertEqual(order.count(('confirm',phase._route)),1)
                 phase.close()
 
@@ -786,9 +810,9 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                     phase.run()
                 identity=rows[0][1]
                 self.assertEqual(rows[0][0],'fresh_normal.identity')
-                expected=dict(configured_uin='configured_uin_matches_route',cached_machine='cached_machine_matches_guid',
+                expected=dict(configured_uin='configured_uin_matches_bootstrap',cached_machine='cached_machine_matches_guid',
                               sdk_machine='sdk_machine_matches_guid')[next(iter(kwargs))]
-                for name in ('configured_uin_matches_route','cached_machine_matches_guid','sdk_machine_matches_guid'):
+                for name in ('configured_uin_matches_bootstrap','cached_machine_matches_guid','sdk_machine_matches_guid'):
                     self.assertIs(identity[name],name!=expected)
                 self.assertFalse(any(isinstance(row,tuple) and row[0]=='confirm' for row in order))
                 self.assertNotIn('producer',order);self.assertNotIn('proof.sign',order)
@@ -804,6 +828,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 self.assertIs(caught.exception.fresh_normal_phase,phase)
                 self.assertFalse(phase.diagnostics['verified_install'])
                 self.assertNotIn('proof.sign',order)
+                self.assertFalse(any(isinstance(row,tuple) and row[0]=='confirm' for row in order))
                 phase.close()
         original=RuntimeError('MODEL owner construction failed')
         cleanup=RuntimeError('MODEL owner close uncertain')
@@ -832,13 +857,14 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         with self.fixture() as (phase,owner,opened,order,pair,item):
             phase._capture=capture
             phase.run()
-            self.assertEqual([r[0] for r in rows],['fresh_normal.identity','fresh_normal.pending','fresh_normal.completion',
+            self.assertEqual([r[0] for r in rows],['fresh_normal.identity','fresh_normal.pending','fresh_normal.completion','fresh_normal.confirmed',
                 'fresh_normal.installed_cache','fresh_normal.sign_result','fresh_normal.proof'])
             identity=rows.pop(0)[1]
-            self.assertEqual(identity,dict(configured_uin_matches_route=True,cached_machine_matches_guid=True,
+            self.assertEqual(identity,dict(configured_uin_matches_bootstrap=True,cached_machine_matches_guid=True,
                 sdk_machine_matches_guid=True,types={name:'bytes' for name in
                     ('configured_uin','current_uin','cached_machine','sdk_machine')},
-                lengths=dict(configured_uin=10,current_uin=1,cached_machine=32,sdk_machine=32)))
+                lengths=dict(configured_uin=1,current_uin=1,cached_machine=32,sdk_machine=32)))
+            self.assertTrue(rows.pop(2)[1]['configured_and_current_match_route'])
             pending=rows[0][1]['pending']
             self.assertEqual((pending['command'],pending['body'],pending['sdk_sequence']),
                 (item.snapshot.command,item.snapshot.body,item.snapshot.sdk_sequence))
@@ -915,10 +941,61 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             self.assertIs(phase._owner,owner)
             self.assertIsNotNone(phase._inputs)
 
+    def test_missing_natural_bootstrap_and_failed_confirmation_are_distinct(self):
+        with self.fixture(existing=False) as (phase,owner,opened,order,pair,item):
+            with self.assertRaisesRegex(subject.AuthenticatedSessionError,'PENDING_NOT_ONE'):
+                phase.run()
+            self.assertNotIn('carrier.start',order)
+            self.assertNotIn('producer',order)
+            self.assertNotIn(('confirm',phase._route),order)
+            phase.close()
+        with self.fixture(confirm_updates=False) as (phase,owner,opened,order,pair,item):
+            with self.assertRaisesRegex(subject.AuthenticatedSessionError,'CONFIRM_IDENTITY'):
+                phase.run()
+            self.assertTrue(phase.diagnostics['verified_install'])
+            self.assertFalse(phase.diagnostics['next_sign_consumed'])
+            self.assertNotIn('proof.sign',order)
+            phase.close()
+
+    def test_natural_refresh_reuses_owner_and_connection_after_confirm(self):
+        with self.fixture(a2=False,mode1=False,refresh=True) as (phase,owner,opened,order,pair,item):
+            phase.run()
+            self.assertEqual(order.count('owner.open'),1)
+            self.assertEqual(order.count('carrier.start'),1)
+            self.assertEqual(order.count('proof.sign'),2)
+            self.assertEqual(sum(isinstance(row,tuple) and row[0]=='step' for row in order),2)
+            self.assertEqual(owner.signer._request_completion_serial,2)
+            self.assertEqual(phase.diagnostics['natural_refresh_pending'],1)
+            self.assertFalse(phase.diagnostics['type1'])
+            for row in order:
+                if isinstance(row,tuple) and row[0]=='step':self.assertNotIn('type1_request',row[1])
+            phase.close()
+
+    def test_fresh_qimei_root_and_request_budget_do_not_fallback(self):
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            qroot=Path(phase._paths[3])/'qimei'
+            qroot.mkdir(parents=True)
+            with self.assertRaisesRegex(subject.AuthenticatedSessionError,'QIMEI_NEW_ABSOLUTE_ROOT'):
+                phase.run()
+            self.assertNotIn('owner.open',order)
+            phase.close()
+        with self.fixture() as (phase,owner,opened,order,pair,item):
+            for _ in range(8): phase._qimei_provenance('carrier-call',{})
+            with self.assertRaisesRegex(subject.AuthenticatedSessionError,'QIMEI_REQUEST_BUDGET'):
+                phase._qimei_provenance('carrier-call',{})
+            self.assertEqual(phase._qimei_calls,8)
+            phase.close()
+
+    def test_entry_requires_qimei_worker_and_connection_index_together(self):
+        for worker,index in ((Path('MODEL'),None),(None,1),(Path('MODEL'),-1)):
+            options=SimpleNamespace(timeout=60,sdk_timeout=60,qimei_worker_bridge=worker,connection_index=index)
+            with self.assertRaisesRegex(entry.EntryError,'AUTH_FRESH_NORMAL_EXPLICIT_INPUTS'):
+                entry.run(options,Mock())
+
     def test_admission_failure_constructs_no_owner(self):
         with (patch.object(subject,'packet_inputs',side_effect=ValueError('MODEL invalid material')),
               patch('qq_nt_replica.primary_windows_signer.open_windows_signer') as owner):
             with self.assertRaises(ValueError):
-                subject.FreshNormalSdkSession(object(),object(),bridge_path='',worker_bridge_path='',storage_root='',
+                subject.FreshNormalSdkSession(object(),object(),bridge_path='',worker_bridge_path='',qimei_worker_bridge_path='',storage_root='',
                     loader_profile='',connector=lambda **kw:None,deadline=time.monotonic()+60,connection_index=0)
             owner.assert_not_called()

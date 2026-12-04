@@ -553,6 +553,11 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
     if (type(options.timeout) not in (int, float) or not math.isfinite(options.timeout) or
             not 0 < options.timeout <= 900 or not 0 < options.sdk_timeout <= 120):
         raise EntryError('AUTH_TIMEOUT_RANGE')
+    qimei_worker = getattr(options, 'qimei_worker_bridge', None)
+    connection_index = getattr(options, 'connection_index', None)
+    if (qimei_worker is None) != (connection_index is None) or (qimei_worker is not None and
+            (type(connection_index) is not int or not 0 <= connection_index < 1 << 32)):
+        raise EntryError('AUTH_FRESH_NORMAL_EXPLICIT_INPUTS')
     options.login_root = options.login_root.resolve()
     _checked_inputs(options.inputs, options.login_root)
     if any(name == 'qq_nt_replica' or name.startswith('qq_nt_replica.') for name in sys.modules):
@@ -572,16 +577,21 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         entering = core.activate()
         entering.__enter__()
         activation = entering
-        from qq_nt_replica.primary_authenticated_sdk_session import AuthenticatedSdkSession
+        from qq_nt_replica.primary_authenticated_sdk_session import AuthenticatedSdkSession, FreshNormalSdkSession
 
         network.stage = 'sdk_connect'
         _STAGE = 'sdk_inputs'
         factory = AuthenticatedSdkSession if own_bootstrap_factory is None else own_bootstrap_factory
-        phase = factory(material, profile, bridge_path=options.bridge,
+        phase_options = dict(bridge_path=options.bridge,
             worker_bridge_path=options.worker_bridge, storage_root=options.storage_root / 'sdk',
             loader_profile=options.loader_profile,
             connector=network.connect_sdk,
             deadline=min(network.deadline, time.monotonic() + options.sdk_timeout))
+        if qimei_worker is not None:
+            if own_bootstrap_factory is None: factory = FreshNormalSdkSession
+            phase_options.update(qimei_worker_bridge_path=qimei_worker,
+                                 connection_index=connection_index, capture=local_capture)
+        phase = factory(material, profile, **phase_options)
         material = profile = None
         return phase.run()
     except BaseException as error:
@@ -618,6 +628,10 @@ def main(argv=None):
     parser.add_argument('--loader-profile', required=True)
     parser.add_argument('--timeout', type=float, default=600)
     parser.add_argument('--sdk-timeout', type=float, default=60)
+    parser.add_argument('--qimei-worker-bridge', type=Path,
+        help='explicit fresh Own Qimei/Normal composition; uses a new storage-root/sdk/qimei')
+    parser.add_argument('--connection-index', type=int,
+        help='uint32 SSO connection index; required together with --qimei-worker-bridge')
     parser.add_argument('--qr-timing-events', type=Path, help='owned fixed-label monotonic JSONL diagnostic')
     parser.add_argument('--trusted-capture-root', type=Path, required=True,
         help='authorized private local capture root; contains credentials, never publish')

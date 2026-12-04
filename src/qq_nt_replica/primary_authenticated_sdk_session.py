@@ -547,12 +547,15 @@ class FreshNormalSdkSession:
     The caller owns the borrowed capture and login material; this phase owns its
     new Normal carrier, Source Owner, encoder and Windows inputs.
     """
-    def __init__(self, material, profile, *, bridge_path, worker_bridge_path,
+    def __init__(self, material, profile, *, bridge_path, worker_bridge_path, qimei_worker_bridge_path,
                  storage_root, loader_profile, connector, deadline, connection_index, capture=None):
         self.diagnostic_stage = 'fresh_normal_admission'
         self._state, self._close_failure = 'new', None
         self._normal = self._owner = self._encoder = self._inputs = self._carrier = self._runtime = None
         self._closed_parts = set()
+        self._qimei_observations = None
+        self._qimei_active = True
+        self._qimei_calls = 0
         self._context, self._wire_profile = packet_inputs(material, profile)
         self._uin = material.uin
         self._route = str(self._uin).encode('ascii')
@@ -564,9 +567,10 @@ class FreshNormalSdkSession:
             raise AuthenticatedSessionError('FRESH_NORMAL_EXPLICIT_INPUTS')
         import threading
         self._identity = os.getpid(), threading.get_native_id()
+        self._capture_lock = threading.RLock()
         self._machine = self._context.guid.hex().encode('ascii')
         self._appid = profile.sub_app_id
-        self._paths = bridge_path, worker_bridge_path, storage_root, loader_profile
+        self._paths = bridge_path, worker_bridge_path, qimei_worker_bridge_path, storage_root, loader_profile
         self._connector, self._deadline, self._index, self._capture = connector, deadline, connection_index, capture
         self.diagnostics = dict(profile='auth51728/source52230-normal-experimental',
                                 configuration_change_covered=False, verified_install=False, next_sign_consumed=False)
@@ -581,11 +585,64 @@ class FreshNormalSdkSession:
         return remaining
 
     def _record(self, event, **fields):
-        if self._capture is None:
-            return
-        self._capture.record('fresh_normal.'+event, **fields)
-        if not self._capture.available:
-            raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+        # Own Qimei workers and the SDK creator share one borrowed capture.
+        with self._capture_lock:
+            if self._capture is None:
+                return
+            self._capture.record('fresh_normal.'+event, **fields)
+            if not self._capture.available:
+                raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+
+    def _qimei_provenance(self, event, payload):
+        with self._capture_lock:
+            if event == 'carrier-call':
+                if time.monotonic() >= self._deadline or self._qimei_calls >= 8:
+                    raise AuthenticatedSessionError('FRESH_NORMAL_QIMEI_REQUEST_BUDGET')
+                self._qimei_calls += 1
+            self._record('qimei', event_name=event, payload=payload)
+
+    def _open_owner(self):
+        from pathlib import Path
+        from .primary_windows_qimei_composition import open_windows_qimei_signer
+        from .primary_qimei_application import QimeiApplication
+        from .primary_qimei_sdk import QimeiSdkContexts
+        from .primary_qimei_module_backend import QimeiApplicationInputs
+        from .primary_qimei_records import RecordObservations
+        from .primary_qimei_cache import QimeiCacheCodec
+        from .primary_windows_qimei_context import WindowsQimeiContextObservations
+        from .primary_windows_qimei_adapter import WindowsQimeiAdapterAPIBackend
+        from .primary_qimei_request import WindowsAnsiConversion
+        from .primary_windows_ownimage import OwnImageModuleSpec
+        bridge, worker, qimei_worker, storage, loader = self._paths
+        qroot = Path(storage) / 'qimei'
+        if not qroot.is_absolute() or '..' in qroot.parts or qroot.exists():
+            raise AuthenticatedSessionError('FRESH_NORMAL_QIMEI_NEW_ABSOLUTE_ROOT')
+        # Configure the actual authenticated GUID through the existing application
+        # contract. Fresh issuance never borrows another identity's main/identity1.
+        application = QimeiApplication(self._context.guid).configure(QimeiSdkContexts())
+        self._qimei_observations = WindowsQimeiContextObservations(
+            backend=WindowsQimeiAdapterAPIBackend(allow_netbios_reset=False))
+        observations = RecordObservations({('base-path',):str(qroot).encode('ascii')},
+            codec=QimeiCacheCodec(), context_observations=self._qimei_observations)
+        inputs = QimeiApplicationInputs(application.owner, *application.strings(),
+                                        application.option_byte(), observations)
+        epoch, namespace = object(), os.urandom(16).hex().encode('ascii')
+        def current(runtime):
+            return epoch if self._qimei_active and runtime is self._runtime else None
+        def setup(owner):
+            self._normal.construction_setup(owner)
+            self._runtime = owner.signer.runtime
+        return open_windows_qimei_signer(bridge_path=bridge, worker_bridge_path=worker,
+            qimei_worker_bridge_path=qimei_worker, storage_root=storage, qimei_root=qroot,
+            uin=0, machine_id=self._machine, inputs=inputs, epoch=epoch, current_epoch=current,
+            permit=lambda runtime, value:value is epoch and current(runtime) is epoch,
+            physical_namespace=b'FreshNormal_'+namespace, schedule_namespace=namespace,
+            default_counter_owner=b'FreshNormal_'+namespace, convert_ansi=WindowsAnsiConversion(),
+            crt_initial_state=1, sign_enabled=True, readiness_timeout=min(45,self._live()),
+            receiver_setup=setup, provenance_observer=self._qimei_provenance,
+            ownimage_module=OwnImageModuleSpec.for_loader_profile(loader),
+            request_transport=self._normal.binding, notification_environment=True,
+            allow_qqprotect_registry=True, allow_source_cache_write=False)
 
     @staticmethod
     def _receipt_fields(receipt):
@@ -627,9 +684,6 @@ class FreshNormalSdkSession:
         from .primary_source_cold12_binding import fresh_options, DisabledEnvironment
         from .primary_normal_sdk_transport import NormalSdkTransport
         from .primary_sso_frame_carrier import SsoFrameCarrier
-        from .primary_windows_signer import open_windows_signer
-        from .primary_windows_signer_setup import BUSINESS_QUA
-        from .primary_windows_ownimage import OwnImageModuleSpec
         from .primary_logger import _String
         if self._state != 'new': raise AuthenticatedSessionError('FRESH_NORMAL_SINGLE_USE')
         self._live()
@@ -640,81 +694,61 @@ class FreshNormalSdkSession:
             self._encoder=SourceCold12Encoder(self._inputs,routing_number=0,own_inputs=False)
             options=fresh_options(self._machine,appid_override=self._appid,
                                   env_setting=DisabledEnvironment(),appid_service=None)
-            self._carrier=SsoFrameCarrier(self._connect,routing_number=self._uin & 0xffffffff,
+            self._carrier=SsoFrameCarrier(self._connect,routing_number=0,
                 connection_index=self._index,deadline=self._deadline,clock=time.monotonic)
             self._normal=NormalSdkTransport(image_base=0x180000000,receiver_context=0,
                 encoder=self._encoder,options=options,carrier=self._carrier)
-            bridge,worker_bridge,storage,loader=self._paths
             self.diagnostic_stage='fresh_normal_owner'
             try:
-                self._owner=open_windows_signer(bridge_path=bridge,worker_bridge_path=worker_bridge,
-                    storage_root=storage,host_profile_string=BUSINESS_QUA,primary_backend='direct',
-                    ownimage_module=OwnImageModuleSpec.for_loader_profile(loader),
-                    own_business_config={'uin':self._uin,'machine_id':self._machine},
-                    request_transport=self._normal.binding,construction_setup=self._normal.construction_setup,
-                    notification_environment=True,allow_qqprotect_registry=True)
+                self._owner=self._open_owner()
             except BaseException as error:
                 self._owner=getattr(error,'independent_windows_owner',None)
                 raise
             owner=self._owner
             runtime=owner.signer.runtime
             self._runtime=runtime
-            # Provider initialization installs configured UIN. The current-UIN
-            # getter can still return the cold value on same-context confirmation.
+            # The bootstrap owner is cold UIN0 with the authenticated machine.
+            # Confirming the real UIN before bootstrap would set the gate early.
             configured=_String.read(runtime,runtime.image_base+0x67516B0+0x108).value()
             machine=_String.read(runtime,runtime.image_base+0x67516B0+0x70).value()
             current,cached_machine=owner.own_business_identity()
-            configured_matches=type(configured) is bytes and configured==self._route
+            configured_matches=type(configured) is bytes and configured==b'0'
             cached_machine_matches=type(cached_machine) is bytes and cached_machine==self._machine
             sdk_machine_matches=type(machine) is bytes and machine==self._machine
             observed=dict(configured_uin=configured,current_uin=current,
                           cached_machine=cached_machine,sdk_machine=machine)
-            self._record('identity',configured_uin_matches_route=configured_matches,
+            self._record('identity',configured_uin_matches_bootstrap=configured_matches,
                 cached_machine_matches_guid=cached_machine_matches,sdk_machine_matches_guid=sdk_machine_matches,
                 types={name:type(value).__name__ for name,value in observed.items()},
                 lengths={name:len(value) if type(value) is bytes else None for name,value in observed.items()})
             if not (configured_matches and cached_machine_matches and sdk_machine_matches):
                 raise AuthenticatedSessionError('FRESH_NORMAL_ACTUAL_IDENTITY')
+            self.diagnostic_stage='fresh_normal_bootstrap'
+            self._drain()
+            receipt=self._exchange_pending('bootstrap')
             self.diagnostic_stage='fresh_normal_confirm'
             start=len(runtime.events)
             owner.confirm_uin(self._route)
             names=[row[0] for row in runtime.events[start:]]
             self.diagnostics['configuration_change_covered']=all(name in names for name in
                 ('uin.before_source2582','uin.after_source2582'))
-            self._drain()
-            if not self._normal.unsettled_count:
-                self.diagnostic_stage='fresh_normal_producer'
-                if owner.device_refresh_is_async(): owner.request_device_refresh_async()
-                else: owner.request_device_refresh()
-                self._drain()
-            if self._normal.unsettled_count!=1:
-                raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_NOT_ONE_NOT_READY')
-            item=self._normal._queue[0]
-            snapshot=item.snapshot
-            if snapshot.validate(owner) is not snapshot or snapshot._runtime is not runtime:
-                raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_RUNTIME')
-            from .primary_source_cold12 import _TYPE1_COMMANDS, _COMMANDS
-            if snapshot.command not in _TYPE1_COMMANDS+_COMMANDS:
-                raise AuthenticatedSessionError('FRESH_NORMAL_COMMAND_NOT_READY')
-            self.diagnostics['type1']=snapshot.command in _TYPE1_COMMANDS
-            self.diagnostics['sdk_mode']=int(snapshot.command in (_TYPE1_COMMANDS[0],_COMMANDS[1]))
-            self._record('pending', pending=dict(command=snapshot.command,body=snapshot.body,
-                sdk_sequence=snapshot.sdk_sequence,record=snapshot._record,node=snapshot._node,
-                receiver=snapshot._receiver,domain=snapshot._domain,
-                snapshot_identity=id(snapshot),producer_identity=id(snapshot._producer),
-                epoch_identity=id(snapshot._epoch),runtime_identity=id(runtime),owner_identity=id(owner),
-                signer_identity=id(owner.signer),service_identity=id(snapshot._service)))
-            self.diagnostic_stage='fresh_normal_exchange'
-            serial=owner.signer._request_completion_serial
-            self._carrier.start()
-            pair=dict(type1_request=self._request,type1_reply=self._reply) if self.diagnostics['type1'] else {}
-            result=self._normal.step_once(drain_timeout_ms=min(60000,int(self._live()*1000)),**pair)
-            receipt=owner.signer._last_request_completion
-            self._record('completion',sdk_sequence=snapshot.sdk_sequence,
-                runtime_identity=id(runtime),owner_identity=id(owner),receipt=self._receipt_fields(receipt))
-            self._verify_install(snapshot,item,result,receipt,serial)
+            configured=_String.read(runtime,runtime.image_base+0x67516B0+0x108).value()
+            current,cached_machine=owner.own_business_identity()
+            confirmed=(configured==self._route and current==self._route and cached_machine==self._machine)
+            self._record('confirmed',configured_and_current_match_route=confirmed)
+            if not confirmed:
+                raise AuthenticatedSessionError('FRESH_NORMAL_CONFIRM_IDENTITY')
             self.diagnostic_stage='fresh_normal_proof'
             self._prove_sign(receipt)
+            self._drain()
+            self.diagnostics['natural_refresh_pending']=self._normal.unsettled_count
+            if self._normal.unsettled_count:
+                receipt=self._exchange_pending('refresh')
+                self.diagnostic_stage='fresh_normal_refresh_proof'
+                self._prove_sign(receipt)
+                self._drain()
+                if self._normal.unsettled_count:
+                    raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_REMAINS_PENDING')
             self._state='returned'
             return AuthenticatedSdkResult('auth51728/source52230-normal-experimental',True,True)
         except BaseException as error:
@@ -728,6 +762,36 @@ class FreshNormalSdkSession:
                 error.fresh_normal_capture_failure=capture_error
                 error.add_note('FreshNormal passive failure capture failed: '+repr(capture_error))
             raise
+
+    def _exchange_pending(self, phase):
+        from .primary_source_cold12 import _TYPE1_COMMANDS, _COMMANDS
+        if self._normal.unsettled_count!=1:
+            raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_NOT_ONE_NOT_READY')
+        owner,runtime=self._owner,self._runtime
+        item=self._normal._queue[0]
+        snapshot=item.snapshot
+        if snapshot.validate(owner) is not snapshot or snapshot._runtime is not runtime:
+            raise AuthenticatedSessionError('FRESH_NORMAL_PENDING_RUNTIME')
+        if snapshot.command not in _TYPE1_COMMANDS+_COMMANDS:
+            raise AuthenticatedSessionError('FRESH_NORMAL_COMMAND_NOT_READY')
+        self.diagnostics['type1']=snapshot.command in _TYPE1_COMMANDS
+        self.diagnostics['sdk_mode']=int(snapshot.command in (_TYPE1_COMMANDS[0],_COMMANDS[1]))
+        self._record('pending',phase=phase,pending=dict(command=snapshot.command,body=snapshot.body,
+            sdk_sequence=snapshot.sdk_sequence,record=snapshot._record,node=snapshot._node,
+            receiver=snapshot._receiver,domain=snapshot._domain,
+            snapshot_identity=id(snapshot),producer_identity=id(snapshot._producer),
+            epoch_identity=id(snapshot._epoch),runtime_identity=id(runtime),owner_identity=id(owner),
+            signer_identity=id(owner.signer),service_identity=id(snapshot._service)))
+        self.diagnostic_stage='fresh_normal_'+phase+'_exchange'
+        serial=owner.signer._request_completion_serial
+        if phase=='bootstrap': self._carrier.start()
+        pair=dict(type1_request=self._request,type1_reply=self._reply) if self.diagnostics['type1'] else {}
+        result=self._normal.step_once(drain_timeout_ms=min(60000,int(self._live()*1000)),**pair)
+        receipt=owner.signer._last_request_completion
+        self._record('completion',phase=phase,sdk_sequence=snapshot.sdk_sequence,
+            runtime_identity=id(runtime),owner_identity=id(owner),receipt=self._receipt_fields(receipt))
+        self._verify_install(snapshot,item,result,receipt,serial)
+        return receipt
 
     def _verify_install(self, snapshot, item, result, receipt, starting_serial):
         from .primary_signer import _RequestCompletionReceipt
@@ -785,17 +849,21 @@ class FreshNormalSdkSession:
         if self._close_failure is not None: raise self._close_failure
         if self._state=='closed': return
         parts=(('normal',self._normal if self._normal is not None else self._carrier),
-               ('owner',self._owner),('encoder',self._encoder),('inputs',self._inputs))
+               ('owner',self._owner),('qimei_context',self._qimei_observations),
+               ('encoder',self._encoder),('inputs',self._inputs))
         try:
             for name,resource in parts:
                 if resource is not None and name not in self._closed_parts:
                     self.diagnostic_stage='fresh_normal_'+name+'_close'
                     resource.close()
                     self._closed_parts.add(name)
+                    if name=='owner': self._qimei_active=False
         except BaseException as error:
             self._close_failure=error
             error.fresh_normal_phase=self
             raise
         self._normal=self._owner=self._encoder=self._inputs=self._carrier=self._runtime=None
+        self._qimei_active=False
+        self._qimei_observations=None
         self._context=self._wire_profile=self._request=self._reply=self._capture=None
         self._state='closed'
