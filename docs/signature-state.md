@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-04。**Own bootstrap→confirm→sameOwner SIGN 已实证；整体 NOT_COMPLETE；Goal ACTIVE；a5真实刷新已越过第二次validate并发包/回包，外层SSO -10003拒绝；无新材料安装/消费。关闭明确runtime_tls_base不匹配，整体仍未完成。** 不使用“接近完成”百分比。
+更新：2026-12-04。**Own bootstrap→confirm→sameOwner SIGN已实证；整体NOT_COMPLETE。旧a5刷新外层SSO -10003；本轮同accepted连接的resident组合已实现、MODEL及独立审查通过，真实验证待新扫码。** 当前空SDK缓存关闭及一次SIGN/drain后关闭已有实际正例，a5带材料路径TLS问题未复现/未宣称修复。不使用“接近完成”百分比。
 
 固定 Source 为 QQ **9.9.33-52230**。本工程负责签名、SDK材料及合法会话交接，不接管登录算法；历史登录 experimental51728/protocol12 与 Source52230 是不同实验轴，互操作资格不能混写。Own 指本方协议与复刻 runtime；Native 指原生 QQ 的参考观察。实际 Own 成功不等于 Tencent 原 DLL oracle、完整 SIGN 数学/逐位等价或任意业务服务器接受。
 
@@ -69,7 +69,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-当前代码提交为 **`ee26ec67b3c5ac097030060366772bcb709b37c1`**（9个日志相关代码/测试/manifest文件），签名分支 `codex/signature-material-b-20261120`，main未改。前置5eaf068交付nonwait/FIFO/原批生命周期修复，ef78381追加D78失败原因细分。本次只补原日志字段、异常调用链与关闭失败notes，不宣称修复SSO拒绝/正常关闭或新增SIGN算法。后续纯文档提交不改变此代码标识；远端交付由同名origin ref核对。
+当前代码提交为 **`7c2b895af101bf81fdae3dd725ade2c160eb3d53`**（5个resident组合代码/测试/manifest文件），签名分支 `codex/signature-material-b-20261120`，main未改。前置5eaf068交付nonwait/FIFO/原批生命周期修复，ef78381追加D78失败原因细分，ee26ec6补原日志字段/异常调用链/关闭notes。本次保留原accepted连接并按顺序切换core；没有改SIGN数学或登录算法，尚未证明解决-10003。后续纯文档提交不改变此代码标识；远端交付由同名origin ref核对。
 
 前置已交付的 **13文件**（本文件文档另计）覆盖nonwait、有限FIFO、原批生命周期修复及D78失败诊断：
 
@@ -101,14 +101,13 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 当前最小推进顺序（具体运行另行登记）
+## 下一步：等待新扫码后验证resident组合
 
-1. 锁序风险已修复，修前回归复现、修后10项相关检查及定向复核通过；复用这些证据，不重复修复或重跑无关基线。
-2. 复用a2/a3的bootstrap安装、confirm及sameOwner消费证明。已修复“原批完成证明＝最近批索引”的错误；真实pending所有权检查保留，5项定向MODEL通过。a4未走到修复目标，其实际通过证据现见a5；该局部不等于新材料业务闭环，不因本地绿而标完成。
-3. a5已证明原批生命周期修复在实际路径越过SIGN/drain后校验、完成请求/回包与原失败completion；当前最早材料断点是外层SSO -10003。只读核现有type1凭据与Origin20来源/peer映射；关闭则仅追已确定runtime_tls_base保存/恢复条件。无新事实不改协议/身份、不重跑或认定需QR。
-4. 后续 Qimei结果是否自然更新 SDK metadata仍 UNKNOWN；protocolTokenHex、完整通知／刷新、secure/empty/mode1、过期／失败保旧、取消／迟到／部分发布及剩余 close债务保持未完成，按实际依赖处理。
+1. 已实现/已证明的bootstrap、选材、SIG消费、锁序/原批生命周期及限定close不再重复装配。新交付只解决同一accepted连接的组合能力，MODEL与独立审查不能替代远端验收。
+2. 公共脚本 `run_authenticated_sdk_session.py` 通过 `--qimei-worker-bridge <DLL Path>` 配对 `--connection-index <uint32>`选择Fresh，再配既有 `--trusted-capture-root`。DLL Path不是活worker，真实SDK Owner在current core内创建；非Fresh legacy及显式offline DTO脚本仍是各自原范围，不能冒充resident。
+3. 下一次实际GO须绑定本代码/Source及DLL/sidecar、真实Own profile/新accepted会话和有限预算，记录原连接身份/原11累计剩余、认证安装/刷新及同Owner消费、完整异常和正常关闭。不能照旧a5的offline resume或旧pins启动，不因上次phase120s失败而隐含逐请求续期。
+4. 当前公共入口必新建transport并无条件发QR，没有免扫码resume/导入其他live accepted连接路径；本任务旧socket均已关闭。用户此前要求“暂时离开，需要扫码时暂停goal”，本方代码/检查/交付就绪后在此等待扫码，不提前发码。全范围其他未决项保持原范围，不缩减Goal。
 
-**Goal 已由用户恢复为 ACTIVE。** 当前没有“必须扫码”的证据；若下一步确需扫码且用户仍不在，按已有指令暂停 Goal。旧 GO、网络预算、pin绑定和命令均不得自行恢复执行。
 ## 固定运行边界
 
 - 已有用户授权：可信本机采集及原始TLV／密钥／回包保存到任务私有G盘，不入聊天／Git；不因重新恢复任务而重复索要已给授权。
@@ -132,13 +131,13 @@ Root对范围收敛、事实归并和当前状态质量负责；不能把停滞�
 - 用户给定登录目录的registration_overlay/resident_run.py已有run_session(...,on_authenticated) RAM回调，签名CLI已有_login_phase一次接入，material/profile含票据、身份、app_id/sub_app_id；reconstruct_inputs是离线恢复，不是live证明。没有缺一个待写的签名交接API。
 - UNKNOWN仍是实际上层issuer、experimental51728 DTO对固定52230的资格、选定service账户key/appid，以及登记manager与transport+38是否同一安装。registration_overlay的require_session+InfoSync ret0随后关闭连接不证明这些资格；CredentialBoundSession.online固定false也不是健康查询。所需是登录集成方沿现有回调提供同上下文来源绑定证据，不是让用户贴密钥；不猜改票据/appid、不据-10003断言过期或发QR。
 
-### 关闭：保留真实失败，下一候选只准备未执行
+### 关闭：空SDK缓存正例通过，带材料路径仍有历史失败
 
 - D78只读定位：_save_domain确实保存TLS base/epoch新dict，_creator_closing_context与_restore_domain逐项恢复，_safe_restore不改aliases；未证实“恢复循环漏base”。_creator_crt_context退出会从当前runtime重存state，因此要在失败瞬间观察三关系，不能拿finally后值补写。
 - 本轮primary_windows_threads.py只在原InputError增加三条bool note：保存state含base、保存base匹配原domain、恢复后base匹配保存base。原guard/失败类型/恢复/所有权保持，无重绑/分配/原始指针。轻量实际handler→嵌套异常组→原error_record→JSON读回通过；不是Native正常close通过。
 - `A/creator-close-standalone-20261204/a1/` 已实际终态exit1：公共工厂等待材料时自然kind4 HttpSendRequestA失败，Owner未返回，Normal.close/晚到completion/目标Owner.close未到。identity1 decoded accepted，main走cold，不能声称QimeiRestoreMain成功。2 carrier-call/2 carrier-error/0 return，旧投影丢失数值，UNKNOWN且不能套用其他运行12029。构造回滚18阶段完成、registrar关闭/file pending0/retained CRT0/bridge unloaded，仅属回滚路径。
 - a1共享Seconfig260B前后SHA同，QQProtect两值观测同、无写回；父27836/子12084均回收/handle关闭，无terminate，资源0。证据该目录 `execution/observed-summary.private.json` 及原child/parent/provenance，最终pins bb0ba61d85af867d7feb4cef8e5e30b3aab90a25aa27f2f76886ac0fb0f24146。已消费GO不可复用。
-- 同方向第2候选 `A/creator-close-standalone-20261204/a2/` 仅准备：复用合法Own四份密文及原profile，公共wait_for_material=False允许nullable Qimei metadata；自然queue/健康Owner/空SDK cache断言保持，无预填Seconfig/材料。旧sys.exception私有绕取草稿已撤回，现用生产显式exception及原Capture编码器。私有runner b572ba9a87fb10aa721cc84a20ac1872410855483782652d835c27e8d329d11e、Sink675581c690fb100616a1762b98841316f905a40ba8d8849c56388fb6585dae2e。无最终Doc/HEAD绑定、无Native GO、无Owner存活；不得继续编号清零失败或无限重跑。
+- 同方向第2候选 `A/creator-close-standalone-20261204/a2/` 已一次执行exit0：公共nonwait、新Owner/自然queue1→0/空SDK cache，Normal.close qualification=true，原序列晚到失败completion=no_pending且Owner前后健康；同creator线程Owner.close实际RETURNED，19cleanup completed/state closed/retained CRT0/file pending0/CRT closed/bridge unloaded，无关闭错误。实际metadata为空bytes长度0，不证明Qimei主材料或服务器成功。两条自然WinInet错误均HttpSendRequestA/12029，尝试发送真、成功假、远端未知，各3个Internet句柄已关闭；源异常数值/因果/notes经新日志实际保存。SDK wire/SIGN未进入，Seconfig前后SHA及QQProtect两值观测同。原session66823 exit0，父2396/子12824均reap并确认不存在，handle关闭，无terminate/资源0；不是OS回收冒充正常close。证据该目录execution/observed-summary.private.json及原child/parent/provenance。最终pins2208d7e2…56651绑定Source/Doc71b00f16…918c2/HEAD a73b617a。GO已消费；三关系失败未触发，a5 D78根因仍未知。
 
 ## 本轮日志变更与有效检查
 
@@ -147,12 +146,51 @@ Root对范围收敛、事实归并和当前状态质量负责；不能把停滞�
 - `LOGGER-STATUS-CORRELATION/a1`：嵌套真实NormalSdkTransportError(-10003)保status/code/notes，batch row区分SDKseq与wireseq/None，旧相关异常/FIFO行为，共 **4 passed in0.61s exit0**。完整原命令/输出/输入SHA在 `A/fresh-bootstrap-composition-20261204/nonwait-init/logger-focused-20261204.execution.json`，SHA bb4c60bdb1d3a4e19063ecceccb76d27619c7a991450236ee8e0e8a23cae9673，绝对执行时间unknown、不补造。
 - `CREATOR-CLOSE-NONWAIT-PREP/a2`日志局部：2项既有dispatcher unittest通过；真实WinInetFailure经实际dispatcher→WindowsQimeiModuleIO.provenance→私有显式Sink→原Capture.exception→JSON读回通过，同一异常对象/数值/phase/flags/close_results/因果/notes保留。原命令/输出/输入绑定见a2的 `{dispatch-focused,explicit-carrier}.execution.json`。无Native/网络。
 - `QIMEI-ERROR-SINK-CONTRACT/a1`发现公共Fresh原来会将BaseException记为$unserialized（此分支并不自动available=false）。`QIMEI-PUBLIC-ERROR-LOG/a1`已在原锁内显式调用既有异常编码器，原qimei事件仍保完整剩余metadata；None/capture不可用语义保持。真实公共入口读回 **1 passed in0.17s exit0**：数值/phase/notes/cause/metadata完整、unserialized0/available真。证据 `A/fresh-bootstrap-composition-20261204/nonwait-init/qimei-public-error-log-20261204.execution.json`，SHA f7bf289659baebfcc6b553f5b82e632353caa72fdf4a09ac5345bac1320cb247；复用原4项未重跑。
-- 最终session SHA d756ae2441c40fbb6a1ae0b520435287b93a0b02030f53553d7d8e789e76db84；dispatch2a23f2534413420f02025b47f09ed73ebdeabcf62b431a89cdb5ba2de43e329d；WindowsThreads5efdd22ab92698c53a898cd041382f7b3e01e3492394747650c253cddf16d369；creator_domain保1f01132e29b63f47519f8936938bb106c1f8b5cfbc27c98246f8f37c03ba24db。manifest0585e81d83df572dd3a49926ccd160d72141b9608e5e13f2f07e48f410ea1d88/sidecar3abe896217412fcb3359657fcf2c31ea92d1e5e46a417a45fbb818dcaf3c9b47，相应行递次移交/更新，其他既有项保留。
+- 日志交付基线session SHA d756ae2441c40fbb6a1ae0b520435287b93a0b02030f53553d7d8e789e76db84；dispatch2a23f2534413420f02025b47f09ed73ebdeabcf62b431a89cdb5ba2de43e329d；WindowsThreads5efdd22ab92698c53a898cd041382f7b3e01e3492394747650c253cddf16d369；creator_domain保1f01132e29b63f47519f8936938bb106c1f8b5cfbc27c98246f8f37c03ba24db。manifest0585e81d83df572dd3a49926ccd160d72141b9608e5e13f2f07e48f410ea1d88/sidecar3abe896217412fcb3359657fcf2c31ea92d1e5e46a417a45fbb818dcaf3c9b47，相应行递次移交/更新，其他既有项保留。
 - 原creator-domain重型检查两轮仍NOT_PASS/UNKNOWN：整文件pytest60s超时，后两case首项60.501s未返回/次项未开始，不是断言FAIL，原因未证；不跑第三轮。原日志 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a5/preparation-checks/creator-domain{,-focused}.*`。原Popen已terminate/wait/handle关闭，后轮PID9356不存在，首轮无单独落PID，不补写历史清单。新的轻量日志检查不冒充该Native行为通过。
 
-## 当前合同与交付
+## 本轮进一步取得的实际证据
 
-- 本轮所有实现者write_quiesced=true，无新增运行中服务/Native/网络实验。Root只维护本唯一Doc；历史GO、旧pending和准备pins均不能自动执行。
-- `LOGGER-CANDIDATE-GIT/a1` → `/root/signature_logger_git`（6.1Sol workflow_deliver）：9个代码/测试/manifest目标已定向提交ee26ec67b3c5ac097030060366772bcb709b37c1，106增11删；指定hash/manifest/sidecar及CRLF-aware检查符合合同，index空，无范围外修改。Root已同步本文件；剩余授权仅定向提交此Doc、正常push至原签名分支并核远端ref，不再改源码或重跑检查。禁止main/force/reset/stash/add-all/私有证据。此Git授权不能作为Native/网络/二维码GO。
-- 后续业务优先级仍是SSO -10003所需同上下文issuer/build/key/appid绑定，而非重复已证bootstrap、编新交接API或猜改字段。关闭a2只准备，若另行选择执行，需当前Doc/Source最终绑定及新的有界GO；SDK wire/SIGN预算0，Seconfig写/NetBIOS RESET false，仅父监督360s存活内Source自然固定Qimei POST、无人工重试。360s为终止监督触发，不是Native close硬截止；借用依赖须持有至正常关闭，失败保债务并核本任务进程回收。
-- 全范围Goal仍ACTIVE/NOT_COMPLETE；protocolTokenHex、完整通知/刷新/失败/取消等缺口沿上表。无必须QR的证据，若后续确需扫码且用户不在，按用户指令暂停Goal。Claude此前拒绝边界保持，不重试规避或假称它领导了本轮决定。
+- `CREATOR-SIGN-DRAIN/a1`：H/a3-sign-drain（H=A/creator-close-standalone-20261204），在a2同一合法Own恢复profile上只增加一次真实SIGN及drain，均RETURNED，自然N1→1/原head保留/健康及SDKcache空；Normal.close1→0/dispatched、晚到原head failure completion=no_pending，释放检查通过；Owner.close实际RETURNED，19cleanup全部完成、CRT/worker-domain retained0/file pending0/CRT closed/bridge unloaded。没有触发TLS guard，三关系notes未产生；这个前缀不足以复现a5，而且与Origin20不是同一profile，不能跨profile排除历史故障。
+- 原session59323 exit0，父14104/子20412均reap/handle关闭并确认不存在，无terminate/OS资源0。两retired thread的native_still_active=true历史元数据与joined/handle_closed=true同时保留，不抹除也不单凭其认定存活。两自然Qimei错误均HttpSendRequestA/12029，各3个Internet handle关闭，Seconfig260B内容SHA及QQProtect两值前后同。SDK wire0，无新材料安装声明。
+- 证据H/a3-sign-drain/execution/observed-summary.private.json（SHA70cbf89c889effb844e9b24465d6a526bab8e969ae0a00d6326c329271a29fe7）及原parent/child/provenance；最终pins62d93e8ae473053ffb7dbfafe6cc6e2aa3f333e191c7fe577ccdb6f2b6eb0619、Doc69a123f3b43022776fd5b706a35c1069411876841fbb5183ba688c0cde87613e、HEAD a73b617a。a2和本次GO均已消费，不自动再加阶段/重跑；任务OS资源0。
+
+## 已核清的边界与停止重复项
+
+- `TYPE1-UPPER-ISSUER/a1`：setter只定位到MSFService虚表；callers空不能证明无caller。initConfig公开Node descriptor→D4F6B2→D4F840读取外部可选字符串，不证明上层实际选值。issuer/账户key/appid资格继续UNKNOWN，不再重复字段映射或以-10003推断票据过期。
+- `PROTOCOL-HEX-BOUNDARY/a1`：两份既有报告已足够，无新的固定52230 producer/consumer资格。第三方wrapper的truthy UTF8→hex、falsy空串、inflight和旧值fallback不能移植成Own合同。保留原目标，先缺版本/API/类型/Owner绑定，不新造Token接口。
+- `SSO-SIGN-INPUT-BINDING/a1`：实际a5 event36/37逐字节证明最终command/body一致，wireseq7291697，包中reserve field24确实使用该次Normal.step_once生成的SIGN，子项1/2/3非空；不同于event33独立proof。未发现实际command/body错绑；字段非空不证明算法或服务器接受。
+- `FIXED-SIGN-PROVIDER-INPUT/a1`：固定72C5FE→BA22B0的R9D来自原虚方法第五参低32，未被来源证据命名为SDKseq或wireseq。既有最终arg4-decimal-flow分析已证正常显式值流转signed32短字符串后返回指针在使用前覆盖，body复制独立，无已证材料/输出依赖，明确不支持加seq输入/改adapter；非全程序或服务端接受证明。报告P/replica-primary-sign-core-20261019/main96-fixed-primary-sso-signature-adapter-20261118/static-sequence-use/arg4-decimal-flow/FINAL-RESULT.json，SHA3fbe7fbb4ee186198ce65caa5204f86d40a62e244676b210729b21378348f2f3，四项相关IR/edges/live-ranges/receipt SHA匹配，未重复解码。当前_sign_body不调用五参数invoke_primary_entry，不能说arg4默认0或把adapter常数2当它。此方向停止猜修。
+- `A5-TAIL-SEMANTICS/a1`：原seq3/online SecureA2Access在event35已存在，不是errorcompletion新建。event41 items是原冻结batch，不是剩余queue重新枚举；remaining2中未知新tail的命令/type/domain/产生时点未保存。不能推断Source转回NoA2或新增retry/无限追tail。
+
+## 新交付：保留accepted连接，合法切换core
+
+已证缺口：C._login_phase创建原transport（CLI:502），经L.run_session传入；L:153在InfoSync accepted后、:172关闭前同步调用on_authenticated。原C回调只存DTO，随后登录Owner/core/连接全关，再启动SDK新连接。此事实不是-10003原因证明，但当前组合无法验证同一accepted连接。
+
+`RESIDENT-SDK-COMPOSITION/a1`拟回调内直接启动SDK，开发前发现真实隔离冲突而未编辑：signature_core.IsolatedCore.activate要求sys.modules无qq_nt_replica；历史login core仍活且不同current pins，已confirmUIN的登录Owner也不是Fresh coldUIN0 Owner。该方案已废止，不能删namespace、假online或借旧core绕开。
+
+`RESIDENT-CORE-LIFETIME/a1`已给可实施Source合同：W.send/receive/close仅socket/clock/thread/buffer，heartbeat经Q冻结的本地codec，不依赖qq_nt_replica；policy_domain只临时patch登录runtime，返回还原；qr/glue关闭不销毁捕获material/profile。因此C可保有原rawtransport，L只借用，原登录清理正常结束后才激活current SDK core，无需两core共存或IPC。
+
+**本轮实现行为约定 `RESIDENT-SDK-COMPOSITION/a2`（已完成并审查）**：
+
+- 责任人`/root/nonwait_a4_execute`，6.1Sol implement。拥有C/run_authenticated_sdk_session.py现有组合、src/qq_nt_replica/primary_authenticated_sdk_session.py必要carrier注入接缝、相应聚焦CLI/session测试及Source manifest对应行/sidecar。CLI无既有测试时可新增一个针对真实跨阶段缺口的文件。保留他人修改；L、signature_core、Signer/Threads、RootDoc和Git不属写入范围。
+- 顺序固定：C独占raw物理关闭责任→L借用facade→accepted回调仅捕获原material/profile→L正常释放借用/qr/glue与policy还原→登录observer/Owner/activation/core正常关闭→current Fresh独立cold-UIN0 Owner经同一raw完整frame exchange→SDK借用释放及SDK资源按原顺序收尾→C最终raw.close一次/stop guard。登录清理失败不进SDK，保原主因/异常组及Native retained/debt。
+- Fresh仅加必要可选carrier注入并与新连接connector互斥，原默认流程/日志/有限FIFO保真；借用start验证真实accepted绑定/同线程/期限/未关闭，复用既有SSO编码，不重connect/startup/ping或失败改连。close只释放SDK视图；不改登录算法、appid/票据，不混Native身份或另device profile。
+- 原raw掌管11累计额度/inflight/buffer/heartbeat，原样继承，不重置/绕过或另造counter；预算耗尽真实失败。SDK/global绝对期限按既有阶段规则一次算定，不逐请求续期；accepted前post-confirm登录期限不篡改。原socket网络许可持有至最终close，继续拒绝新DNS/socket/connect，不转connect_sdk。
+- L无条件connection_closed通知/flags须按raw真实本地物理状态投影或明确为借用释放，不能fake online=True。原Sourcefd文本可保私有，但不能冒充已物理关闭。原material/profile身份不变；Owner与网络域释放责任明确。
+- 必要轻量MODEL覆盖实际函数组合的同raw/frame、core先后激活、最终物理close一次且无connect/ping、原额度/heartbeat延续、deadline不续期、登录清理失败不进SDK、业务/cleanup异常并存及闭连通知保真。复用无关成功证据，不跑全套/重型Native。
+
+本轮5文件已定向提交7c2b895af101bf81fdae3dd725ade2c160eb3d53，441增26删。全部源码写入者静止，9个去重MODEL通过，独立生命周期审查approve；本轮Root只写本文件。代码commit与Doc分开，正常push后核同名远端ref，禁止main/force/reset/stash/add-all/私有证据入库。
+
+**没有当前Native/登录/扫码/SDK网络GO。** 当前完成标准是可审阅候选与轻量检查；真实验证另需绑定当前输入，证明同一物理连接跨登录清理后可交换、current Fresh正常运行/关闭并保存原始服务器状态。MODEL不证明-10003解决、跨build资格或远端接受。确需新扫码且用户仍不在时，按其既有指令暂停Goal，不提前生成二维码。
+
+Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理，本轮代码/检查/Git交付完成后依用户条件暂停、等待可扫码再恢复。以上正常close正例不替代SDK刷新新材料/后续消费、protocolTokenHex、通知/失败/取消等剩余验收。Claude此前拒绝边界保持，本轮由Codex按真实Source协调，不重复请求或改顾问规避。
+- `RESIDENT-SDK-COMPOSITION/a2` 入口范围澄清：公共run以qimei_worker非None（既有要求配对connection_index）进入Fresh；此路径一律resident，包括own_bootstrap_factory覆盖时也传connector=None及同accepted carrier，不支持则原TypeError失败，不因override兼容静默另连。qimei_worker=None的非Fresh legacy及明确offline DTO脚本保留原范围，不称resident。此澄清不增兼容开关/回退策略。
+
+- `RESIDENT-SDK-COMPOSITION/a2` 候选已静止，9个不同聚焦MODEL case有效通过：resident实际C.run/_login_phase与L.Transport.exchange组合6项、原guard/default相关及Fresh注入共计9项去重。首命令缺PYTHONPATH收集失败、注入fixture的Normal.close未委托失败均原样保留；只按真实Normal.close合同修fixture后exec834d94两Fresh项通过0.31s/exit0，其他原成功按相关输入增量复用。完整原命令/输出/退出码/输入SHA见B/resident-sdk-composition-20261204.execution.json（B=A/fresh-bootstrap-composition-20261204/nonwait-init），SHA87dcd1a0501076c6909a9de3b7c08e5517b16033130c4880ef4eecbb8d46aef3。无Native/网络/QR，进程全部终态/资源0，write_quiesced=true。
+- 最终CLI SHA4804712293549d9c04a0425824d35aa0805e335a97f1b5c033f60ce0ccbc5577；session76112c1b00d8aa546b91ab223c835b794a9f89f38651b30afec8149bfa7421e6；报告聚焦tests SHA b0a41aded878986451bbe2a6a79353958eb8eae67409e92f8afe2abe8656beac；manifest85dc1ddf9d1d4be1b88c609e275186d075c9ac351dcbab465a2104a424c70a03/sidecar4418e90cd22e5b3ea7e3dee8dfb4f839290b9990d770186ec94cfafde2334291，仅session行更新，逆替换回原0585精确一致。CLI原无manifest项未扩表，dispatch2a23/Threads5efd/creator1f01/capture424d保持原SHA。
+- `RESIDENT-SDK-LIFETIME-REVIEW/a1` 独立审查派发预留，6.1Sol workflow_review，只读冻结候选：以上CLI/session/相关聚焦测试/manifest，以实际Git变更清单核文件范围和精确输入。按原a2合同检查连接身份/两个core先后/借用关闭/真实物理close/原11及inflight-heartbeat-buffer/deadline/无新connect-ping-fallback/异常与清理债务/闭连通知及lazy import，不把作者总结或MODEL当真实Native接受。Source/测试/manifest在verdict前冻结，审查不改实现/测试/RootDoc/Git，不重跑原检查、不Native/网络/QR；有实质缺陷只返可定位发现，Root交原实现者集中修复，最多两轮后重规划。审查通过后Git交付，再按真实扫码需要执行用户已有暂停条件。
+- `RESIDENT-SDK-LIFETIME-REVIEW/a1` 独立workflow_review（/root/resident_sdk_review，6.1Sol）已approve：冻结CLI/session/test/manifest/sidecar匹配，未发现阻断性缺陷；按实际代码核同raw/先退休login core/current cold Owner/无新connect-ping/原11-inflight-heartbeat-buffer/deadline/闭连投影/原异常组及债务，复用9个MODEL原证据，无重复检查或Native/网络/QR。有效测试确切路径tests/test_primary_authenticated_sdk_session.py，SHA b0a41aded878986451bbe2a6a79353958eb8eae67409e92f8afe2abe8656beac。
+- 实际入口已核：qimei_worker是--qimei-worker-bridge提供的DLL Path，不是存活Native worker；配对--connection-index显式uint32。真worker/Owner在current SDK core内创建，故无需dummy mode selector或延迟factory。可用现有公共CLI；真实a5曾用A/qimei-canonical-assembly-20261201/native-helpers/qimei/primary_worker_bridge.dll及index1，下一次须绑当前DLL/sidecar，不复用旧pins/Owner/offline脚本冒充resident。
+- 当前公开Fresh真实验证确需新扫码：run必经_login_phase新建transport；L.run_session新QrAttempt、无条件prepare_fetch/QR_ISSUED再等手机确认，没有免扫码resume/导入其他live accepted transport分支；本任务旧socket均已闭。用户此前“暂时离开，需要扫码时暂停goal”条件在代码/检查/交付就绪后适用，不提前发码。
+- `RESIDENT-SDK-GIT/a1` → `/root/signature_logger_git`（6.1Sol workflow_deliver）：5文件已提交7c2b895af101bf81fdae3dd725ade2c160eb3d53，冻结hash/manifest单行与CRLF-aware检查符合合同，当前仅本Doc未提交、index空、无范围外修改。Root已同步本文件并静止，剩余授权仅定向提交此Doc、正常push全部至原签名分支、核远端ref和工作树；不重跑检查/Native/QR或改Source。不main/force/reset/stash/add-all/私有证据。此Git授权不是网络或扫码GO。
