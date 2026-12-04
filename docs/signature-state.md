@@ -56,9 +56,9 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-生产代码已交付基线为 **`e8fe52f`**；此标识指代码基线，即使后来只有本文件的文档提交也仍成立。基线已有 Fresh组合及 Capture异常树保存修复；历史 SDK/Qimei成功入口不需要重写。
+当前已交付代码提交为 **`5eaf068fa26bcd3fe8cd42dcf2d4147abed788c4`**，已正常推送到 `origin/codex/signature-material-b-20261120` 并核远端一致；main未改。包含本轮12个代码/测试/manifest文件及当时唯一文档，历史e8fe52f是前置基线。后续纯文档提交不改变此代码交付标识。
 
-当前未提交候选为下列 **12文件**（本文件文档另计），覆盖nonwait、有限FIFO及原批生命周期修复；本轮不改其他Source：
+本轮已交付的 **12文件**（本文件文档另计）覆盖nonwait、有限FIFO及原批生命周期修复：
 
 - `src/qq_nt_replica/primary_qimei_module_backend.py`
 - `src/qq_nt_replica/primary_windows_qimei_composition.py`
@@ -121,3 +121,10 @@ Root对范围收敛、事实归并和当前状态质量负责；不能把停滞�
 - `D78-CLOSE-CAUSE/a1` 完成：`primary_creator_domain._validate_domain` 同一异常涵盖region身份、span offset、domain TLS值、runtime TLS base、runtime epoch地址五项。前置creator身份/线程/epoch/lease与域发布/未退休/services未关闭检查均已越过，故错误名不能直接证明Owner失效或region被替换。失败在`_creator_closing_context`恢复保存状态后激活TLS入口，guest callback尚未真正进入；事后finally保存状态不能补写失败瞬间值。
 - a4无heartbeat角色；`heartbeat_joined_cleanup=completed`可能是无scheduler的直接返回，不能用作此前D78校验成功或改写backing的证据。原creator D78应在后续`crt_process_and_creator`/`_finish_domain`才退休，此阶段未到。普通free/unmap不因释放其他对象重建剩余region。原日志缺五个子判据/原域allocation和保存aliases的对应，**实际原因UNKNOWN**。
 - 下一项可实施范围仅是使这个已复现的现有失败检查给出可区分的无敏感关系诊断，保留原失败与所有权语义；不新增guard、不自动修复/重绑、不把诊断改动算签名业务进展。新代码所有权和实际运行须另登记，当前没有a5 GO。
+
+### 最新交付与当前责任
+
+- `SIGNATURE-CANDIDATE-GIT/a1` 已完成：上述5eaf068正常commit/push，远端一致、交付时工作树干净、无未决Git进程。4项Source blob/manifest/sidecar匹配；CRLF-aware必要diff检查exit0（默认diff把CR识别为尾空白，实际空格/tab尾白0），未改Git配置。未重跑行为测试；5case MODEL限定及a4失败保留。
+- 本轮实验设计缺陷：a4前未核阶段120s能否覆盖完整刷新前置，导致再次只取得已证bootstrap。不能把它归因全局600s耗尽或Source deadline错误。后续实验若沿用这条路径，SDK phase预算显式设480s（仍在global600s、parent720s内），理由为已测约154s前置，加两项真实网络处理与后续签名余量；这是有界实验配置取舍，不改现有phase截止语义，不保证成功，也不自动重跑。
+- `D78-FAILURE-DIAGNOSTIC/a1` → `/root/nonwait_a4_execute`（6.1Sol implement）预留：仅拥有 `primary_creator_domain.py`、其既有creator-domain相关测试（仅必要预期更新）、相应manifest行/sidecar，以及私有 `A/fresh-bootstrap-composition-20261204/nonwait-init/actual-a5/` 准备输入。针对a4已复现的五条件混合错误，使现有失败能区分失败子条件，使用既有异常/Capture通道，无原指针/材料输出；保留失败类型与短路读取/所有权语义，不新增guard、重绑、分配、registry、receipt或日志框架。只做必要既有定向检查，不新建镜像测试矩阵。actual-a5可等字节复用runner并准备SDK480/global600草稿，但**无运行GO、无最终pin、不得进程/网络**。源码变更静止后Root另决下一次一次性运行。
+- `SIGNATURE-STATE-GIT/a1` → `/root/signature_candidate_git` 仅正常提交并推送本文件最新状态；新creator诊断候选由上方实现者独占，不加入此文档提交、不回滚。Root在文档Git终态前不改本文件，避免暂存竞态。
