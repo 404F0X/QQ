@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-05。**新Own登录→SDK回包认证→12B材料安装→同Owner后续SIGN消费已实证；整体NOT_COMPLETE。** 公共调用creator上下文修复167f3b4已交付、6项MODEL及独立审查通过；后续独立a2/a3主链均通过，旧TLS/D78错误未再出现，关闭停在另一处生命周期冲突。1a41018的a3现场证实receiver_matches_expected=true、normal_closed=true：身份正确的接收器已被逻辑关闭，Source producer仍在访问。刷新仍SSO -10003，正常Source close及AV根因未解决。当前无实际进程或新扫码要求；独立诊断不补写原resident a5后半段，不使用“接近完成”百分比。
+更新：2026-12-05。**新Own登录→SDK回包认证→12B材料安装→同Owner后续SIGN消费已实证；整体NOT_COMPLETE。** 当前优先外层鉴权：a3原始SSO -10003回包实际含服务端文字“身份验证失败，请你重新登录。(s21)”，此前摘要遗漏，不能再说只有数字。它尚未证明哪份票据、应用绑定或SIGN错误，也不自动要求扫码。公共调用creator上下文修复167f3b4已交付、6项MODEL及独立审查通过；独立a2/a3主链通过、旧TLS/D78错误未再出现，关闭仍因身份正确但已逻辑关闭的receiver被producer访问而失败；正常Source close及AV根因未解。当前无实际进程或新扫码要求；独立诊断不补写原resident a5后半段，不使用“接近完成”百分比。
 
 固定 Source 为 QQ **9.9.33-52230**。本工程负责签名、SDK材料及合法会话交接，不接管登录算法；历史登录 experimental51728/protocol12 与 Source52230 是不同实验轴，互操作资格不能混写。Own 指本方协议与复刻 runtime；Native 指原生 QQ 的参考观察。实际 Own 成功不等于 Tencent 原 DLL oracle、完整 SIGN 数学/逐位等价或任意业务服务器接受。
 
@@ -409,5 +409,12 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 
 - 本轮resident a1–a5及SDK-only a1–a3实际GO均已消费、所有对应任务进程已退出，不能重复执行；Source写者与只读叶均已静止，无后台资源。无需用户再扫这轮二维码。
 - 业务状态：bootstrap材料链Own-real通过；device刷新已收发但外层鉴权-10003；online刷新未执行；整体签名服务NOT_COMPLETE。所有四SDK命令/模式/通知、protocolTokenHex、全SIGN数学或任意业务接受的原缺口没有被本轮主链成功覆盖。
-- 下一项有据工程问题是有限关闭交接：Normal终态拒绝submit应保持，需明确停止Source producer、处理最后pending、再终结已发布binding的次序。不能只删_type检查、返回默认type、反转整个close或伪清债务。本轮只确定两项真实条件，尚无这项生命周期修复候选或新的Native/网络/QR授权；后续实现/实际运行须登记具体范围。
+- 关闭的已知工程问题保留：Normal终态拒绝submit应保持，需明确停止Source producer、处理最后pending、再终结已发布binding的次序。不能只删_type检查、返回默认type、反转整个close或伪清债务。尚无生命周期修复候选或新Native/网络/QR授权；当前优先外层鉴权诊断，不让清理路径修补替代签名服务主目标。
 - 本文最终同步授原Git交付叶仅定向commit/push此Doc并核远端同值/工作树clean，不改任何Source/私有数据或重复行为检查。
+
+### -10003策略澄清：真实服务端提示与可判别对照
+
+- 本轮仅只读诊断。a3 event47真实184B回包blob-00047-0002.bin，SHA464c545e65d9edb55869f1ed32c58da229ad882448187af8c1e3a22660fcee67，严格既有codec解出wire8106956、SSO -10003、SsoSecureA2Access；first_string为47B UTF8“身份验证失败，请你重新登录。(s21)”，third_string/payload空。extension有标量9=4/21=0/25=2，另header_word及payload后4B非零数据语义未明，不猜trace id。此前Normal仅包装status而未显现该文字，摘要也遗漏；不把(s21)与SDK内层1003或登录TLV21混用。
+- 基于原文，当前优先核认证SSO路径中的签名提供者及会话绑定。SDK内层材料认证/后续SIGN消费成功不证明该SIGN已被带票据SSO接受；51728登录与52230 Source资格仍unknown，不猜改appid/票据或用反复扫码代替定位。
+- 只读可行性已核：L的LoginContinuation.prepare_registration(sign_result=provider)/common.sign_request可注入当前SIGN，原Envelope保留现有登录封包；当前owner.sign_result有raw入口。候选诊断是保留已成功注册链的profile/材料/编码约定、只替换签名提供者，先检验当前SIGN在既有认证入口的接受情况；仅设计，未实现/未发包，不声称能直接沿现成Fresh执行。
+- 限制明确：Fresh SourceCold12Encoder仅接受4个SDK命令，没有普通控制插槽；现有InfoSync是注册请求，原continuation仅在CREDENTIALS_BOUND允许、ONLINE不允许重注册，无证据可当无状态ping；startup heartbeat是UIN0/type0，不能验证登录态。两套encoder字段来源也不相同，不能称严格同encoder对照。需在现有签名provider接缝设计一次合法注册对照，不直接重复InfoSync或篡改状态。当前尚无新实现/Native/网络/扫码GO。
