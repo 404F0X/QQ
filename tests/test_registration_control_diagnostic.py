@@ -1,6 +1,6 @@
 """Synthetic seam/association checks; no factory, Native code or network."""
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 import importlib.util
@@ -215,6 +215,95 @@ class RegistrationChecks(unittest.TestCase):
                     reg.classify_registration_response.assert_not_called()
                 self.assertEqual(parser.message.call_count,int(status==0))
                 self.assertEqual(s.diagnostics['registration_control']['registration_original_parser_accepted'],status==0)
+
+
+class UidInputChecks(unittest.TestCase):
+    def fixture(self):
+        from qq_nt_replica.primary_source_cold12 import SourceCold12Options, SourceCold12Reserve
+        s=phase();s._registration_material=NS(uid='u-实验')
+        s._registration_wire_uid=s._registration_material.uid.encode('utf-8')
+        s.diagnostics['registration_control'].update(registration_outer_accepted=True,
+            registration_original_parser_accepted=True)
+        s._carrier=NS(_inflight=False,_selecting=False);s._encoder=object()
+        s._runtime=NS(request_transport=object());s._owner=NS(signer=NS(runtime=s._runtime))
+        n=s._normal;n.binding=s._runtime.request_transport;n._owner=s._owner;n._runtime=s._runtime
+        n._carrier=s._carrier;n._encoder=s._encoder;n._closed=n._stepping=False;n._idle=Mock()
+        n._options=SourceCold12Options(123,b'',b'original20',SourceCold12Reserve(b'context',None,True,(),0,b'last'))
+        item=NS(snapshot=object(),started=False,completion_attempted=False,wire_sequence=None)
+        n._queue=[item]
+        return s,s._pending_snapshot(),(s._owner,s._runtime,n.binding)
+
+    def test_opt_in_occurs_after_registration_before_batch_and_baseline_keeps_none(self):
+        for uid_only in (False,True):
+            with self.subTest(uid_only=uid_only):
+                s,pending,identity=self.fixture();s._uid_only=uid_only;order=[]
+                s._registration_wire_uid=None
+                def register(pending):
+                    order.append('registration')
+                    self.assertIsNone(s._normal._options.reserve.field16)
+                    s._registration_wire_uid=s._registration_material.uid.encode('utf-8')
+                def batch():
+                    order.append('batch')
+                    self.assertEqual(s._normal._options.reserve.field16,
+                        s._registration_wire_uid if uid_only else None)
+                s._register=register
+                with patch.object(subject.FreshNormalSdkSession,'_exchange_refresh_batch',side_effect=batch):
+                    s._exchange_refresh_batch()
+                self.assertEqual(order,['registration','batch'])
+                self.assertEqual(s._pending_snapshot(),pending)
+
+    def test_copy_changes_only_uid_after_acceptance_and_preserves_fifo(self):
+        s,pending,identity=self.fixture();original=s._normal._options
+        s._apply_uid_only(pending,identity)
+        changed=s._normal._options
+        self.assertIsNot(original,changed);self.assertIsNone(original.reserve.field16)
+        self.assertEqual(changed.reserve.field16,s._registration_wire_uid)
+        self.assertEqual(replace(changed,reserve=replace(changed.reserve,field16=None)),original)
+        self.assertEqual(s._pending_snapshot(),pending)
+        s._normal._idle.assert_called_once()
+        event=next(call for call in s._record.call_args_list if call.args==('uid_input_intervention',))
+        self.assertEqual(event.kwargs['changed_fields'],['reserve.field16'])
+
+    def test_no_mutation_before_acceptance_or_with_changed_binding_busy_or_uid(self):
+        for case in ('not_accepted','uid','binding','inflight','stepping','preexisting_uid','string8','idle'):
+            with self.subTest(case=case):
+                s,pending,identity=self.fixture();n=s._normal
+                if case=='not_accepted':s.diagnostics['registration_control']['registration_outer_accepted']=False
+                if case=='uid':s._registration_wire_uid=b'other'
+                if case=='binding':n.binding=object()
+                if case=='inflight':s._carrier._inflight=True
+                if case=='stepping':n._stepping=True
+                if case=='preexisting_uid':n._options=replace(n._options,reserve=replace(n._options.reserve,field16=b''))
+                if case=='string8':n._options=replace(n._options,string8=b'not-empty')
+                if case=='idle':n._idle.side_effect=subject.RegistrationControlError('busy')
+                original=n._options
+                with self.assertRaises(subject.RegistrationControlError):s._apply_uid_only(pending,identity)
+                self.assertIs(n._options,original);self.assertEqual(s._pending_snapshot(),pending)
+
+    def test_true_encoder_uid_field16_and_other_request_fields_unchanged(self):
+        from qq_nt_replica.primary_source_cold12 import SourceCold12Encoder, SourceType1RequestInputs, store_own_type1_peer
+        from test_primary_source_cold12 import fields
+        class Inputs:
+            def entropy4(self):return bytes(4)
+            def host_marker(self):return 1
+            def padding_bytes(self,count):return bytes(count)
+        s,pending,identity=self.fixture();original=s._normal._options
+        s._apply_uid_only(pending,identity);changed=s._normal._options
+        key=b'k'*16
+        encoder=SourceCold12Encoder(Inputs(),routing_number=0,own_inputs=False)
+        peer=store_own_type1_peer(b'tgt',b'd2',key,lookup_key=b'123')
+        request=encoder.prepare(b'trpc.o3.ecdh_access.EcdhAccess.SsoSecureA2Access',b'original body',
+                               type1=SourceType1RequestInputs(b'123',peer))
+        sig=PrimarySignatureResult(b'sign',b'extra',b'token')
+        before,after=[subject.authenticated_request_fields(encoder.encode_signed(request,options=options,
+            signature_result=sig),key) for options in (original,changed)]
+        before_reserve,after_reserve=fields(before.pop('reserve')),fields(after.pop('reserve'))
+        self.assertNotIn(16,before_reserve)
+        self.assertEqual(after_reserve.pop(16),[s._registration_wire_uid])
+        self.assertEqual(after_reserve,before_reserve);self.assertEqual(before,after)
+        self.assertEqual(after['string8'],b'');self.assertEqual(after['fixed'],bytes(10)+b'\x01\0')
+        self.assertEqual(fields(before_reserve[24][0]),{1:[b'sign'],2:[b'extra'],3:[b'token']})
+        self.assertEqual(after['payload'],request.body)
 
 
 if __name__=='__main__':unittest.main()
