@@ -533,3 +533,11 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - 本增量独立review已approve：零Tk分支、PNG排他创建/字节/路径、保存失败原异常/清理、状态/timing/stack/sleep及默认路径保持；capture根参数必填且读写探针先于run，初始化失败不发码。冻结hash/checks/a2 bindings匹配，复用有效证据不重跑。无窗口实际SDK业务运行未验证，资源0。
 - `PUBLIC-NO-LOCAL-QR-GIT/a1`授原Git叶仅定向CLI、新tests/test_authenticated_no_local_qr.py及本Doc共3文件正常commit/push原codex/signature-material-b-20261120、核remote=HEAD/index与worktree clean；不改内容/其他refs/私有材料，不重跑检查。RootDoc此处静止供交付。
 - `PUBLIC-NO-LOCAL-QR-FINALIZE/a1`授原实现叶在Git最终同值/clean实报后，仅运行a2原prepare.py --finalize-identity绑定新HEAD/DocSHA并保存ENTRY/launch/supervisor/finalpins真实SHA及prepared_only=true/execution_started=false/actual_go=false；业务bytes/argv/bindings不再改，不启动supervisor/Native/业务网络/QR。回资源0/最终身份后静止。用户扫码时间问题未答前不自动发码；下一步确需扫码时按其站立指令暂停Goal等待。
+
+### 当前限次运行：PUBLIC-NO-LOCAL-QR-ACTUAL/a1（2026-12-05）
+
+- 用户现明确“可以扫码”，恢复本次任务工作并给出扫码时机；本段取代上面的等待扫码调度。无窗口代码已由627eb3a9b31d10727a5191fc6b9d1c3ef01292d6交付，4项main MODEL/原review证据复用，不重跑。原所有实际GO均已消费、资源0；本次仅新A/public-session-uid-20261205/a2，绝不重跑a1。
+- 原Git叶仅提交本Doc并正常push签名分支、实报remote=HEAD/index与worktree clean；不改Source/其他refs/私有数据。Doc在本段后静止。原reg_control_implement（GPT-6.1 Sol high）核CLI/test冻结SHA、97+13输入必要增量及前次OS0后，原a2/prepare.py --finalize-identity仅绑定最终HEAD/DocSHA/ENTRY/launch/finalpins；不改已审业务bytes/argv/预算/flags。若有无关变化或前置不符，报真实缺口，不带未知输入启动。
+- 满足后授原执行叶唯一一次C:/Python314/python.exe -B A/public-session-uid-20261205/a2/supervise.py --root-go，child严格沿a2/launch.json直接公共CLI，固定--no-local-qr-window与--use-login-session-uid/--qimei-worker-bridge/--connection-index 1/--trusted-capture-root T。仅新Own登录/同material.profile/新storage/current Owner，禁止借旧DTO或SDK cache冒新登录。global600/SDK480/parent720、原SSO连接/有限exchange及SDK有限批/Source自然Qimei请求均不变，不重连/自动重试/追加批/延时。
+- 业务网络仅原launch中的本方SSO peer（原msfwifi.3g.qq.com:8080配置）及Source自然snowflake.qq.com:443/ola/v2；不改用户QQ/OneBot/代理/TLS/hosts。QQProtect仅既有HKCU installFlag及installStatus限定授权，Seconfig写false/NetBIOS RESET false。原始TLV/密钥/回包仅私有G，不入聊天/Git。写入只a2原输出/storage、T新capture及既有身份/监督元数据，不写Source/L/Doc/Git/旧运行证据。
+- 执行叶持原Popen监督至终态/reap/handleclose，仅终结精确属于本任务的进程；Source close/栈timer/OS回收分开。启动即报身份/pins；normal.qr_saved一出现立即给Root实际PNG路径，可用既有Pillow整数NEAREST放大同一图片供展示（不fetch第二张），不等终态。若发码前失败保留原错误，不自动开第二轮；扫码后沿同一进程继续。用户没扫或二维码过期则停止该轮并报状态，不自行发新码。无额外窗口/调试采样授权；本轮只验证新无窗口组合是否越过postproof_drain及UID/SDK/remaining记录。
