@@ -749,7 +749,7 @@
     {
       "path": "src/qq_nt_replica/primary_authenticated_sdk_session.py",
       "source_sha256": "3f72c50b36a3359f8ac4d63e401ba8b9e99377546e63f63c60598b34f9b5ceac",
-      "sha256": "ab2c939831e4a8a8c2c06d4eb7209bddd2f83d0494e6204fa0d513d82cf5dacd",
+      "sha256": "c2fcea6518bbace2849fd4cb99f74e05dbb804de2b851e6a365683e66e5ff653",
       "classification": "project_source",
       "origin": "MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1 first retained authored snapshot: authenticated-sdk-integration-a1/first-retained-source/primary_authenticated_sdk_session.py"
     },

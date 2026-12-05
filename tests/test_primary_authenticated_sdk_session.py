@@ -1,5 +1,5 @@
 """Synthetic handoff/lifecycle checks, never authenticated B acceptance."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import importlib.util
 import ast
 import ctypes
@@ -29,6 +29,91 @@ spec.loader.exec_module(entry)
 
 
 class Timing(unittest.TestCase):
+    def test_stack_timer_cancels_before_file_close_and_preserves_errors(self):
+        for failure in (None,RuntimeError('MODEL business failure')):
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as directory:
+                calls=[];opened=[]
+                def register(timeout,*,repeat,file,exit):
+                    self.assertEqual((timeout,repeat,exit),(60,True,False))
+                    self.assertFalse(file.closed);opened.append(file);calls.append('register')
+                def cancel():
+                    self.assertFalse(opened[0].closed);calls.append('cancel')
+                with patch.object(entry.faulthandler,'dump_traceback_later',side_effect=register),patch.object(
+                        entry.faulthandler,'cancel_dump_traceback_later',side_effect=cancel):
+                    try:
+                        with entry._python_stack_log(SimpleNamespace(path=Path(directory))):
+                            calls.append('body')
+                            if failure is not None:raise failure
+                    except RuntimeError as error:
+                        self.assertIs(error,failure)
+                    else:self.assertIsNone(failure)
+                self.assertEqual(calls,['register','body','cancel'])
+                self.assertTrue(opened[0].closed)
+
+    def test_stack_registration_failure_closes_file_and_never_enters_body(self):
+        original=RuntimeError('MODEL registration failed');opened=[];calls=[]
+        def register(*args,**kwargs):
+            opened.append(kwargs['file']);raise original
+        def cancel():
+            self.assertFalse(opened[0].closed);calls.append('cancel')
+        with tempfile.TemporaryDirectory() as directory,patch.object(
+                entry.faulthandler,'dump_traceback_later',side_effect=register),patch.object(
+                entry.faulthandler,'cancel_dump_traceback_later',side_effect=cancel):
+            with self.assertRaises(RuntimeError) as caught:
+                with entry._python_stack_log(SimpleNamespace(path=Path(directory))):
+                    self.fail('registration failure entered business')
+            self.assertIs(caught.exception,original)
+            self.assertTrue(opened[0].closed);self.assertEqual(calls,['cancel'])
+
+    def test_checkpoint_failures_do_not_hide_cancellation(self):
+        phase=object.__new__(subject.FreshNormalSdkSession);phase._deadline=500
+        for error in (RuntimeError('MODEL record failure'),KeyboardInterrupt(),SystemExit()):
+            capture=SimpleNamespace(record=Mock(side_effect=error))
+            with patch.object(phase,'_record',side_effect=error):
+                for call in (lambda:entry._checkpoint(capture,'MODEL',deadline=500),
+                             lambda:phase._checkpoint('MODEL')):
+                    if isinstance(error,Exception):call()
+                    else:
+                        with self.assertRaises(type(error)) as caught:call()
+                        self.assertIs(caught.exception,error)
+
+    def test_main_stack_setup_precedes_business_and_covers_finally(self):
+        for mode in ('success','business_error','register_error','open_error'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as directory:
+                path=Path(directory);order=[];streams=[];original=RuntimeError('MODEL '+mode)
+                capture=SimpleNamespace(path=path/'missing' if mode=='open_error' else path,
+                    log_path=path/'private.log',available=True,exception=Mock())
+                capture.close=lambda:order.append('capture.close')
+                root=MagicMock();root.destroy.side_effect=lambda:order.append('root.destroy')
+                tk=SimpleNamespace(Tk=lambda:root,Label=MagicMock(),TclError=RuntimeError)
+                def register(*args,**kwargs):
+                    streams.append(kwargs['file']);order.append('register')
+                    if mode=='register_error':raise original
+                def cancel():
+                    self.assertFalse(streams[0].closed);order.append('cancel')
+                def business(*args,**kwargs):
+                    self.assertFalse(streams[0].closed);order.append('business')
+                    if mode=='business_error':raise original
+                    return SimpleNamespace(profile='MODEL',verified_install=True,next_sign_consumed=True)
+                argv=['--run','--inputs',str(path/'inputs.json'),'--login-root',str(path),
+                    '--bridge','MODEL','--worker-bridge','MODEL','--storage-root',str(path/'storage'),
+                    '--loader-profile','MODEL','--trusted-capture-root',str(path)]
+                with patch.dict(sys.modules,{'tkinter':tk,'trusted_login_capture':SimpleNamespace(LoginCapture=lambda *a,**k:capture)}),\
+                        patch.object(entry,'_checked_inputs'),patch.object(entry,'_private_output',return_value=nullcontext()),\
+                        patch.object(entry,'run',side_effect=business) as run,patch.object(entry,'_FAILURE',None),\
+                        patch.object(entry,'_STAGE','entry'),patch.object(entry.faulthandler,'dump_traceback_later',side_effect=register) as dump,\
+                        patch.object(entry.faulthandler,'cancel_dump_traceback_later',side_effect=cancel),\
+                        patch.object(sys,'stdout',io.StringIO()),patch.object(sys,'stderr',io.StringIO()):
+                    self.assertEqual(entry.main(argv),0 if mode=='success' else 1)
+                if mode in ('success','business_error'):
+                    run.assert_called_once();self.assertGreater(order.index('cancel'),order.index('root.destroy'))
+                else:
+                    run.assert_not_called()
+                    if mode=='open_error':dump.assert_not_called()
+                if streams:self.assertTrue(streams[0].closed)
+                if mode in ('business_error','register_error'):
+                    self.assertIs(capture.exception.call_args.args[1],original)
+
     def test_timing_privacy_and_failure_do_not_change_business(self):
         stream = io.StringIO()
         timing = entry._QrTiming(stream=stream, clock=iter(range(100)).__next__)
@@ -711,7 +796,9 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 super().close()
                 if carrier is not None:self.kw['carrier'].close()
             @property
-            def unsettled_count(self):return len(self._queue)
+            def unsettled_count(self):
+                opened['count_reads']=opened.get('count_reads',0)+1
+                return len(self._queue)
             def step_once(self,**kw):
                 order.append(('step',kw))
                 actual=self._queue[0]
@@ -778,6 +865,42 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                     bridge_path='b',worker_bridge_path='w',qimei_worker_bridge_path='q',storage_root='s',
                     loader_profile='model',connector=lambda **kw:None,carrier=carrier,
                     deadline=time.monotonic()+60,connection_index=7)
+
+    def test_postproof_checkpoints_preserve_branch_and_pending_reads(self):
+        for refresh in (False,True):
+            with self.subTest(refresh=refresh),self.fixture(a2=False,mode1=False,refresh=refresh) as (phase,owner,opened,order,pair,item):
+                records=[];phase._capture=SimpleNamespace(available=True,record=lambda label,**v:records.append((label,v)))
+                prove=phase._prove_sign
+                def observed_prove(receipt):
+                    prove(receipt);opened['count_reads']=0
+                with patch.object(phase,'_prove_sign',side_effect=observed_prove):result=phase.run()
+                self.assertTrue(result.verified_install)
+                labels=[label for label,values in records]
+                expected=['fresh_normal.prove_sign.returned','fresh_normal.postproof_drain.begin',
+                    'fresh_normal.postproof_drain.end','fresh_normal.natural_pending.begin','fresh_normal.natural_pending.end',
+                    'fresh_normal.refresh_branch.enter' if refresh else 'fresh_normal.refresh_branch.skip']
+                positions=[labels.index(label) for label in expected]
+                self.assertEqual(positions,sorted(positions));self.assertEqual(labels[-1],'fresh_normal.run.return')
+                for label,values in records:
+                    if label in expected:self.assertEqual(values['deadline'],phase._deadline)
+                if not refresh:self.assertEqual(opened['count_reads'],2)
+                phase.close()
+
+    def test_postproof_drain_error_checkpoint_keeps_original_exception(self):
+        original=RuntimeError('MODEL postproof drain failed')
+        with self.fixture(a2=False,mode1=False) as (phase,owner,opened,order,pair,item):
+            records=[];phase._capture=SimpleNamespace(available=True,record=lambda label,**v:records.append((label,v)))
+            prove=phase._prove_sign
+            def observed_prove(receipt):
+                prove(receipt);owner.drain=Mock(side_effect=original)
+            with patch.object(phase,'_prove_sign',side_effect=observed_prove):
+                with self.assertRaises(RuntimeError) as caught:phase.run()
+            self.assertIs(caught.exception,original)
+            labels=[label for label,values in records]
+            self.assertIn('fresh_normal.postproof_drain.error',labels)
+            self.assertNotIn('fresh_normal.postproof_drain.end',labels)
+            self.assertNotIn('fresh_normal.refresh_branch.enter',labels)
+            phase.close()
 
     def test_same_pending_binding_account_and_close_order(self):
         for a2,existing,mode1 in ((True,True,True),(True,True,False),(False,True,False)):
@@ -1293,7 +1416,7 @@ class ResidentComposition(unittest.TestCase):
     @contextmanager
     def composition(self, *, exchanges=9, inflight=False, login_error=None,
                     login_close_error=None, sdk_error=None, sdk_close_error=None, raw_close_error=None,
-                    sdk_timeout=60, policy_type=None):
+                    sdk_timeout=60, policy_type=None, sdk_exit_error=None, sdk_core_error=None):
         from contextlib import ExitStack
         from types import ModuleType
         order=[]; state=dict(order=order,raw=None,cores=[],kwargs=None,notices=[],records=[])
@@ -1356,10 +1479,14 @@ class ResidentComposition(unittest.TestCase):
                         activation.patch.start();core.activation=activation;return core
                     def __exit__(activation,*exc):
                         if core.active:
+                            if core.name=='sdk' and sdk_exit_error is not None and not state.get('sdk_exit_failed'):
+                                state['sdk_exit_failed']=True
+                                raise sdk_exit_error
                             order.append(core.name+'.exit');activation.patch.stop();core.active=False
                 return Activation()
             def close(self):
                 if self.active:raise AssertionError('MODEL_CORE_CLOSED_ACTIVE')
+                if self.name=='sdk' and sdk_core_error is not None:raise sdk_core_error
                 order.append(self.name+'.core.close')
         class Sdk:
             diagnostic_stage='sdk_refresh'
@@ -1493,6 +1620,9 @@ class ResidentComposition(unittest.TestCase):
         with self.composition() as state:
             result=state['call']()
             self.assertTrue(result.verified_install)
+            self.assertEqual([label for label,values in state['records'] if label.startswith('entry.')],
+                ['entry.phase.close.begin','entry.phase.close.end','entry.activation.exit.begin','entry.activation.exit.end',
+                 'entry.core.close.begin','entry.core.close.end','entry.resident.finish.begin','entry.resident.finish.end'])
             raw=state['raw'];order=state['order'];kwargs=state['kwargs']
             self.assertEqual(raw.exchanges,11)
             self.assertTrue(state['heartbeat_seen'])
@@ -1540,11 +1670,26 @@ class ResidentComposition(unittest.TestCase):
             with self.assertRaises(BaseExceptionGroup) as caught:state['call']()
             self.assertIs(caught.exception.exceptions[0],original)
             self.assertEqual(caught.exception.exceptions[1].exceptions,(cleanup,physical))
+            self.assertEqual([label for label,values in state['records'] if label.startswith('entry.')],
+                ['entry.phase.close.begin','entry.phase.close.error','entry.resident.finish.begin','entry.resident.finish.error'])
             self.assertNotIn('sdk.core.close',state['order'])
             self.assertEqual(state['raw'].close_calls,1)
             final=next(v for k,v in state['records'] if k=='normal.resident_transport_final')
             self.assertFalse(final['status']['closed']);self.assertTrue(final['status']['close_unknown'])
             self.assertEqual(state['order'][-1],'guard.stop')
+
+    def test_activation_and_core_close_error_checkpoints_preserve_exception(self):
+        for stage,option in (('activation.exit','sdk_exit_error'),('core.close','sdk_core_error')):
+            original=RuntimeError('MODEL '+stage)
+            with self.subTest(stage=stage),self.composition(**{option:original}) as state:
+                with self.assertRaises(RuntimeError) as caught:state['call']()
+                self.assertIs(caught.exception,original)
+                labels=[label for label,values in state['records'] if label.startswith('entry.')]
+                self.assertIn('entry.'+stage+'.begin',labels)
+                self.assertIn('entry.'+stage+'.error',labels)
+                self.assertNotIn('entry.'+stage+'.end',labels)
+                self.assertEqual(labels[-2:],['entry.resident.finish.begin','entry.resident.finish.end'])
+                self.assertEqual(state['raw'].close_calls,1)
 
     def test_fixed_deadline_binding_thread_and_borrow_release(self):
         raw=SimpleNamespace(status=lambda:dict(closed=False,close_attempted=False),exchange=Mock(return_value=b'reply'),close=Mock())

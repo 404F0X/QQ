@@ -599,6 +599,13 @@ class FreshNormalSdkSession:
             if not self._capture.available:
                 raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
 
+    def _checkpoint(self, event, **fields):
+        try:
+            self._record(event, monotonic=time.monotonic(), deadline=self._deadline, **fields)
+        except Exception:
+            # Preserve the business exception; capture retains its availability state.
+            pass
+
     def _qimei_provenance(self, event, payload):
         with self._capture_lock:
             if event == 'carrier-call':
@@ -777,9 +784,25 @@ class FreshNormalSdkSession:
                 raise AuthenticatedSessionError('FRESH_NORMAL_CONFIRM_IDENTITY')
             self.diagnostic_stage='fresh_normal_proof'
             self._prove_sign(receipt)
-            self._drain()
-            self.diagnostics['natural_refresh_pending']=self._normal.unsettled_count
-            if self._normal.unsettled_count:
+            self._checkpoint('prove_sign.returned')
+            self._checkpoint('postproof_drain.begin')
+            try:
+                self._drain()
+            except BaseException as error:
+                self._checkpoint('postproof_drain.error',error_type=type(error).__name__)
+                raise
+            self._checkpoint('postproof_drain.end')
+            self._checkpoint('natural_pending.begin')
+            try:
+                natural_pending=self._normal.unsettled_count
+            except BaseException as error:
+                self._checkpoint('natural_pending.error',error_type=type(error).__name__)
+                raise
+            self.diagnostics['natural_refresh_pending']=natural_pending
+            self._checkpoint('natural_pending.end',count=natural_pending)
+            branch_pending=self._normal.unsettled_count
+            if branch_pending:
+                self._checkpoint('refresh_branch.enter',count=branch_pending)
                 self._exchange_refresh_batch()
                 self.diagnostic_stage='fresh_normal_refresh_drain'
                 self._drain()
@@ -788,8 +811,12 @@ class FreshNormalSdkSession:
                 self._record('batch_handoff',**self.diagnostics['refresh_batch'])
                 if self._normal.unsettled_count:
                     raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_REMAINS_PENDING')
+            else:
+                self._checkpoint('refresh_branch.skip',count=branch_pending)
             self._state='returned'
-            return AuthenticatedSdkResult('auth51728/source52230-normal-experimental',True,True)
+            result=AuthenticatedSdkResult('auth51728/source52230-normal-experimental',True,True)
+            self._checkpoint('run.return')
+            return result
         except BaseException as error:
             self._state='failed'
             error.fresh_normal_phase=self

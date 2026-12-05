@@ -2,6 +2,7 @@
 import argparse
 import base64
 import contextlib
+import faulthandler
 import hashlib
 import io
 import ipaddress
@@ -22,6 +23,27 @@ ROOT = Path(__file__).resolve().parent
 CONTRACT = 'MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1'
 _RETAINED = []
 _STAGE, _FAILURE = 'entry', None
+
+
+def _checkpoint(capture, label, *, deadline, **fields):
+    if capture is not None:
+        try:
+            capture.record(label, monotonic=time.monotonic(), deadline=deadline, **fields)
+        except Exception:
+            # Capture tracks its own failure; diagnostics do not replace business errors.
+            pass
+
+
+@contextlib.contextmanager
+def _python_stack_log(capture):
+    with (capture.path / 'python-stacks.private.log').open('xb') as stream:
+        try:
+            faulthandler.dump_traceback_later(60, repeat=True, file=stream, exit=False)
+            yield
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+
+
 _STAGES = frozenset(('entry', 'inputs', 'login_inputs', 'login_factory', 'login_protocol',
     'login_transport_close', 'login_observer_close', 'login_owner_close',
     'login_activation_exit', 'login_core_close', 'sdk_core', 'sdk_inputs', 'sdk_connect',
@@ -755,17 +777,35 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
             network.stage = 'closed'
         try:
             if phase is not None:
+                _checkpoint(local_capture, 'entry.phase.close.begin', deadline=network.deadline)
                 try:
                     phase.close()
                 except BaseException as error:
+                    _checkpoint(local_capture, 'entry.phase.close.error', deadline=network.deadline,
+                                error_type=type(error).__name__)
                     _remember_failure(error, phase.diagnostic_stage)
                     raise
+                _checkpoint(local_capture, 'entry.phase.close.end', deadline=network.deadline)
             if activation is not None:
                 _STAGE = 'sdk_activation_exit'
-                activation.__exit__(None, None, None)
+                _checkpoint(local_capture, 'entry.activation.exit.begin', deadline=network.deadline)
+                try:
+                    activation.__exit__(None, None, None)
+                except BaseException as error:
+                    _checkpoint(local_capture, 'entry.activation.exit.error', deadline=network.deadline,
+                                error_type=type(error).__name__)
+                    raise
+                _checkpoint(local_capture, 'entry.activation.exit.end', deadline=network.deadline)
             if core is not None:
                 _STAGE = 'sdk_core_close'
-                core.close()
+                _checkpoint(local_capture, 'entry.core.close.begin', deadline=network.deadline)
+                try:
+                    core.close()
+                except BaseException as error:
+                    _checkpoint(local_capture, 'entry.core.close.error', deadline=network.deadline,
+                                error_type=type(error).__name__)
+                    raise
+                _checkpoint(local_capture, 'entry.core.close.end', deadline=network.deadline)
         except BaseException as error:
             _remember_failure(error)
             _RETAINED.append((phase, activation, core, network))
@@ -773,8 +813,12 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         finally:
             try:
                 if resident is not None:
+                    _checkpoint(local_capture, 'entry.resident.finish.begin', deadline=network.deadline)
                     resident.finish()
+                    _checkpoint(local_capture, 'entry.resident.finish.end', deadline=network.deadline)
             except BaseException as error:
+                _checkpoint(local_capture, 'entry.resident.finish.error', deadline=network.deadline,
+                            error_type=type(error).__name__)
                 _RETAINED.append((resident, network))
                 cleanup = (error if cleanup is None else
                     BaseExceptionGroup('SDK and resident cleanup failed', [cleanup, error]))
@@ -877,12 +921,14 @@ def main(argv=None):
         time.sleep(min(seconds, .1))
 
     local_capture = None
+    stack_log = contextlib.ExitStack()
     try:
         _checked_inputs(options.inputs, options.login_root.resolve())
         from trusted_login_capture import LoginCapture
         local_capture = LoginCapture(options.trusted_capture_root, login_root=options.login_root,
             inputs=options.inputs, parameters={key: str(value) if isinstance(value, Path) else value
                 for key, value in vars(options).items()})
+        stack_log.enter_context(_python_stack_log(local_capture))
         # Source loggers may format private material. Neither stream is a
         # credential transport, including on exceptions or close refusal.
         with _private_output(local_capture.log_path):
@@ -904,12 +950,15 @@ def main(argv=None):
         print(json.dumps(public), file=sys.stderr)
         return 1
     finally:
-        if local_capture is not None:
-            local_capture.close()
-        clear_attention()
-        if timing is not None:
-            timing.close()
-        root.destroy()
+        try:
+            if local_capture is not None:
+                local_capture.close()
+            clear_attention()
+            if timing is not None:
+                timing.close()
+            root.destroy()
+        finally:
+            stack_log.close()
 
 
 if __name__ == '__main__':
