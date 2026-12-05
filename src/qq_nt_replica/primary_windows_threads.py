@@ -1965,7 +1965,9 @@ class WindowsSDKThreadService(WorkerObservations):
         row.get('_start_gate', self._gate).set()
         if not row['_checkpoint'].wait(timeout_ms / 1000):
             raise PrimarySemanticUnavailable('secondary has not reached a proved resident checkpoint or native termination')
-        if consume and row.get('_caller_mode1_port') is not None:
+        # Close preparation retains this proved resident too; destroy_task later
+        # clears the Source flags and stop_checkpoint wakes, joins and retires it.
+        if row.get('_caller_mode1_port') is not None and (consume or row['state'] == 'caller_mode1_waiting'):
             import time
             deadline = time.monotonic() + timeout_ms / 1000
             while True:
@@ -2041,7 +2043,15 @@ class WindowsSDKThreadService(WorkerObservations):
     def _join_secondary(self, row, *, report_failure=True, timeout_ms=None):
         timeout_ms = self._drain_timeout(timeout_ms)
         launch = row['_launch']
-        launch.join(timeout_ms)
+        try:
+            launch.join(timeout_ms)
+        except PrimarySemanticUnavailable as error:
+            kind = row.get('_kind')
+            error.add_note('SDK native join worker_kind=' +
+                (kind if kind in ('secondary', 'client_loop', 'heartbeat') else 'unknown') +
+                f"; caller_waiting={row.get('state') == 'caller_mode1_waiting'}" +
+                f"; resident_parked={row.get('state') == 'parked_at_BD4B60'}")
+            raise
         row['signaled'], row['joined'], row['handle_closed'], row['exit_code'] = launch.joined, launch.joined, launch.handle_closed, launch.exit_code
         if launch.failure is not None:
             self._remember_failure(launch.failure, row)
