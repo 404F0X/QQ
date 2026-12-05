@@ -111,7 +111,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 当前下一步：等待扫码，验证公共UID入口与剩余队列身份
+## 当前下一步：用户已准备扫码，执行公共UID入口一次验证
 
 1. 公共显式UID接口/CLI开关已实现并独立approve，默认不开启/匿名不变，Native资格未知保留。下一次用新Own登录实际验证--use-login-session-uid，不再重复UID单字段实验；目前需用户扫码，按其指令暂停等待，不能先发码或复用旧GO。
 2. 新队列投影已实现/有MODEL，但a4仍只知remaining1，不能回填为sdkseq4或归因第二回包。下次验证须观察其真实cmd/sdkseq/来源/时点后再决定处理，不猜语义或直接扩批；已证刷新/安装/新材料消费不重写。
@@ -505,3 +505,12 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - `SIGN-UID-PUBLIC-GIT/a1`授原Git叶仅定向以下10文件commit/push原签名分支并核远端=HEAD/index与worktree clean：src/qq_nt_replica/{primary_normal_sdk_transport.py,primary_authenticated_sdk_session.py}、run_authenticated_sdk_session.py、registration_control_diagnostic.py、tests/{test_primary_authenticated_sdk_session.py,test_registration_control_diagnostic.py,test_authenticated_session_uid.py}、source-manifest.json、source-manifest.sha256及本Doc。Source冻结hash见PUBLIC候选/checks，不改内容/main/其他refs/私有材料，不重跑行为检查。本Doc本节静止供交付。
 - `SIGN-UID-PUBLIC-FINALIZE/a1`授原实现叶等Git最终HEAD/远端同值/clean后，仅执行已审private prepare.py --finalize-identity更新ENTRY head/status、launch head/status/inputs_sha256并新存final-run-pins实际HEAD/Doc/ENTRY/launch/supervisorSHA；业务bytes/argv/bindings不改，保留原preparation快照。额外ready元数据明确prepared_only=true/execution_started=false/actual_go=false，任何status字样不是实际GO；不启动supervisor/公共CLI/Native/网络/发码。回最终身份/资源0后静止。
 - 当前停在用户扫码前：下一次公共验证需新Own QR才能完成真实accepted登录→UID输入→SDK刷新与remaining观测。按用户“我暂时离开，需要扫码的时候就暂停goal”指令，完成交付与准备即暂停Goal等待可扫码；不得预先发码或因ENTRY已定稿自动运行。原所有实际GO消费完毕，未给公共新实际GO。整体NOT_COMPLETE，正常关闭、剩余工作身份/处理及其余协议分支仍未完成。
+
+### 当前运行授权：SIGN-UID-PUBLIC-ACTUAL/a1（2026-12-05）
+
+- 用户现已明确“可以扫码”，Goal恢复active。本段取代上面等待扫码/无新GO的当前调度状态；已有业务结果及历史GO均保持原义。唯一执行叶为原/root/reg_control_implement（GPT-6.1 Sol high），只运行已审A/public-session-uid-20261205/a1公共入口一次，不重复旧注册控制实验。
+- 先核最终代码HEAD f86c2fd6ae31dcf2330a1cb365c1b46fa827423e/冻结97+12输入与原review、15MODEL仍适用，前次任务资源0；允许本Root协调Doc是唯一工作树差异，不要求为新GO重跑测试或提交。仅可再次执行原prepare.py --finalize-identity记录本段后的真实DocSHA/HEAD与ENTRY/launch身份，不改业务输入/argv/Source/bindings/预算。若有其他变化先报，不带未知输入启动。
+- 满足后唯一一次：C:/Python314/python.exe -B A/public-session-uid-20261205/a1/supervise.py --root-go。child沿已审launch.json，直接C/run_authenticated_sdk_session.py --run，原新Own登录/同material.profile/--use-login-session-uid/--qimei-worker-bridge/--connection-index 1/--trusted-capture-root T，具体参数不变；不使用历史DTO/缓存替代新登录。global600/SDK480/parent720绝对预算、Source自然Qimei POST、原一次SSO连接/有限交换与SDK有限批全部保持，不追加批/重连/自动重试。输出仅该a1/execution与新owned-normal-runtime、T新capture及原finalize元数据。
+- Native桥为本方隔离进程中的既定依赖；仅本方协议网络及已审Source自然请求，不操作用户QQ/OneBot/代理/TLS/hosts。QQProtect仅既有HKCU installFlag及installStatus授权，Seconfig写false/NetBIOS RESET false。原始TLV/密钥/回包仅私有G、不入聊天/Git。
+- 启动立即回报监督身份和QR图片实际路径；QR出现优先推送Root显示，不等待业务结束。Root向用户展示PNG，不再通过不可见窗口等待。若发码前失败即保留原错误、不自动生成第二次；用户扫码后沿同一进程继续，监督至reap/handleclose，Source close/栈timer/OS回收分别记录。仅终结确认属于本任务的进程。执行叶拥有该次私有运行/证据及资源清理，不改Source/L/Doc/Git；后台不因Agent回报自动视作结束。
+- 前置实际发现原prepare硬性要求COMMITTED_CLEAN_CANDIDATE_REQUIRED；尚未运行/消费GO。为复用原脚本、不绕过已审检查，Root改用原Git叶仅提交本Doc并正常push原签名分支、核remote=HEAD/clean；Source业务字节与97+12 bindings不变。执行叶据Git实报新HEAD原样finalize身份并一次启动，取代上面的Doc-dirty例外；其余授权/预算不变。Root此处静止供提交，运行结果待终态再登记。
