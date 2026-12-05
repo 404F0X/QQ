@@ -552,3 +552,19 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - a2最终证据已静止：summary SHA9b06420e160878d60e9b92c42279e0b656f2813d9fde370c6d9f925e941fbbb9，events SHAb52964475b642ea90767ee0bff798e93e4fab21fdb6265321447e3f82d70f253；76事件/138引用blob长度SHA全匹配，capture closed/available真/failures空。login.cleanup.end及resident.finish.end已到，仅覆盖EXPIRED登录正常清理；Fresh未创建。timer取消无独立打点，仅finally无清理错误返回，不能写成独立观测。原父子自然退出/回收，资源0。
 - 用户现明确“我暂时不能扫码”，停止新发码/显示启动，按站立指令暂停Goal。独立helper此前已实际显示“等待新二维码，尚未发码”，窗口独立PID/mainloop回调已证；随后专用关闭信号退出，parent38364/child29348运行21.727s/exit0/未强终结/reaped/handleclosed/两PID gone。未生成新QR/未启动QQ Native或业务网络。
 - a3现成私有qr_window.py SHA f8b3cf21b5350030183382b99cd0ee5d2a9a63a0d11257a996551a214ad6eeb5；实际新QR显示未测，prepare/ENTRY/launch/最终bindings未完成，未伪报ready。证据a3/stopped-preparation.private.json；执行叶write_quiesced=true/资源0。用户恢复后只补这些准备和真实验证，不重建已验证helper或重复旧材料链。原Git叶仅定向本Doc正常commit/push原签名分支并核remote=HEAD/clean，无Source/行为检查变化；RootDoc此处静止，交付完成即暂停，不再推进Goal。
+
+### 恢复：独立弹窗组合准备（2026-12-05）
+
+- 用户现明确“好了，可以扫码”，恢复任务工作。`EXTERNAL-QR-WINDOW-RESUME/a1`授原reg_control_implement（6.1 Sol high）仅完成a3尚缺的prepare/ENTRY/launch/必要bindings及显示监督；复用a2冻结CLI/97项业务闭包、原预算和有效检查，不改C/L/算法/RootDoc/Git/旧证据。a3业务继续--no-local-qr-window，显示helper保持独立PID；已证helper代码不重建。
+- 可以先启动现成自有helper显示“等待新二维码，尚未发码”，实际进入mainloop并置前（用户现要求可见弹窗）；保留原Popen/精确身份、专用关闭及有限寿命，启动即回报窗口状态，Root可先确认用户能看到。使用本次新的控制/状态文件，不让上次停止信号终结新窗口，不改旧验证证据。显示等待不代表已发码。
+- a3只补现有准备接线，不建通用UI或双层监督框架；优先原business supervisor不改预算/终态/回收语义，必要最窄外部helper联动。给精确实际/显示命令、输入候选及新增bindings、PNG更新路径、关闭/异常资源责任；仅对接线做必要语法/纯数据检查，复用已证GUI与4项main/原UID证据，不重跑无关检查。
+- 本段未授QQ Native/业务网络/生成新QR GO。准备完整后Root一次登记明确实际GO并交Git仅Doc，执行叶再原样finalize和一次启动；不复用a1/a2 GO。若准备失败，停止相依运行并告知，关闭本任务显示helper，不能让用户空等新码。
+
+### 当前限次运行：EXTERNAL-QR-WINDOW-ACTUAL/a1（2026-12-05）
+
+- a3现已准备完整：97项code/config与a2同值，15bindings仅原13项私有prepare/supervisor路径变更并加冻结qr_window.py及薄qr_window_current.py；业务argv只新目录，--no-local-qr-window/UID opt-in/原预算不变。2文件语法/纯数据接线检查通过，旧4main/15UID/独立review直接复用，不重跑。ENTRY初始132ac80ce85675c1185dfeb3460ec3c0e6cb90568d15579fdb04974e3cb220e8，launch初始af1cb263ae12471388ad9c1ad170ff6e7c6b5223f90737391d1044cd1effbe67，身份待最终Git。
+- 用户已明确“能看到，准备扫码”。自有等待helper原session81079/host35760/child15884（birth134409687879543016）继续mainloop，用户确认可见；不重复启动。它只显示本次a3 ENTRY关联的新capture正常qr_saved PNG，不用旧码，状态helper-current/state.private.json，退出信号helper-current/stop，寿命1800秒。原执行叶持监督，负责本次业务终态/失败/取消/到期后专用退出、reap和handle close。准备阶段业务资源0/helper资源2，不把Agent完成当helper退出。
+- 授原Git叶仅本Doc正常commit/push原codex/signature-material-b-20261120，核remote=HEAD/index与worktree clean，Source/其他refs/私有材料不改，不重跑检查；RootDoc此处静止。授原reg_control_implement（6.1 Sol high）等Git实报后，核冻结97+15必要增量/前次业务OS0与同一helper身份，原a3/prepare.py --finalize-identity仅定稿HEAD/DocSHA/ENTRY/launch/finalpins。须确认已运行helper接受定稿后的实际ENTRY身份，不因原null-head SHA拒收新码；若不符先报，不启动业务或擅改Source。
+- 满足后唯一一次C:/Python314/python.exe -B A/public-session-uid-20261205/a3/supervise.py --root-go；child严格沿a3/launch.json直接公共CLI，新Own登录/同material.profile/新storage/current Owner，继续无本地Tk+同登录UID配置。禁止复用a1/a2/旧DTO/cache冒新登录；global600/SDK480/parent720/原SIGN cap/SSO有限连接交换/SDK有限批均保持，不重连重试/追加批/延长时限。
+- 本方业务网络仅原launch SSO peer（msfwifi.3g.qq.com:8080配置）及Source自然snowflake.qq.com:443/ola/v2；原QQProtect HKCU installFlag/installStatus限定授权，Seconfig写false/NetBIOS RESET false。用户QQ/OneBot/代理/TLS/hosts不改，原始TLV/密钥/回包仅G私有。写入只a3必要运行/身份/storage/helper-current和T新capture，旧证据/C/L/Doc/Git不改；没有额外调试/窗口采样GO。
+- 原执行叶持Popen监督至真实终态/reap/handleclose，Source close/timer/OS回收分开；独立helper与业务PID分离并按实际结果更新显示。新qr_saved一出现立即回原图/同图NEAREST放大路径及helper已显示的证据，Root贴聊天备份，不等终态。二维码过期/用户未扫/发码前失败均停止该轮，无自动新二维码；本次GO仅一次。扫码成功后沿同一业务进程验证postproof_drain/UID应用/SDK刷新与remaining记录，结果实证前保持unknown。
