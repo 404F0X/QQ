@@ -473,28 +473,46 @@ class WindowsSigner:
         if self._state != 'open' or self._busy or self._signer.failed:
             raise InputError('Windows signer is unavailable for a new serial signing operation')
         self._busy = True
-        events = len(self._signer.runtime.events)
-        calls = self._signer.calls
         entered = False
+        recoverable_input = None
         try:
             if self._threads is not None:
                 self._threads.before_public_operation()
                 entered = True
             with self._registrar.operation():
-                phase = 'initialization' if method.startswith('initialize') else 'core'
-                with self._core_observations.phase(phase) if self._core_observations is not None else nullcontext():
-                    with self._independent_setup.operation(method) if self._independent_setup is not None else nullcontext():
+                deferred_input = deferred_traceback = None
+                try:
+                    with self._threads._creator_crt_context() if self._threads is not None else nullcontext():
+                        events = len(self._signer.runtime.events)
+                        calls = self._signer.calls
                         try:
-                            result = getattr(self._signer, method)(*arguments, **options)
-                        finally:
-                            original_error=sys.exception()
-                            try:
-                                from .primary_client_configuration_startup import detach_public_cold
-                                detach_public_cold(self)
-                            except BaseException as cleanup_error:
-                                if original_error is None:raise
-                                original_error.add_note('cold SRW detach also failed: '+type(cleanup_error).__name__)
-                                self._operation_outcomes.append({'method':method,'status':'cold_srw_cleanup_failed','error':cleanup_error})
+                            phase = 'initialization' if method.startswith('initialize') else 'core'
+                            with self._core_observations.phase(phase) if self._core_observations is not None else nullcontext():
+                                with self._independent_setup.operation(method) if self._independent_setup is not None else nullcontext():
+                                    try:
+                                        result = getattr(self._signer, method)(*arguments, **options)
+                                    finally:
+                                        original_error=sys.exception()
+                                        try:
+                                            from .primary_client_configuration_startup import detach_public_cold
+                                            detach_public_cold(self)
+                                        except BaseException as cleanup_error:
+                                            if original_error is None:raise
+                                            original_error.add_note('cold SRW detach also failed: '+type(cleanup_error).__name__)
+                                            self._operation_outcomes.append({'method':method,'status':'cold_srw_cleanup_failed','error':cleanup_error})
+                        except InputError as error:
+                            if (self._signer.failed or len(self._signer.runtime.events) != events or
+                                    self._signer.calls != calls):
+                                raise
+                            # Validation must not poison the creator domain on a clean exit.
+                            deferred_input, deferred_traceback = error, error.__traceback__
+                except BaseException as cleanup_error:
+                    if deferred_input is not None:
+                        raise cleanup_error from deferred_input.with_traceback(deferred_traceback)
+                    raise
+                if deferred_input is not None:
+                    recoverable_input = deferred_input
+                    raise deferred_input.with_traceback(deferred_traceback)
             self._operation_outcomes.append({'method': method, 'status': 'completed',
                                              'call_count': self._signer.calls})
             if method in ('sign', 'sign_result'):
@@ -502,8 +520,7 @@ class WindowsSigner:
             return result
         except BaseException as error:
             self._operation_failure = error
-            if (self._signer.failed or not isinstance(error, InputError) or
-                    len(self._signer.runtime.events) != events or self._signer.calls != calls):
+            if error is not recoverable_input:
                 self._state = 'failed'
             raise
         finally:

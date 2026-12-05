@@ -340,4 +340,134 @@ class CreatorDomain(unittest.TestCase):
                             self.assertNotEqual(m.load(b+0x674c740,4,signed=True),-1)
                 finally:service.after_public_operation()
 
+class PublicCreatorOperation(unittest.TestCase):
+    """Real public entry; protocol contexts only, without factory/TLS eligibility."""
+    def fixture(self):
+        from qq_nt_replica.primary_windows_signer import WindowsSigner
+        owner=object.__new__(WindowsSigner)
+        owner._initialize(Path('controlled'),b'controlled-profile',None)
+        owner._state='open'
+        runtime=SimpleNamespace(events=[],alias='root')
+        owner._signer=SimpleNamespace(runtime=runtime,calls=0,failed=False)
+        state=SimpleNamespace(execution=False,lease=False,creator=False,failure=None,
+                              enter_error=None,exit_error=None,order=[])
+        def before():
+            self.assertFalse(state.execution);state.execution=True;state.order.append('execution.enter')
+        def after():
+            self.assertFalse(state.lease);self.assertFalse(state.creator)
+            state.execution=False;state.order.append('execution.exit')
+        @contextmanager
+        def lease():
+            self.assertTrue(state.execution);state.lease=True;state.order.append('lease.enter')
+            try:yield
+            finally:
+                self.assertFalse(state.creator);state.lease=False;state.order.append('lease.exit')
+        @contextmanager
+        def creator():
+            self.assertTrue(state.lease)
+            if state.enter_error is not None:raise state.enter_error
+            state.creator=True;runtime.alias='creator';state.order.append('creator.enter')
+            runtime.events.append('controlled context activation')
+            try:yield
+            except BaseException as error:
+                state.failure=error
+                raise
+            finally:
+                runtime.alias='root';state.creator=False;state.order.append('creator.exit')
+                if state.exit_error is not None:raise state.exit_error
+        owner._registrar=SimpleNamespace(operation=lease)
+        owner._threads=SimpleNamespace(before_public_operation=before,after_public_operation=after,
+                                       _creator_crt_context=creator)
+        return owner,runtime,state
+
+    def test_public_operation_covers_phase_setup_and_detach_twice(self):
+        from qq_nt_replica import primary_client_configuration_startup as startup
+        owner,r,state=self.fixture()
+        def check(label):
+            self.assertTrue(state.creator);self.assertTrue(state.lease)
+            self.assertEqual(r.alias,'creator');state.order.append(label)
+        @contextmanager
+        def phase(name):
+            check('phase.enter');yield;check('phase.exit')
+        @contextmanager
+        def setup(method):
+            check('setup.enter');yield;check('setup.exit')
+        detach=startup.detach_public_cold
+        def detach_checked(actual):check('detach');return detach(actual)
+        owner._core_observations=SimpleNamespace(phase=phase)
+        owner._independent_setup=SimpleNamespace(operation=setup)
+        def call(value):check('call');return value
+        owner._signer.confirm_uin=call
+        with patch.object(startup,'detach_public_cold',detach_checked):
+            for value in ('first','second'):
+                self.assertEqual(owner._operation('confirm_uin',value),value)
+                self.assertEqual(r.alias,'root');self.assertFalse(owner._busy)
+        self.assertIsNone(state.failure);self.assertEqual(owner._state,'open')
+        self.assertEqual(state.order,['execution.enter','lease.enter','creator.enter',
+            'phase.enter','setup.enter','call','detach','setup.exit','phase.exit',
+            'creator.exit','lease.exit','execution.exit']*2)
+
+    def test_pure_input_error_keeps_object_traceback_and_context_reusable(self):
+        from qq_nt_replica.errors import InputError
+        owner,r,state=self.fixture();failure=InputError('controlled input')
+        def reject(value):raise failure
+        owner._signer.confirm_uin=reject
+        try:owner._operation('confirm_uin','bad')
+        except InputError as caught:
+            self.assertIs(caught,failure)
+            frames=[];tb=caught.__traceback__
+            while tb is not None:frames.append(tb.tb_frame.f_code);tb=tb.tb_next
+            self.assertIn(reject.__code__,frames)
+        else:self.fail('input failure must propagate')
+        self.assertEqual(owner._state,'open');self.assertIsNone(state.failure)
+        self.assertEqual(r.alias,'root');self.assertFalse(state.execution)
+        owner._signer.confirm_uin=lambda value:value
+        self.assertEqual(owner._operation('confirm_uin','valid'),'valid')
+
+    def test_input_side_effects_or_source_failure_are_not_exempt(self):
+        from qq_nt_replica.errors import InputError
+        for kind in ('events','calls','failed'):
+            with self.subTest(kind=kind):
+                owner,r,state=self.fixture();failure=InputError('controlled Source failure')
+                def reject(value):
+                    if kind=='events':r.events.append('Source effect')
+                    elif kind=='calls':owner._signer.calls+=1
+                    else:owner._signer.failed=True
+                    raise failure
+                owner._signer.confirm_uin=reject
+                with self.assertRaises(InputError) as caught:owner._operation('confirm_uin','bad')
+                self.assertIs(caught.exception,failure);self.assertIs(state.failure,failure)
+                self.assertEqual(owner._state,'failed');self.assertFalse(state.execution)
+
+    def test_input_and_creator_exit_failure_keep_both_causes(self):
+        from qq_nt_replica.errors import InputError
+        for exit_type in (RuntimeError,InputError):
+            with self.subTest(exit_type=exit_type):
+                owner,r,state=self.fixture();original=InputError('controlled input')
+                state.exit_error=exit_type('controlled creator exit')
+                def reject(value):raise original
+                owner._signer.confirm_uin=reject
+                with self.assertRaises(exit_type) as caught:owner._operation('confirm_uin','bad')
+                self.assertIs(caught.exception,state.exit_error)
+                self.assertIs(caught.exception.__cause__,original)
+                self.assertEqual(owner._state,'failed');self.assertFalse(owner._busy)
+                self.assertFalse(state.execution)
+
+    def test_creator_enter_input_error_is_not_validation(self):
+        from qq_nt_replica.errors import InputError
+        owner,r,state=self.fixture();state.enter_error=InputError('controlled creator enter')
+        owner._signer.confirm_uin=lambda value:value
+        with self.assertRaises(InputError) as caught:owner._operation('confirm_uin','bad')
+        self.assertIs(caught.exception,state.enter_error);self.assertEqual(owner._state,'failed')
+        self.assertFalse(owner._busy);self.assertFalse(state.execution)
+
+    def test_non_input_error_preserves_identity_and_creator_failure(self):
+        owner,r,state=self.fixture();failure=RuntimeError('controlled Source failure')
+        def reject(value):raise failure
+        owner._signer.confirm_uin=reject
+        with self.assertRaises(RuntimeError) as caught:owner._operation('confirm_uin','bad')
+        self.assertIs(caught.exception,failure);self.assertIs(state.failure,failure)
+        self.assertEqual(owner._state,'failed');self.assertFalse(state.execution)
+
+
 if __name__=='__main__':unittest.main()
