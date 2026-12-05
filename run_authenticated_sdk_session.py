@@ -576,7 +576,13 @@ def _login_phase(options, network, notify, sleep, timing=None, local_capture=Non
     captured = []
     guard = NetworkGuard()
     network.login, network.stage = guard, 'login'
-    policy = Policy(network.deadline, event=timing.policy_event) if timing is not None else Policy(network.deadline)
+    policy_type = Policy
+    if resident is not None:
+        class ResidentLoginPolicy(Policy):
+            def operation(self, name, seconds, function):
+                return super().operation(name, 120 if name == 'SIGN' else seconds, function)
+        policy_type = ResidentLoginPolicy
+    policy = policy_type(network.deadline, event=timing.policy_event) if timing is not None else policy_type(network.deadline)
     try:
         if timing is not None:
             timing('login.factory.begin')

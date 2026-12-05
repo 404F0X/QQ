@@ -69,7 +69,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-当前代码以上一已交付 **`b9b0ad8d6c1ec09a4910d71e3d3fd0026b5b99d9`** 为基线，增加本轮5文件通用请求关联修复；本次修复与本文件在同一提交交付，精确源码绑定见末节a2/checks/candidate.json及a3/ENTRY-INPUTS.json，交付commit由Git同名origin ref核对。签名分支为 `codex/signature-material-b-20261120`，main未改。前置7c2b895交付同accepted连接/core先后组合，b9b0ad8正式入库C活跃transport包装、reply key上下文及capture原子保存receipt；本次移除逐推送命令白名单。公共SDK预算cap600、默认及绝对截止不变；没有改SIGN数学或登录算法，尚未证明解决-10003或新材料闭环。
+当前代码以已交付 **`3908838d8864054a4f826996000f00566bc5ef3d`** 为基线（已含通用请求关联），增加resident登录SIGN本地预算45→120秒的两文件修复；本轮修复与本文件在同一提交交付，精确源码绑定见末节a3/checks/candidate.json，交付commit由Git同名origin ref核对。签名分支为 `codex/signature-material-b-20261120`，main未改。前置7c2b895交付同accepted连接/core先后组合，b9b0ad8正式入库C活跃transport包装、reply key上下文及capture原子保存receipt，3908838移除逐推送命令白名单。SDK预算cap600/phase480/total600/parent720及原绝对截止不变；没有改SIGN数学或登录算法，尚未证明解决-10003或新材料闭环。
 
 前置已交付的 **13文件**（本文件文档另计）覆盖nonwait、有限FIFO、原批生命周期修复及D78失败诊断：
 
@@ -101,12 +101,12 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 当前下一步：a3验证通用请求关联与真实SDK回包
+## 当前下一步：a4交付后真实验证，resident登录SIGN预算120秒
 
 1. 已实现/已证明的bootstrap、选材、SIG消费、锁序/原批生命周期及限定close不再重复装配。新交付只解决同一accepted连接的组合能力，MODEL与独立审查不能替代远端验收。
 2. 公共脚本 `run_authenticated_sdk_session.py` 通过 `--qimei-worker-bridge <DLL Path>` 配对 `--connection-index <uint32>`选择Fresh，再配既有 `--trusted-capture-root`。DLL Path不是活worker，真实SDK Owner在current core内创建；非Fresh legacy及显式offline DTO脚本仍是各自原范围，不能冒充resident。
 3. 12月5日真实扫码已完成，同一accepted连接跨login core正常关闭后已实际发包／收帧；首先收到的是不匹配bootstrap命令及wire sequence的PushParams推送。对应分流/保存修复已完成，31个不同MODEL及独立审查通过；真正bootstrap回包未保存，不能据推送SSO0认定成功。下一次只验证当前修复后的实际材料链，不重发旧请求或复用已关闭socket。
-4. a2新扫码已完成并自然失败退出：PushParams保存后续收，第二InfoSyncPush被旧逐命令白名单拒绝，未到材料安装。对应通用请求关联修复已完成并通过增量审查；a3交付后的一次有条件实际GO见末节，禁止依旧a2 GO重跑。完整目标仍NOT_COMPLETE，其他未决项保持，不缩减Goal；后续若需要扫码且用户不在，依既有指令暂停Goal。
+4. a2关联修复已交付3908838d；a3未到SDK，Owner签名正常返回后被本地45秒postcheck拒绝，无新图。resident有限预算修复已通过目标检查和独立审查，a4一次交付后条件GO见末节；沿用用户本次明确“可以扫码”，额外可用性询问为可选排期确认，未回复不撤销已有授权，已说明按仍方便扫码继续。若用户明确离开/暂停则停止下一次启动。完整目标仍NOT_COMPLETE，其他未决项保持。
 
 ## 固定运行边界
 
@@ -273,3 +273,28 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - 目标是实际证通用异seq外帧可靠保存后继续等待真正匹配SDK回包，并按原认证/安装/confirm/后续SIGN消费及有限刷新流程取得真实结果。异seq外帧为pending_unhandled/ACKunknown，不能当SDK状态或假定通知处理/ACK完成；同seq错cmd、header/routing/sink/full decode/服务器失败保真实语义。global600/SDK480/parent720、原11累计/heartbeat/inflight/buffer/MAX_FRAME/绝对deadline不变，不重发/重连/自动重跑/逐帧续期。
 - 允许公共原登录QR/WTLogin/InfoSync和原SDK端点及Source自然Qimei https://snowflake.qq.com:443/ola/v2 POST；QQProtect仅原HKCU两值授权，Seconfig写/NetBIOS RESET false，不改代理/TLS/hosts或用户QQ/OneBot。原始TLV/frame/key仅私有G，所有Source/测试/manifest/本Doc在运行终态前冻结，执行者只写本次a3和新capture。
 - 二维码fetch.accepted立即校length/SHA给Root真实PNG路径贴图；复用只读取码叶/root/resident_qr_display_a2，以本次a3原PID/birth/capture为准，旧图不复用，观察器取图后退出。码过期/异常先报不自动换码。原Popen监督到reap/handleclose、Source正常close/retained-debt和OS回收分别保存，不用OS退出冒充业务/close成功。
+
+### RESIDENT-ACTUAL/a3 已自然终态：QR签名失败，未发码／未到SDK
+
+- 已交付commit3908838d8864054a4f826996000f00566bc5ef3d含5文件修复+本Doc，origin同名ref一致、运行前工作树干净；97INPUTS/合成10file/DLL/launch/supervisor绑定匹配。运行DocSHA71ab118ea5781d76f27676dab4eb836e600738a98c7d4467b3fb6de66aef365c；capture T/20261205-113320-5fuxz_nm。
+- 原exec82548、父18860/子35708，自然exit1/207.961s；factory实际耗144.384s在32729.725返回，qr.sign在32731.328→32784.253，之后无fetch.accepted/新PNG。session.exception为QrError/QR_SIGNING_FAILED，后续login/entry为ResidentError/OWN_OPERATION_DEADLINE，其context含前述错误；签名结果细项与deadline来源仍待核，不先推断唯一根因。
+- raw connect1/heartbeat_send1、heartbeat reply真/SSO0，fetch_send0/frames_received1；close_attempted/closed真、close_unknown假；login.cleanup.end32792.178出现。原Popen reaped/handleclosed真、termination_requested假，父子均不存在，二维码观察器均exit0/OS0。capture15事件available/closed真、failures0/unserialized13，不能标完整。无扫码/accepted/SDK请求、安装/后续消费；本次不能当通用分流实际验收结果。
+- `RESIDENT-QR-SIGN-DEADLINE/a3` 原实现者只读本次capture/child-result/diagnostics已有签名结果、错误causal chain及计时字段，必要沿真实错误最多1–2直接函数核deadline来源/生效范围；可写私有a3分析摘要，不能改Source/测试/manifest/本Doc/Git，无Native/网络/重跑/换码。先返回可实施的具体断点，不因错误标签直接延长限额或重做签名算法。
+- 已核L/resident.py:106固定调用policy.operation('SIGN',45,owner.sign_result)，:42–55以min(global,start+45,phase)作为end，function返回后clock>=end则OWN_OPERATION_DEADLINE。本次qr.sign外包52.924691s；request.deadline_monotonic33185.2585013/global600未到，SDK480尚未进入。局部OP_BEGIN/END未采，精确内部超额及变慢原因UNKNOWN。sign.result event9保存PrimarySignatureResult（原始bytes仅私有）；不能以非空/长度判算法正确。原执行者获准只补读CoreObservedSigner记录点来核是否原sign_result正常返回后才被guard拒绝；公开失败JSON实际在stderr.private.log，private-output.log为空。
+- `RESIDENT-LOGIN-BUDGET-DESIGN/a3` 预留原6.1Sol high架构叶，只读C现Policy构造/显式传入L接口与原L.operation契约，复用上述真实45s/52.9s/global未到事实；原执行者只查sign.result记录点，不重复。确定现有resident组合中表达明确SIGN操作预算的最小接缝、有限默认及原global/phase约束，不改冻结L、不monkeypatch、不静默删除deadline、重试/新框架/增加无需要的公共CLI选项。若签名原调用未证正常返回，实施仍等该关键事实；设计只给具体最小修改/必要检查，无Source/Doc/Git写入、Native/网络/QR。没有新实际GO。
+- 原调用返回已证：L/core_result_r10.py35–42只有owner.sign_result正常返回后才记录sign.result，43–55后续快照后return；真实OWN_OPERATION_DEADLINE来自L.operation函数返回后的postcheck。不能以DTO大小判业务有效。终态摘要execution/observed-summary.private.json SHAc33cf6946a12eb93d437c535eafe97ddd468448411ebfd0d89c1ae400fdf9332，15事件/37blob已核，unsupported13仍不完整；无Owner真实异常、OS0。
+- `RESIDENT-LOGIN-BUDGET-IMPLEMENT/a3` 交原/root/resident_actual_execute（6.1Sol high）最小写权：仅C/run_authenticated_sdk_session.py及既有tests/test_primary_authenticated_sdk_session.py，私有a3/checks证据。C局部Policy子类仅resident组合把name==SIGN向原super.operation传120s，非SIGN原seconds，非resident仍原Policy/45；同一实例交原CoreObservedSigner/run_session。原super的min(global,start+seconds,phase)、live/thread/cancel/事件、返回后真实超时保持，不动冻结L/SDK480/total600/parent720，不新CLI knob/重试/默认成功。45是本地Python运行预算，非固定QQ签名数学约束；本次真实52.9s正常返回后被拒支持有限改120。必要检查覆盖resident/nonresident/SIGN以外传参及原global/phase实际限制；不复跑无关旧检查。顶层CLI原无src manifest项，不擅扩manifest/改其他Source。完成精确候选/证据、静止后只做增量独立审查；无Native/网络/QR GO。
+- 预算修复候选已静止：仅CLI SHA d9299f20ca61cab56afd3676b7fd2754f66ff4c3e53d913f12234ca4f1a79eec、既有test SHA1bcd8b3074dc7717ca0bf7f2797898ad385b4e64a15f096dcdc95fda556a9153。a3/checks/candidate.json SHA9e0ec6d743ca435f7fdac31f3c33b3bb036eea83ac692f1a3ba91ca6844a0ddc；execution.json SHAe0941db0ad003c779be029abee483520a81c45552a491268da28b67f01228346。实际2个Git MODEL+7个真实L纯Policy受控clock检查全pass，含53s正常返回单执行、legacy拒绝/resident同值返回、120/global/QR/postphase截止及其他操作cap保持；CRLF-aware检查通过。两次初始入口错误及修正原样留存，没有改实现掩盖。无Native/网络/QR，资源0。
+- `RESIDENT-LOGIN-BUDGET-REVIEW/a3` 交原独立6.1Sol high审查者，只核以上两文件冻结增量/真实Policy离线证据及原组合接口：resident范围、super完整继承、同一policy、legacy/其他cap/phase/global及错误/清理不变；按影响复用旧证据，不重跑全套/其他Source调查。无文件/Git写入/Native/网络/QR。
+- `RESIDENT-ACTUAL/a4-PREPARE` 交原执行者，仅新私有a4入口/97条Source绑定/argv/原监督脚本；只更新CLI哈希及a4目录，不复制旧运行材料/Owner/profile。无Source/Doc/Git写入、Native/网络/二维码；review及用户扫码可用回复待定，准备不是实际GO。
+- `RESIDENT-LOGIN-BUDGET-REVIEW/a3` 原独立审查者已approve：两文件/证据/真实L离线脚本SHA匹配，resident范围、同policy、完整super/global/phase/legacy限制不变；复用2MODEL+7真实Policy离线检查，无阻断性缺陷，无重跑/Native/网络/QR/资源。120是否足够实际运行、签名业务有效性/SDK闭环仍未证。
+- a4准备已静止：97条INPUTS仅更新CLI哈希，其他96及DLL复用，未复制业务材料；INPUTS SHA08a1cd752a81dca7d758b4fd1d4edc62032a99507be170fca62901b55e3dc1b6，launch SHAa4e9c27e467a54ef8d88b7879f7aaee4780ef7965fe1b7633901f72ea36d652e，supervisor SHA5e17949baa33fd0281cde81d02a9654428cc21f849b0b51817ebe889690fc1a8。旧PENDING只属准备，最终核对时更新APPROVED/新HEAD/DocSHA。
+- `RESIDENT-LOGIN-BUDGET-GIT/a3` 授原6.1Sol high交付叶定向提交冻结CLI/test两文件及本Doc共3文件，正常push原签名分支并核remote=HEAD/worktree clean。不改文件内容、manifest/其他Source/main/force/reset/stash/add-all/私有数据，不复跑检查。Root本Doc此处写静止，源码写者已静止。
+
+### RESIDENT-ACTUAL/a4：预算修复交付后的一次有条件真实GO
+
+- 沿用用户本次可扫码/继续任务授权及已经说明的可用性假设；未收到离开/暂停指令。仅在以上Git提交push完成、新HEAD含冻结CLI/test+本Doc，且97条Source/原DLL/sidecar、launch/supervisor精确匹配后，原执行者/root/resident_actual_execute（6.1Sol high）更新私有review APPROVED/最终HEAD/DocSHA，一次运行a4/supervise.py原Popen公共CLI；不符即停、不边跑修复，不重验全树或重复测试。若收到用户暂停/不便扫码，启动前停止并依原指令暂停Goal。
+- 具体argv为a4/launch.json（SHAa4e9c27e467a54ef8d88b7879f7aaee4780ef7965fe1b7633901f72ea36d652e），INPUTS SHA08a1cd752a81dca7d758b4fd1d4edc62032a99507be170fca62901b55e3dc1b6，supervisor SHA5e17949baa33fd0281cde81d02a9654428cc21f849b0b51817ebe889690fc1a8；新a4storage/timing和T新capture，不复用旧二维码/会话/DTO/Owner/profile或Native OneBot材料。
+- 本次仅resident登录SIGN本地operation预算120，仍受原global/phase限制；global600/SDK480/parent720、原11累计/inflight/heartbeat/buffer/MAX_FRAME/绝对deadline保持。目标先越过a3本地postcheck生成真实新QR，用户确认accepted后正常退休login core、同raw交current Fresh，非匹配seq同步保存未处理/ACKunknown后等待真正SDK匹配回包，原认证/安装/confirm/后续同Owner SIGN及有限刷新流程保持。失败真实保存，不把非空签名或推送状态当成功，不新ACK/重发/重连/逐请求续期/自动重跑。
+- 允许原公共QR/WTLogin/InfoSync、SDK端点及Source自然Qimei https://snowflake.qq.com:443/ola/v2 POST；QQProtect仅原HKCU installFlag/installStatus授权，Seconfig写/NetBIOS RESET false；不改用户QQ/OneBot/代理/TLS/hosts。原始TLV/key/frame仅私有G，Source/test/manifest/本Doc冻结到本次终态；写权只本次a4目录和T新capture。
+- 原只读QR叶/root/resident_qr_display_a2只按本次新PID/birth/capture取fetch.accepted原PNG，核length/SHA后立即给Root贴图，不生成/重编码/复用旧图，观察命令退出；异常/过期报出不自动换码。执行者持原Popen监督至reap/handleclose，正常Source close/债务与OS资源分开确认，不把进程退出冒充材料/close成功。

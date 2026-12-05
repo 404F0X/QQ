@@ -1293,7 +1293,7 @@ class ResidentComposition(unittest.TestCase):
     @contextmanager
     def composition(self, *, exchanges=9, inflight=False, login_error=None,
                     login_close_error=None, sdk_error=None, sdk_close_error=None, raw_close_error=None,
-                    sdk_timeout=60):
+                    sdk_timeout=60, policy_type=None):
         from contextlib import ExitStack
         from types import ModuleType
         order=[]; state=dict(order=order,raw=None,cores=[],kwargs=None,notices=[],records=[])
@@ -1305,7 +1305,12 @@ class ResidentComposition(unittest.TestCase):
         class ResidentError(RuntimeError):pass
         class Policy:
             def __init__(self,deadline):self.deadline=deadline;self.clock=time.monotonic
-            def operation(self,name,timeout,call):return call()
+            def operation(self,name,timeout,call):
+                state.setdefault('operations',[]).append((self,name,timeout))
+                return call()
+        if policy_type is not None:
+            Policy=policy_type
+        state['policy_type']=Policy
         def heartbeat(frame,*,sequence):
             if frame!=b'heartbeat':raise QrError()
             state['heartbeat_seen']=True
@@ -1385,8 +1390,9 @@ class ResidentComposition(unittest.TestCase):
         G=SimpleNamespace(LoginContinuation=type('Continuation',(),{}))
         W=SimpleNamespace(FiniteTcpTransport=Wire)
         def resident_session(*args,transport,on_authenticated,notify,policy,**kwargs):
+            state['session_policy']=policy
             transport.connect(deadline=policy.deadline);transport.startup()
-            raw=transport.raw;state['raw']=raw;raw.exchanges=exchanges;raw.inflight=inflight
+            raw=getattr(transport,'raw',transport);state['raw']=raw;raw.exchanges=exchanges;raw.inflight=inflight
             try:
                 on_authenticated(material,profile)
                 if login_error is not None:raise login_error
@@ -1395,6 +1401,9 @@ class ResidentComposition(unittest.TestCase):
             return dict(online_observed=True,online=False,state='ONLINE_OBSERVED_CONNECTION_CLOSED',connection_closed=True)
         @contextmanager
         def diagnostics(*args):yield
+        def observed_signer(*args,**kwargs):
+            state['signer_policy']=args[-1]
+            return signer
         capture=SimpleNamespace(dto_types=set(),record=lambda label,**values:state['records'].append((label,values)),
             configure=lambda *a:None,effective_parser=lambda *a:None,exception=lambda *a:None)
         G.LoginContinuation.accept_ticket_exchange=lambda:None
@@ -1412,7 +1421,7 @@ class ResidentComposition(unittest.TestCase):
                 'network_guard':module('network_guard',NetworkGuard=Guard),
                 'resident_core_composition':module('resident_core_composition',run_session=resident_session,login_diagnostics=diagnostics),
                 'public_events':module('public_events',exception_origin=lambda *a:None),
-                'core_result_r10':module('core_result_r10',CoreObservedSigner=lambda *a,**kw:signer),
+                'core_result_r10':module('core_result_r10',CoreObservedSigner=observed_signer),
                 'signature_core':module('signature_core',__file__=str(ROOT/'signature_core.py'),load_core=lambda:Core('sdk'))}))
             stack.enter_context(patch.object(entry,'_checked_inputs',return_value={}))
             stack.enter_context(patch.object(entry,'_load_login_components',return_value=(Q,object(),G,W,adapter)))
@@ -1426,10 +1435,39 @@ class ResidentComposition(unittest.TestCase):
                 login_root=self.LOGIN,inputs=temp/'inputs.json',storage_root=temp/'storage',bridge=Path('b'),
                 worker_bridge=Path('w'),loader_profile='MODEL')
             state['call']=lambda **kw:entry.run(options,lambda *a:state['notices'].append(a),local_capture=capture,**kw)
+            state['login_call']=lambda:entry._login_phase(options,entry._NetworkDomain(time.monotonic()+600),
+                lambda *a:None,time.sleep,local_capture=capture)
             try:yield state
             finally:
                 for core in reversed(state['cores']):
                     if core.active:core.activation.__exit__(None,None,None)
+
+    def test_resident_login_shares_policy_and_changes_only_sign_budget(self):
+        with self.composition() as state:
+            state['call']()
+            policy=state['signer_policy']
+            self.assertIs(policy,state['session_policy'])
+            self.assertIsInstance(policy,state['policy_type'])
+            self.assertIsNot(type(policy),state['policy_type'])
+            returned=object();callback=Mock(return_value=returned)
+            self.assertIs(policy.operation('SIGN',45,callback),returned)
+            callback.assert_called_once_with()
+            self.assertEqual(state['operations'][-1][1:],('SIGN',120))
+            policy.operation('FACTORY',180,lambda:None)
+            self.assertEqual(state['operations'][-1][1:],('FACTORY',180))
+            policy.operation('OTHER',7,lambda:None)
+            self.assertEqual(state['operations'][-1][1:],('OTHER',7))
+
+    def test_legacy_login_keeps_original_policy_and_sign_budget(self):
+        with self.composition() as state:
+            state['login_call']()
+            policy=state['signer_policy']
+            self.assertIs(policy,state['session_policy'])
+            self.assertIs(type(policy),state['policy_type'])
+            returned=object();callback=Mock(return_value=returned)
+            self.assertIs(policy.operation('SIGN',45,callback),returned)
+            callback.assert_called_once_with()
+            self.assertEqual(state['operations'][-1][1:],('SIGN',45))
 
     def test_explicit_480_second_budget_enters_resident_run(self):
         with self.composition(sdk_timeout=480) as state,patch.object(entry.time,'monotonic',return_value=100):
