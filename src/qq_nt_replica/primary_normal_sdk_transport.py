@@ -86,7 +86,11 @@ class NormalSdkTransport:
 
     def _type(self, receiver):
         if receiver != self._receiver or self._closed:
-            raise InputError('NORMAL_SDK_RECEIVER_IDENTITY')
+            error = InputError('NORMAL_SDK_RECEIVER_IDENTITY')
+            error.add_note('receiver_matches_expected=' + str(
+                type(receiver) is int and type(self._receiver) is int and receiver == self._receiver))
+            error.add_note('normal_closed=' + str(bool(self._closed)))
+            raise error
         return 0
 
     def _enqueue(self, receiver, command, body, sdk_sequence):
