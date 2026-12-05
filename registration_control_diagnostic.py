@@ -4,7 +4,7 @@ The original overlay accepts outer SSO zero after its message parser returns.
 That rule proves neither independent business acceptance nor SIGN validation.
 Import only after the canonical core has been activated.
 """
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from hashlib import sha256
 import os
 import time
@@ -194,13 +194,18 @@ class RegistrationControlSession(FreshNormalSdkSession):
         if (type(original) is not SourceCold12Options or type(original.reserve) is not SourceCold12Reserve or
                 original.reserve.field16 is not None or original.string8 != b''):
             raise RegistrationControlError('UID_EXPERIMENT_BASELINE_OPTIONS')
-        changed = replace(original, reserve=replace(original.reserve, field16=uid))
+        normal.configure_session_uid(uid)
+        changed = normal._options
+        before, after = asdict(original), asdict(changed)
+        after['reserve']['field16'] = before['reserve']['field16']
+        if changed is original or changed.reserve.field16 != uid or before != after:
+            raise RegistrationControlError('UID_EXPERIMENT_OPTIONS_DELTA')
         self._record('uid_input_intervention', experiment='uid_only',
+            input_source='diagnostic_registration',
             interpretation='experimental input; Native SessionInit qualification unknown; not strict cross-run A/B',
             changed_fields=['reserve.field16'], before=asdict(original), after=asdict(changed),
             registered_uid=uid, owner_identity=id(owner), runtime_identity=id(runtime),
             binding_identity=id(normal.binding), sdk_sign_metadata='unknown; original wire capture only')
-        normal._options = changed
         self._pending_unchanged(pending, 'after_uid_input')
         state['uid_input_applied'] = True
 

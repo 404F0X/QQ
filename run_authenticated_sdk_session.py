@@ -466,6 +466,25 @@ def _require_online(result, captured):
         raise error
 
 
+def _session_uid_options(options, own_bootstrap_factory=None):
+    enabled = getattr(options, 'use_login_session_uid', False)
+    if enabled and (getattr(options, 'qimei_worker_bridge', None) is None or
+                    getattr(options, 'connection_index', None) is None or own_bootstrap_factory is not None):
+        raise EntryError('AUTH_SESSION_UID_REQUIRES_FRESH_LOGIN')
+    return enabled
+
+
+def _accepted_login_session_uid(resident, material, profile):
+    # ready is set only after _require_online and successful login Owner cleanup;
+    # bind additionally associates the accepted DTO/profile with this SDK borrow.
+    if (type(resident) is not _ResidentSdkCarrier or not resident.ready or
+            resident.accepted is None or resident.bound is None or
+            resident.accepted[0] is not material or resident.accepted[1] is not profile or
+            resident.bound[0] is not material or resident.bound[1] is not profile):
+        raise EntryError('AUTH_SESSION_UID_ACCEPTED_LOGIN_REQUIRED')
+    return material.uid
+
+
 class _BorrowedLoginTransport:
     def __init__(self, raw):
         self.raw, self.released = raw, False
@@ -718,6 +737,7 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
         own_bootstrap_factory=None):
     global _STAGE, _FAILURE
     _STAGE, _FAILURE = 'inputs', None
+    use_session_uid = _session_uid_options(options, own_bootstrap_factory)
     if (type(options.timeout) not in (int, float) or not math.isfinite(options.timeout) or
             not 0 < options.timeout <= 900 or not 0 < options.sdk_timeout <= 600):
         raise EntryError('AUTH_TIMEOUT_RANGE')
@@ -764,6 +784,12 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
             phase_options.update(qimei_worker_bridge_path=qimei_worker,
                                  connection_index=connection_index, capture=local_capture,
                                  connector=None, carrier=resident.bind(material, profile, phase_options['deadline']))
+            if use_session_uid:
+                phase_options['session_uid'] = _accepted_login_session_uid(resident, material, profile)
+                if local_capture is not None:
+                    local_capture.record('normal.session_uid_configuration',
+                        input_source='accepted_login_handoff',experimental=True,
+                        native_session_init_producer='unknown')
         phase = factory(material, profile, **phase_options)
         material = profile = None
         return phase.run()
@@ -842,12 +868,18 @@ def main(argv=None):
         help='Fresh Own Qimei/Normal on the accepted login connection; uses storage-root/sdk/qimei')
     parser.add_argument('--connection-index', type=int,
         help='uint32 SSO connection index; required together with --qimei-worker-bridge')
+    parser.add_argument('--use-login-session-uid', action='store_true',
+        help='opt in to the accepted Fresh login UID after anonymous bootstrap (experimental Own input)')
     parser.add_argument('--qr-timing-events', type=Path, help='owned fixed-label monotonic JSONL diagnostic')
     parser.add_argument('--trusted-capture-root', type=Path, required=True,
         help='authorized private local capture root; contains credentials, never publish')
     options = parser.parse_args(argv)
     if not options.run:
         parser.error('--run is required; this entry has no synthetic success mode')
+    try:
+        _session_uid_options(options)
+    except EntryError as error:
+        parser.error(str(error))
     import tkinter as tk
     root = tk.Tk()
     root.title('Authenticated QR and SDK session')

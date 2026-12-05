@@ -701,7 +701,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
     @contextmanager
     def fixture(self, *, a2=True, existing=True, failure=None, owner_close_error=None,
                 verified=True, mode1=True, owner_factory_error=None, configured_uin=None,
-                cached_machine=None, sdk_machine=None, refresh=False, confirm_updates=True, carrier=None):
+                cached_machine=None, sdk_machine=None, refresh=False, confirm_updates=True, carrier=None,
+                session_uid=None):
         from contextlib import ExitStack
         from dataclasses import replace
         from qq_nt_replica.primary_source_cold12 import (SourceType1StoredPeer,
@@ -711,7 +712,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
         order=[]; opened={}; uin=2**32+123
         machine=bytes(range(16)).hex().encode('ascii')
         context=SimpleNamespace(guid=bytes(range(16)))
-        material=SimpleNamespace(uin=uin);profile=SimpleNamespace(sub_app_id=12345)
+        material=SimpleNamespace(uin=uin,uid='MODEL-uid');profile=SimpleNamespace(sub_app_id=12345)
         peer=SourceType1StoredPeer(b'',b'',bytes(16))
         pair=(SourceType1RequestInputs(str(uin).encode(),peer),SourceType1ReplyInputs(str(uin).encode(),peer))
         from qq_nt_replica.primary_memory import PrimaryMemory
@@ -815,6 +816,9 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                     sequence=actual.snapshot.sdk_sequence,**response_fields)
                 if 'after_step' in opened:opened['after_step'](self,actual)
                 return 'dispatched'
+            def configure_session_uid(self,uid):
+                order.append(('configure_uid',uid))
+                opened['uid_pending']=tuple(self._queue)
         class Carrier(Resource):
             def __init__(self,*a,**kw):super().__init__('carrier');opened['carrier_kwargs']=kw
             def start(self):order.append('carrier.start')
@@ -847,7 +851,7 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             phase=subject.FreshNormalSdkSession(material,profile,bridge_path='MODELbridge',worker_bridge_path='MODELworker',
                 qimei_worker_bridge_path='MODELqimei',storage_root=storage,loader_profile='MODEL',
                 connector=None if carrier is not None else Mock(side_effect=AssertionError('network forbidden')),
-                deadline=time.monotonic()+60,connection_index=7,carrier=carrier)
+                deadline=time.monotonic()+60,connection_index=7,carrier=carrier,session_uid=session_uid)
             self.assertEqual(order,[])  # construction is pure admission
             yield phase,owner,opened,order,pair,item
 
@@ -1416,11 +1420,12 @@ class ResidentComposition(unittest.TestCase):
     @contextmanager
     def composition(self, *, exchanges=9, inflight=False, login_error=None,
                     login_close_error=None, sdk_error=None, sdk_close_error=None, raw_close_error=None,
-                    sdk_timeout=60, policy_type=None, sdk_exit_error=None, sdk_core_error=None):
+                    sdk_timeout=60, policy_type=None, sdk_exit_error=None, sdk_core_error=None,
+                    use_session_uid=False, online_observed=True):
         from contextlib import ExitStack
         from types import ModuleType
         order=[]; state=dict(order=order,raw=None,cores=[],kwargs=None,notices=[],records=[])
-        material,profile=object(),object()
+        material,profile=SimpleNamespace(uid='MODEL-live-uid'),object()
         def module(name,**values):
             value=ModuleType(name);value.__dict__.update(values);return value
         class QrError(RuntimeError):
@@ -1525,7 +1530,7 @@ class ResidentComposition(unittest.TestCase):
                 if login_error is not None:raise login_error
             finally:
                 transport.close();notify('STATUS','ONLINE_OBSERVED_CONNECTION_CLOSED')
-            return dict(online_observed=True,online=False,state='ONLINE_OBSERVED_CONNECTION_CLOSED',connection_closed=True)
+            return dict(online_observed=online_observed,online=False,state='ONLINE_OBSERVED_CONNECTION_CLOSED',connection_closed=True)
         @contextmanager
         def diagnostics(*args):yield
         def observed_signer(*args,**kwargs):
@@ -1559,6 +1564,7 @@ class ResidentComposition(unittest.TestCase):
             state['new_connection']=stack.enter_context(patch.object(entry._NetworkDomain,'connect_sdk',side_effect=AssertionError('MODEL_NEW_CONNECTION')))
             temp=Path(stack.enter_context(tempfile.TemporaryDirectory()))
             options=SimpleNamespace(timeout=600,sdk_timeout=sdk_timeout,qimei_worker_bridge=Path('q'),connection_index=1,
+                use_login_session_uid=use_session_uid,
                 login_root=self.LOGIN,inputs=temp/'inputs.json',storage_root=temp/'storage',bridge=Path('b'),
                 worker_bridge=Path('w'),loader_profile='MODEL')
             state['call']=lambda **kw:entry.run(options,lambda *a:state['notices'].append(a),local_capture=capture,**kw)

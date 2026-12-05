@@ -549,7 +549,8 @@ class FreshNormalSdkSession:
     carrier keeps physical connection ownership with its caller.
     """
     def __init__(self, material, profile, *, bridge_path, worker_bridge_path, qimei_worker_bridge_path,
-                 storage_root, loader_profile, connector=None, deadline, connection_index, capture=None, carrier=None):
+                 storage_root, loader_profile, connector=None, deadline, connection_index, capture=None, carrier=None,
+                 session_uid: str | None = None):
         self.diagnostic_stage = 'fresh_normal_admission'
         self._state, self._close_failure = 'new', None
         self._normal = self._owner = self._encoder = self._inputs = self._carrier = self._runtime = None
@@ -558,6 +559,16 @@ class FreshNormalSdkSession:
         self._qimei_active = True
         self._qimei_calls = 0
         self._context, self._wire_profile = packet_inputs(material, profile)
+        if session_uid is not None:
+            if type(session_uid) is not str or not session_uid or '\0' in session_uid:
+                raise AuthenticatedSessionError('FRESH_NORMAL_SESSION_UID_ASSOCIATION')
+            try:
+                uid_bytes = session_uid.encode('utf-8', errors='strict')
+            except UnicodeEncodeError:
+                raise AuthenticatedSessionError('FRESH_NORMAL_SESSION_UID_ASSOCIATION') from None
+            if uid_bytes != material.uid.encode('utf-8', errors='strict'):
+                raise AuthenticatedSessionError('FRESH_NORMAL_SESSION_UID_ASSOCIATION')
+        self._session_uid = session_uid
         self._uin = material.uin
         self._route = str(self._uin).encode('ascii')
         self._request, self._reply = normal_type1_inputs(material, profile, reply_routing=self._route)
@@ -792,6 +803,11 @@ class FreshNormalSdkSession:
                 self._checkpoint('postproof_drain.error',error_type=type(error).__name__)
                 raise
             self._checkpoint('postproof_drain.end')
+            if self._session_uid is not None:
+                self._normal.configure_session_uid(self._session_uid.encode('utf-8', errors='strict'))
+                self._record('session_uid_configured', input_source='own_explicit_configuration',
+                    experimental=True, native_session_init_producer='unknown')
+            self._record('pending_queue', **self._pending_observation())
             self._checkpoint('natural_pending.begin')
             try:
                 natural_pending=self._normal.unsettled_count
@@ -806,7 +822,7 @@ class FreshNormalSdkSession:
                 self._exchange_refresh_batch()
                 self.diagnostic_stage='fresh_normal_refresh_drain'
                 self._drain()
-                self.diagnostics['refresh_batch']['remaining_pending']=self._normal.unsettled_count
+                self.diagnostics['refresh_batch'].update(self._pending_observation())
                 self.diagnostic_stage='fresh_normal_refresh_handoff'
                 self._record('batch_handoff',**self.diagnostics['refresh_batch'])
                 if self._normal.unsettled_count:
@@ -903,13 +919,14 @@ class FreshNormalSdkSession:
         # those requests retain their original callbacks for a later handoff.
         with self._normal._lock:
             pending=tuple((item,item.snapshot) for item in self._normal._queue)
+            remaining_items=[self._pending_fields(item) for item,_ in pending]
         rows=[dict(command=snapshot.command,sdk_sequence=snapshot.sdk_sequence,domain=snapshot._domain,
                    started=item.started,completion_attempted=item.completion_attempted,
                    head_matches=False,snapshot_matches=False,binding_validated=False,completion_verified=False,
                    installation_verified=False,next_sign_consumed=False,classification='not_started')
               for item,snapshot in pending]
         batch=dict(phase='refresh',count=len(pending),items=rows,status='running',
-                   remaining_pending=self._normal.unsettled_count)
+                   remaining_pending=len(remaining_items),remaining_items=remaining_items)
         self.diagnostics['refresh_batch']=batch
         self.diagnostic_stage='fresh_normal_refresh_batch'
         self._record('batch',**batch)
@@ -957,14 +974,31 @@ class FreshNormalSdkSession:
             batch['status']='failed'
             raise
         finally:
-            batch['remaining_pending']=self._normal.unsettled_count
             primary=sys.exception()
             try:
+                batch.update(self._pending_observation())
                 self._record('batch',**batch)
             except BaseException as capture_error:
                 if primary is None: raise
                 primary.fresh_normal_capture_failure=capture_error
                 primary.add_note('FreshNormal passive batch capture failed: '+repr(capture_error))
+
+    @staticmethod
+    def _pending_fields(item):
+        snapshot=item.snapshot
+        producer=getattr(snapshot,'_producer',None)
+        return dict(command=snapshot.command,sdk_sequence=snapshot.sdk_sequence,
+            domain=getattr(snapshot,'_domain','unknown'),
+            producer_identity=id(producer) if producer is not None else 'unknown',
+            snapshot_identity=id(snapshot),enqueued_monotonic=getattr(item,'enqueued_monotonic',None),
+            started=item.started,completion_attempted=item.completion_attempted,
+            wire_sequence=item.wire_sequence)
+
+    def _pending_observation(self):
+        # Pure Python copies only: capture and Native validation stay outside the lock.
+        with self._normal._lock:
+            items=[self._pending_fields(item) for item in self._normal._queue]
+        return dict(remaining_pending=len(items),remaining_items=items)
 
     def _prove_sign(self, receipt):
         from hashlib import sha256

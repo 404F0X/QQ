@@ -5,9 +5,10 @@ Construction and queueing never connect, sign, or exchange frames. A successful
 SDK callback alone makes no claim about the SIGN cache/getToken result.
 """
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import os
 import threading
+import time
 
 from .errors import InputError
 from .primary_request_transport import RequestTransportBinding
@@ -35,6 +36,7 @@ class _Pending:
     type1_reply: SourceType1ReplyInputs | None = None
     started: bool = False
     completion_attempted: bool = False
+    enqueued_monotonic: float | None = field(default=None, compare=False)
 
 
 class NormalSdkTransport:
@@ -101,7 +103,7 @@ class NormalSdkTransport:
             snapshot = capture_pending_request(self._runtime, receiver, command, body, sdk_sequence, owner=self._owner)
             if any(item.snapshot.sdk_sequence == snapshot.sdk_sequence for item in self._queue):
                 raise InputError('NORMAL_SDK_PENDING_SEQUENCE_COLLISION')
-            self._queue.append(_Pending(snapshot))
+            self._queue.append(_Pending(snapshot, enqueued_monotonic=time.monotonic()))
         return 'queued'
 
     def _idle(self):
@@ -124,6 +126,32 @@ class NormalSdkTransport:
     def unsettled_count(self):
         with self._lock:
             return len(self._queue)
+
+    def configure_session_uid(self, uid: bytes):
+        """Explicit Own session input; Native SessionInit qualification is unknown.
+
+        Preserve the anonymous options object and every field except reserve16.
+        A session can adopt one UID, never clear or switch it.
+        """
+        self._idle()
+        if self._closed or self._stepping:
+            raise InputError('NORMAL_SDK_SESSION_UID_NOT_IDLE')
+        if type(uid) is not bytes or not uid or b'\0' in uid:
+            raise InputError('NORMAL_SDK_SESSION_UID_UTF8')
+        try:
+            uid.decode('utf-8', errors='strict')
+        except UnicodeDecodeError:
+            raise InputError('NORMAL_SDK_SESSION_UID_UTF8') from None
+        with self._lock:
+            if any(item.started or item.completion_attempted or item.wire_sequence is not None
+                   for item in self._queue):
+                raise InputError('NORMAL_SDK_SESSION_UID_PENDING_ATTEMPTED')
+            current = self._options.reserve.field16
+            if current == uid:
+                return
+            if current not in (None, b''):
+                raise InputError('NORMAL_SDK_SESSION_UID_ALREADY_CONFIGURED')
+            self._options = replace(self._options, reserve=replace(self._options.reserve, field16=uid))
 
     def _complete(self, item, payload, *, success, error):
         self._idle()

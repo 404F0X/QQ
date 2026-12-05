@@ -229,6 +229,8 @@ class UidInputChecks(unittest.TestCase):
         n=s._normal;n.binding=s._runtime.request_transport;n._owner=s._owner;n._runtime=s._runtime
         n._carrier=s._carrier;n._encoder=s._encoder;n._closed=n._stepping=False;n._idle=Mock()
         n._options=SourceCold12Options(123,b'',b'original20',SourceCold12Reserve(b'context',None,True,(),0,b'last'))
+        from qq_nt_replica.primary_normal_sdk_transport import NormalSdkTransport
+        n.configure_session_uid=Mock(side_effect=lambda uid:NormalSdkTransport.configure_session_uid(n,uid))
         item=NS(snapshot=object(),started=False,completion_attempted=False,wire_sequence=None)
         n._queue=[item]
         return s,s._pending_snapshot(),(s._owner,s._runtime,n.binding)
@@ -260,7 +262,8 @@ class UidInputChecks(unittest.TestCase):
         self.assertEqual(changed.reserve.field16,s._registration_wire_uid)
         self.assertEqual(replace(changed,reserve=replace(changed.reserve,field16=None)),original)
         self.assertEqual(s._pending_snapshot(),pending)
-        s._normal._idle.assert_called_once()
+        s._normal.configure_session_uid.assert_called_once_with(s._registration_wire_uid)
+        self.assertEqual(s._normal._idle.call_count,2)
         event=next(call for call in s._record.call_args_list if call.args==('uid_input_intervention',))
         self.assertEqual(event.kwargs['changed_fields'],['reserve.field16'])
 
