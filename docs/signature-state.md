@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-05。**Own真实SDK刷新→认证安装另一份12B材料→同Owner后续SIGN消费已实证；整体NOT_COMPLETE。** 最新有效运行A/authenticated-registration-control-20261205/a4：注册outer0后显式UID-only，两项SDK分别installed及mode1_no_update，越过此前-10003；实际wire UID/两次不同材料/后续消费已独立核验。原批完成后自然剩余1项未处理，仅存数量，身份/来源不能回补。现公共Own UID opt-in及剩余队列观测已实现，15 MODEL和独立审查通过，尚未做公共CLI新登录实测；Native SessionInit触发资格/全SIGN数学及全命令仍未证。带材料Source关闭/AV未解，a3前缀失败正常关闭不能替代。所有实际GO已消费、任务父子均回收、资源0。下一次公共验证需要新扫码，按用户指令停在发码前等待，不自动启动。
+更新：2026-12-05。**Own真实SDK刷新→认证安装另一份12B材料→同Owner后续SIGN消费已实证；整体NOT_COMPLETE。** 刷新有效正例仍为A/authenticated-registration-control-20261205/a4：注册outer0后显式UID-only，两项SDK分别installed及mode1_no_update，实际wire UID/两次不同材料/后续消费已独立核验；原批后自然remaining1身份未知。最新公共CLI A/public-session-uid-20261205/a1已新扫码且真实登录accepted、匿名SDK安装/proof通过，但卡postproof_drain未到实际UID应用/刷新/remaining观测；原720秒上限已终结任务父子，资源0，Source正常关闭未证。已有栈/一次窗口归属采样/直接源码定位本方Tk GUI在主线程保留到同步SDK阶段且无消息泵，notification持执行锁进入同进程GetWindowTextA。CLI显式--no-local-qr-window及PNG保留已实现、4项真实main MODEL/独立approve，正做Git交付及a2身份定稿；SIGN/runtime四模块未改。实际命中HWND/完整Windows锁环仍unknown，无窗口组合能否越过须新扫码实测。所有旧GO已消费，无新扫码/业务运行GO；Native资格/全数学/全命令/正常关闭及其余协议分支仍未完。
 
 固定 Source 为 QQ **9.9.33-52230**。本工程负责签名、SDK材料及合法会话交接，不接管登录算法；历史登录 experimental51728/protocol12 与 Source52230 是不同实验轴，互操作资格不能混写。Own 指本方协议与复刻 runtime；Native 指原生 QQ 的参考观察。实际 Own 成功不等于 Tencent 原 DLL oracle、完整 SIGN 数学/逐位等价或任意业务服务器接受。
 
@@ -17,12 +17,13 @@
 
 证据层严格区分：implemented 是代码存在；MODEL 是绑定输入下的受控检查；Own-real 是本方实际运行及真实回包；Native参考是原生程序观察。PASS 仅覆盖原报告绑定的输入、分支和环境。进程退出不等于 Source 正常 close，字段非空不等于有效材料，初次发包 SIGN 不等于消费新安装材料。
 
-### 公共Own UID入口（已实现；待新扫码实测）
+### 公共Own UID入口（已实现；无本地窗口组合待实测）
 
 - [公共CLI](../run_authenticated_sdk_session.py) 沿原Fresh resident参数追加 `--use-login-session-uid`；必须同时提供合法 `--qimei-worker-bridge <路径>` 与 `--connection-index 1`，不支持注入自定义bootstrap factory。开关默认关闭，不接受手填UID；只在真实登录 `_require_online`、同material/profile交接及resident.bind通过后取material.uid，selector能力不代表认证。
 - [Fresh](../src/qq_nt_replica/primary_authenticated_sdk_session.py) 可显式提供 `session_uid=material.uid`，默认None；值必须关联同material。应用点为原bootstrap/confirm/proof/drain之后、首refresh之前，匿名bootstrap仍无UID。此参数只表达Own关联配置，不授予accepted或Native SessionInit资格。
 - [Normal](../src/qq_nt_replica/primary_normal_sdk_transport.py) 的 `configure_session_uid(uid_bytes)` 仅在open/idle安全点替换不可变options的reserve16；同值不重复改、单会话不切换另一非空UID。诊断入口已改用该接口，不再直接覆盖内部options；编码器/fresh_options/SIGN数学/有限批及关闭流程未改。
-- 公共待运行准备在 `A/public-session-uid-20261205/a1/launch.json`，仅新登录/新storage，无历史DTO/cache替代。它不是运行许可；收到用户可扫码消息后须另登记一次具体GO，不提前生成二维码。
+- `--no-local-qr-window` 让main完全跳过Tk/Tcl初始化、PhotoImage/attention，QR原始PNG排他写入本次capture的`qr.png`，由`normal.qr_saved.png_path`暴露；保存失败如实退出。下一次本任务固定启用此flag。默认GUI保留，但其SDK同步阶段消息泵限制未解决，不应拿默认GUI通过发码当SDK可运行证明。
+- 公共待运行准备在 `A/public-session-uid-20261205/a2/launch.json`，仅新登录/新storage，加无本地窗口flag，无历史DTO/cache替代。a1为已消费/终态证据，不得复用；a2准备不是运行许可，用户确认仍可扫码后须另登记一次具体GO，不提前生成二维码。
 
 ## 调试日志入口
 
@@ -30,6 +31,7 @@
 
 | 文件／字段 | 调试用途及边界 |
 | --- | --- |
+| `normal.qr_saved.png_path`／本次capture的`qr.png` | 新无本地窗口模式直接保存原QR bytes并记录明确路径；Root读取同一PNG展示，不创建同进程Tk。写失败保持原异常/清理；没有窗口绘制，不伪造paint.return |
 | `events.jsonl` | 结构化事件逐条flush；用command、SDK sequence、receipt serial及runtime/Owner关联请求和完成。此次候选补原batch row的实际wire_sequence，未编码仍为null |
 | `blob-*.bin` | 原始字节及对应长度/SHA引用，可离线重解码；不是完整TCP抓包 |
 | `private-output.log` | Python及原Source fd输出，与结构化事件互补 |
@@ -56,7 +58,8 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 | 资产／来源 | 位置 | 已证用途 | 当前限制 |
 | --- | --- | --- | --- |
-| 最新Own resident a5登录 | `T/20261205-120052-lp2ua4p4/`；最新绑定`A/authenticated-registration-control-20261205/a4/` | 手机确认、ticket/registration accepted；必要DTO/profile/GUID完整。a4同DTO在新Owner/新TCP注册接受，UID输入后SDK刷新认证、安装另一材料及后续SIGN消费成功 | 所有原进程已回收，不能称仍在线；限定Own组合成功不等于所有SDK命令/Native绑定资格或原resident刷新已修复。不直接安装历史SDK缓存 |
+| 最新Own公共a1登录 | `T/20261205-170027-k6licunw/`；`A/public-session-uid-20261205/a1/execution/` | 新扫码、程序registration.accepted/session.final/resident_login_handoff；新Owner匿名SDK安装及sameOwner SIGN proof已达 | postproof_drain卡住，UID应用/刷新/remaining投影未到；720秒后强终结，进程均回收，capture最终closed=false/available unknown，已写183事件及518引用blob长度SHA通过。不能称仍在线或无窗口修复已实际通过 |
+| Own resident a5登录/刷新正例来源 | `T/20261205-120052-lp2ua4p4/`；绑定`A/authenticated-registration-control-20261205/a4/` | 手机确认、ticket/registration accepted；必要DTO/profile/GUID完整。a4同DTO在新Owner/新TCP注册接受，UID输入后SDK刷新认证、安装另一材料及后续SIGN消费成功 | 所有原进程已回收，不能称仍在线；限定Own组合成功不等于所有SDK命令/Native绑定资格或原resident刷新已修复。不直接安装历史SDK缓存 |
 | Own Origin20 登录 | `T/20261203-140652-ajy__03p/`；DTO来源绑定 `A/actual20-normal-resume-20261203/a6/{ORIGIN-INPUTS,ENTRY-INPUTS,input-pins}.json` | accepted/ONLINE、InfoSync成功、21TLV、sessionDTO与其原 GUID/profile 仍在；必要 DTO子树已核 | 自身GUID/profile已用于a2/a3成功Fresh bootstrap；登录票据当前有效性仍UNKNOWN，非A2成功不证明type1票据被接受。整体capture旧unsupported项不等于必要DTO丢失；与run4 profile不同 |
 | 其他已知 accepted登录 | `T/20261124-094010-4mbxfr34/`、`T/20261127-230826-8avs4h50/` | 已知成功 capture列表 | 不据同账号认定同设备；本轮未恢复或重新比对，不新增可复用会话结论 |
 | Own Qimei缓存＋profile | `A/uin-notification-assembly-20261202/run4/{restore-input/,restore-input.json,execution/qimei/}`；来源 `A/qimei-restore-20261201/cache-preflight/a1/data/`；profile来源 `A/qimei-sdk-sign-vertical-20261201/a3/preowner/identity/own-device.json` | main/identity1/settings/RanMgr持久材料及合法 Source恢复基线保留 | profile与 Origin20不同；当前 TTL、机器／context绑定及是否自然刷新未验证。不能复制 GUID、合并身份或把 Origin20认证配给该缓存 |
@@ -111,11 +114,11 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 当前下一步：用户已准备扫码，执行公共UID入口一次验证
+## 当前下一步：交付无本地窗口模式，等待下一次扫码验证
 
-1. 公共显式UID接口/CLI开关已实现并独立approve，默认不开启/匿名不变，Native资格未知保留。下一次用新Own登录实际验证--use-login-session-uid，不再重复UID单字段实验；目前需用户扫码，按其指令暂停等待，不能先发码或复用旧GO。
+1. 公共显式UID接口/CLI开关已实现并独立approve，默认不开启/匿名不变，Native资格未知保留。公共a1已新登录accepted但卡在本地postproof_drain，不能记UID/刷新通过。CLI --no-local-qr-window已实现、4项真实main MODEL/4文件compile通过，a2已准备未启动；完成本增量核对及Git后按用户可扫码时间验证，不重复私有UID单字段实验、不复用旧GO。
 2. 新队列投影已实现/有MODEL，但a4仍只知remaining1，不能回填为sdkseq4或归因第二回包。下次验证须观察其真实cmd/sdkseq/来源/时点后再决定处理，不猜语义或直接扩批；已证刷新/安装/新材料消费不重写。
-3. 正常Source close/AV与业务刷新结果分开，保留producer/receiver/native线程退休缺口；不删guard或用OS退出伪造正常关闭。a4所有父子已回收，当前无新实际GO，不复用旧GO或自动发码。
+3. 正常Source close/AV与业务刷新结果分开，保留producer/receiver/native线程退休缺口；不删guard或用OS退出伪造正常关闭。注册控制a4及公共a1任务父子均已回收，当前无新实际GO，不复用旧GO或自动发码。
 4. 之后只针对新的具体待实现结果安排验证，需要新扫码时按用户指令暂停。其他命令/模式/通知/Token/protocolTokenHex及正常退出未全覆盖，整体NOT_COMPLETE。
 
 ## 固定运行边界
@@ -514,3 +517,19 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - Native桥为本方隔离进程中的既定依赖；仅本方协议网络及已审Source自然请求，不操作用户QQ/OneBot/代理/TLS/hosts。QQProtect仅既有HKCU installFlag及installStatus授权，Seconfig写false/NetBIOS RESET false。原始TLV/密钥/回包仅私有G、不入聊天/Git。
 - 启动立即回报监督身份和QR图片实际路径；QR出现优先推送Root显示，不等待业务结束。Root向用户展示PNG，不再通过不可见窗口等待。若发码前失败即保留原错误、不自动生成第二次；用户扫码后沿同一进程继续，监督至reap/handleclose，Source close/栈timer/OS回收分别记录。仅终结确认属于本任务的进程。执行叶拥有该次私有运行/证据及资源清理，不改Source/L/Doc/Git；后台不因Agent回报自动视作结束。
 - 前置实际发现原prepare硬性要求COMMITTED_CLEAN_CANDIDATE_REQUIRED；尚未运行/消费GO。为复用原脚本、不绕过已审检查，Root改用原Git叶仅提交本Doc并正常push原签名分支、核remote=HEAD/clean；Source业务字节与97+12 bindings不变。执行叶据Git实报新HEAD原样finalize身份并一次启动，取代上面的Doc-dirty例外；其余授权/预算不变。Root此处静止供提交，运行结果待终态再登记。
+- 本次GO已消费：实际HEAD 2e4e52f19235f5a57786ad5221a720d0c2ce20c7，启动DocSHA d180c6fcd4c3050d2d1479418eec6fe6d771c3cd656da787b7ada75a78d26237；UTC17:00:27原监督session90128，parent39920/child17784。capture T/20261205-170027-k6licunw。QR已显示且用户手机确认；程序E91 registration.accepted/E94 resident_login_handoff，真实ONLINE_OBSERVED_TRANSPORT_RETAINED。E95公共UID输入已取自accepted_login_handoff；E179初始材料安装/E181同Owner proof通过，但E183 postproof_drain.begin后暂未有新业务事件，实际UID配置/刷新/remaining投影仍not_reached。运行未终态，不能用初始成功代替刷新通过；本段是启动后的协调记录，不重定稿/修改本次启动快照。
+- `PUBLIC-POSTPROOF-SCOPE-FACTS/a1`预留6.1 Sol high workflow_research，只读本capture已写栈及直接Source：主线程在primary_windows_threads._execution_scope:121→_drain_secondary:1993→Fresh._drain:733/run:801；notification线程在primary_windows_notification_parent.call:66/take:463→window_callback:219→enum_windows→collect_windows→notification worker。回答这两个等待/锁的实际所有权与调用顺序、是否已有合法handoff接缝及最小有依据的修复边界；样本不是失败瞬间，不据此直接宣布死锁。仅一次有界静态定位，不重查SDK/UID/数学、不改任何文件/不Native/网络/QR/测试/额外采集/全树扫描；当前实际进程仍归原执行叶监督，不触碰。图谱旧C@291d6b6不覆盖当前路径，按已知直接文件bounded读取，不刷新索引。
+- FACTS已确认：notification在_execution和registrar lease内进入真实GetWindowTextA，主线程在execution锁获取处无timeout；未证明Windows侧反向依赖/永久死锁。现有SRW leaf handoff有严格domain/generation约束，不能直接release锁或套到整个EnumWindows。`PUBLIC-POSTPROOF-WINDOW-OBSERVE/a1`补充授权原执行叶仅一次、≤5秒的外部只读窗口归属采样：核当前child17784同birth且尚活，再EnumWindows过滤该PID，对其窗口仅GetWindowThreadProcessId/GetClassName及必要GetGUIThreadInfo；结果仅a1/execution私有。禁止GetWindowText/SendMessage/注入/进程暂停/改Source/触碰用户窗口。此采样不延长原720秒/不影响监督/不产生新业务GO；没有现成安全实现则报not_run，不安装工具。
+- `PUBLIC-POSTPROOF-HANDOFF-DESIGN/a1`预留6.1 Sol high workflow_architect，只读本FACTS/既有execution与notification domain、parent claim/observer/generation直接契约，决定叶级GetWindowText Native调用的最小合法交接是否足以解决当前阻塞，并核窗口消息泵依赖，避免为绕过锁改四模块却仍不返回。可查官方Win32文档；必要时指出最小观测缺口。无写权/Native/网络业务/QR/测试/进程操作，不修改正在运行候选；给可实施最小文件边界/不变量/有效检查，或明确不应实施的理由。
+- 一次窗口采样已完成0.001265s：child同birth且活，仅其4窗口，TkTopLevel/TtkMonitorClass/MSCTFIME UI/IME全属线程30140(0x75bc)，与已有主线程栈同号；原始HWND留私有execution/window-owner-observation.private.json，不声称已知Source当前命中哪个窗。`PUBLIC-POSTPROOF-SCOPE-FACTS/a1`范围顺延仅查本方QR Tk创建/关闭/消息泵生命周期及现成无本地窗口选项，给直接调用与最小改点；不重复SDK/runtime全部调查。架构叶优先据此判断QR显示生命周期修复，避免未证必要的四模块handoff扩张。仍全部只读，当前原运行不改。
+- FACTS/DESIGN最终收敛：main无条件Tk、仅notify/sleep泵消息、整个SDK同步run和清理后才destroy；_login_phase完整返回后才是成功交接点，ONLINE文字通知太早。原窗口取标题对同PID不按visible跳过，隐藏不解决；微软GetWindowText/SendMessage契约支持跨线程同步消息依赖。尚无实际命中HWND证据，不称Windows完整锁环已实证。Root采纳显式无本地Tk模式，不扩runtime四模块；默认GUI的已知SDK阶段消息泵限制如实保留。
+- `PUBLIC-NO-LOCAL-QR-IMPLEMENT/a1`预留原reg_control_implement，必须先完成当前a1原720秒监督/终态/回收并确认写静止，再改Source。单一写权仅C/run_authenticated_sdk_session.py、tests/test_authenticated_no_local_qr.py及私有A/public-session-uid-20261205/a2/准备/聚焦检查；不改L/Core SIGN/Source runtime/默认GUI/旧a1证据/RootDoc/Git。新增--no-local-qr-window，无窗口分支连tkinter/_tkinter导入及Tcl/Tk/PhotoImage/attention/window cleanup都不发生；原run/登录/SDK/状态/异常/采集/定时/栈日志清理保持，sleep仍min(seconds,.1)，不伪造qr.paint.return。
+- 实施先核既有QR capture落盘与可读路径，能复用则复用；缺失时仅加CLI私有PNG保存接缝并暴露路径，失败如实传播，原字节/凭据不进stdout或Git。聚焦真实main无Tk导入分支、QR字节/落盘/路径、正常及业务异常和PNG写失败清理、默认GUI最小兼容，业务边界替身且不跑QQ Native/网络/重型factory。a2仅新私有目录、新flag及CLI/新test必要bindings，原97+12其他闭包/预算/端点/材料业务参数复用，身份待Git最终定稿；不启动新扫码/业务运行、不复用a1 GO。回候选hash/检查及资源0后Root协调Git和下一次扫码。
+- 公共a1实际已终态：原parent39920于720.0589185s命中TimeoutExpired，按原监督terminate child17784，child returncode1/reaped/原Popen handle closed，限定两PID均gone、资源0。最后仍E183 postproof_drain.begin，未实际UID应用/刷新/remaining投影；Sourceclose/栈timer取消未进入或未证，不能称正常关闭。原执行叶先补原证据完整性/summary再进行已授CLI修复，不重跑a1/不发码。
+- 公共a1最终summary SHA ee56a005767b98fe4a1b8881fffb24c7f64bfcb74e4c69d0afab09c02b4c4d31，events SHA 3e8ef21187b2df8497d44a053d12dc15027f61ceeb690beb68e58326b7c76cb4；183完整事件/518引用blob长度SHA匹配。强制终结时manifest仍open/closed=false，终态available unknown，不把open时可用冒最终完整关闭。
+- 无本地窗口候选已静止：CLI SHA df3782b8d7b165dd0f4ce50e7a070fd90536648401e40ab696c9eef93042c895，新tests/test_authenticated_no_local_qr.py SHA f1593582db4c6314b334c1fb6ff71cb02f9d2f8385875b83c7f759d0934b0ab1；4项真实main边界MODEL/4文件compile及默认GUI最小兼容通过，旧UID/算法证据复用。a2/checks.private.json SHA 3dd699ce91c15c55e180494751b430be795fd5572d717905a71b80b81a5d608c。无窗口不导入Tk/无window或attention，原QR bytes写本capture/qr.png，由normal.qr_saved.png_path暴露；写失败保持原异常与清理。默认GUI的SDK阶段消息泵风险仍保留，下次本任务固定加新flag。
+- a2仅准备：97 code/config仅CLI一项更新、13 bindings，原argv换新目录并追加--no-local-qr-window，HEAD待Git；无新Native/业务网络/QR，资源0。Root已向用户询问修好后是否还可扫码，尚未收到答复前不预先发码；需要扫码且用户不可用时遵站立指令暂停Goal。
+- `PUBLIC-NO-LOCAL-QR-REVIEW/a1`预留原reg_control_review（6.1 Sol high）仅只读冻结CLI/新测试/a2相关准备与checks及必要直接调用，核无Tk分支确实零初始化、capture PNG原bytes及路径/保存失败语义、状态/异常/timing/stack/cleanup/原sleep/默认行为保持、a2只目录/flag/必要bindings变化；重点看无capture的准入及失败是否发码前明确。复用4MODEL/原15UID等有效检查，不重跑全套/不Native网络QR/不写报告文件或代码。只给具体阻断或approve与范围，不另立全服务验收。
+- 本增量独立review已approve：零Tk分支、PNG排他创建/字节/路径、保存失败原异常/清理、状态/timing/stack/sleep及默认路径保持；capture根参数必填且读写探针先于run，初始化失败不发码。冻结hash/checks/a2 bindings匹配，复用有效证据不重跑。无窗口实际SDK业务运行未验证，资源0。
+- `PUBLIC-NO-LOCAL-QR-GIT/a1`授原Git叶仅定向CLI、新tests/test_authenticated_no_local_qr.py及本Doc共3文件正常commit/push原codex/signature-material-b-20261120、核remote=HEAD/index与worktree clean；不改内容/其他refs/私有材料，不重跑检查。RootDoc此处静止供交付。
+- `PUBLIC-NO-LOCAL-QR-FINALIZE/a1`授原实现叶在Git最终同值/clean实报后，仅运行a2原prepare.py --finalize-identity绑定新HEAD/DocSHA并保存ENTRY/launch/supervisor/finalpins真实SHA及prepared_only=true/execution_started=false/actual_go=false；业务bytes/argv/bindings不再改，不启动supervisor/Native/业务网络/QR。回资源0/最终身份后静止。用户扫码时间问题未答前不自动发码；下一步确需扫码时按其站立指令暂停Goal等待。

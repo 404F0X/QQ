@@ -870,6 +870,8 @@ def main(argv=None):
         help='uint32 SSO connection index; required together with --qimei-worker-bridge')
     parser.add_argument('--use-login-session-uid', action='store_true',
         help='opt in to the accepted Fresh login UID after anonymous bootstrap (experimental Own input)')
+    parser.add_argument('--no-local-qr-window', action='store_true',
+        help='save the QR PNG in the private capture; create no local Tk window')
     parser.add_argument('--qr-timing-events', type=Path, help='owned fixed-label monotonic JSONL diagnostic')
     parser.add_argument('--trusted-capture-root', type=Path, required=True,
         help='authorized private local capture root; contains credentials, never publish')
@@ -880,13 +882,14 @@ def main(argv=None):
         _session_uid_options(options)
     except EntryError as error:
         parser.error(str(error))
-    import tkinter as tk
-    root = tk.Tk()
-    root.title('Authenticated QR and SDK session')
-    label = tk.Label(root, text='Preparing login')
-    label.pack()
-    image_label = tk.Label(root)
-    image_label.pack()
+    if not options.no_local_qr_window:
+        import tkinter as tk
+        root = tk.Tk()
+        root.title('Authenticated QR and SDK session')
+        label = tk.Label(root, text='Preparing login')
+        label.pack()
+        image_label = tk.Label(root)
+        image_label.pack()
     cancelled = False
     timing = _QrTiming(options.qr_timing_events) if options.qr_timing_events is not None else None
     attention_job = None
@@ -926,9 +929,12 @@ def main(argv=None):
         nonlocal cancelled
         cancelled = True
         clear_attention()
-    root.protocol('WM_DELETE_WINDOW', cancel)
+    if not options.no_local_qr_window:
+        root.protocol('WM_DELETE_WINDOW', cancel)
 
     def pump(*, qr_paint=False):
+        if options.no_local_qr_window:
+            return
         root.update()
         if qr_paint and timing is not None:
             timing('qr.paint.return')
@@ -936,6 +942,15 @@ def main(argv=None):
             raise EntryError('AUTH_CANCELLED')
 
     def notify(kind, value):
+        if options.no_local_qr_window:
+            if kind == 'QR':
+                path = local_capture.path / 'qr.png'
+                with path.open('xb') as stream:
+                    stream.write(value)
+                local_capture.record('normal.qr_saved', png_path=str(path))
+            elif kind == 'STATUS':
+                local_capture.record('normal.status', status=value)
+            return
         if kind == 'QR':
             image_label.image = tk.PhotoImage(master=root, data=base64.b64encode(value))
             image_label.configure(image=image_label.image)
@@ -985,10 +1000,12 @@ def main(argv=None):
         try:
             if local_capture is not None:
                 local_capture.close()
-            clear_attention()
+            if not options.no_local_qr_window:
+                clear_attention()
             if timing is not None:
                 timing.close()
-            root.destroy()
+            if not options.no_local_qr_window:
+                root.destroy()
         finally:
             stack_log.close()
 
