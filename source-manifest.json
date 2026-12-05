@@ -749,7 +749,7 @@
     {
       "path": "src/qq_nt_replica/primary_authenticated_sdk_session.py",
       "source_sha256": "3f72c50b36a3359f8ac4d63e401ba8b9e99377546e63f63c60598b34f9b5ceac",
-      "sha256": "ebc8b979635d7d8bc53510de88d5e92b1cf8400396f6143ada8fed25a8d05f25",
+      "sha256": "ab2c939831e4a8a8c2c06d4eb7209bddd2f83d0494e6204fa0d513d82cf5dacd",
       "classification": "project_source",
       "origin": "MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1 first retained authored snapshot: authenticated-sdk-integration-a1/first-retained-source/primary_authenticated_sdk_session.py"
     },
@@ -3355,7 +3355,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "aa79c294bf7e69bb50765134e1faf81895c450ea0ff266172b4bfafb0b8313f6",
+      "sha256": "4b796a0f9a26e3886c3f008996d9881d430a7ca686931ff76a8c0fcffd2eb758",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     },

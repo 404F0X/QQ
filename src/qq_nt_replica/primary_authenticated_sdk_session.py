@@ -623,8 +623,7 @@ class FreshNormalSdkSession:
                     receipt = capture.record('fresh_normal.unmatched_frame', frame=frame,
                         command=header.command if header is not None else None,
                         wire_sequence=header.wire_sequence if header is not None else None,
-                        disposition=('pending_unhandled' if error is None and header is not None and
-                                     header.command == b'trpc.msg.register_proxy.RegisterProxy.PushParams'
+                        disposition=('pending_unhandled' if error is None and header is not None
                                      else 'rejected_unmatched'), ack_status='unknown',
                         header_error_type=type(error).__name__ if error is not None else None)
                     if (not capture.available or not isinstance(receipt, dict) or

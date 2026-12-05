@@ -69,7 +69,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-当前代码提交为 **`b9b0ad8d6c1ec09a4910d71e3d3fd0026b5b99d9`**（本轮10个源码/测试/manifest文件），签名分支 `codex/signature-material-b-20261120`，main未改。前置7c2b895交付同accepted连接/core先后组合，本轮正式入库C活跃transport包装、推送/回复关联、独立reply key上下文及capture原子保存receipt；公共SDK预算cap由120改600，默认及绝对截止不变。更早5eaf068/ef78381/ee26ec6分别是原批生命周期、D78细分及日志。没有改SIGN数学或登录算法，尚未证明解决-10003或新材料闭环。后续纯文档提交不改变此代码标识；远端交付由同名origin ref核对。
+当前代码以上一已交付 **`b9b0ad8d6c1ec09a4910d71e3d3fd0026b5b99d9`** 为基线，增加本轮5文件通用请求关联修复；本次修复与本文件在同一提交交付，精确源码绑定见末节a2/checks/candidate.json及a3/ENTRY-INPUTS.json，交付commit由Git同名origin ref核对。签名分支为 `codex/signature-material-b-20261120`，main未改。前置7c2b895交付同accepted连接/core先后组合，b9b0ad8正式入库C活跃transport包装、reply key上下文及capture原子保存receipt；本次移除逐推送命令白名单。公共SDK预算cap600、默认及绝对截止不变；没有改SIGN数学或登录算法，尚未证明解决-10003或新材料闭环。
 
 前置已交付的 **13文件**（本文件文档另计）覆盖nonwait、有限FIFO、原批生命周期修复及D78失败诊断：
 
@@ -101,12 +101,12 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 当前下一步：等待新扫码验证已修复的推送／回包分流
+## 当前下一步：a3验证通用请求关联与真实SDK回包
 
 1. 已实现/已证明的bootstrap、选材、SIG消费、锁序/原批生命周期及限定close不再重复装配。新交付只解决同一accepted连接的组合能力，MODEL与独立审查不能替代远端验收。
 2. 公共脚本 `run_authenticated_sdk_session.py` 通过 `--qimei-worker-bridge <DLL Path>` 配对 `--connection-index <uint32>`选择Fresh，再配既有 `--trusted-capture-root`。DLL Path不是活worker，真实SDK Owner在current core内创建；非Fresh legacy及显式offline DTO脚本仍是各自原范围，不能冒充resident。
 3. 12月5日真实扫码已完成，同一accepted连接跨login core正常关闭后已实际发包／收帧；首先收到的是不匹配bootstrap命令及wire sequence的PushParams推送。对应分流/保存修复已完成，31个不同MODEL及独立审查通过；真正bootstrap回包未保存，不能据推送SSO0认定成功。下一次只验证当前修复后的实际材料链，不重发旧请求或复用已关闭socket。
-4. 当前实际进程／socket均已关闭，无网络／新二维码GO。a2公共入口/97条源码闭包/有限预算已准备，等待用户回复是否可再扫码；最终运行前绑定交付commit/当前Doc并另记一次具体GO。若需要扫码且用户不在，依既有指令暂停Goal。完整目标仍NOT_COMPLETE，其他未决项保持，不缩减Goal。
+4. a2新扫码已完成并自然失败退出：PushParams保存后续收，第二InfoSyncPush被旧逐命令白名单拒绝，未到材料安装。对应通用请求关联修复已完成并通过增量审查；a3交付后的一次有条件实际GO见末节，禁止依旧a2 GO重跑。完整目标仍NOT_COMPLETE，其他未决项保持，不缩减Goal；后续若需要扫码且用户不在，依既有指令暂停Goal。
 
 ## 固定运行边界
 
@@ -241,3 +241,35 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - `RESIDENT-DEMUX-REVIEW/a1` 独立/root/resident_demux_review（6.1Sol high）已approve：冻结10文件/manifest/证据SHA匹配，未发现阻断性缺陷；逐项核对上述跨模块不变量及锁序/真实receipt。直接复用绑定当前输入的31个不同MODEL，不重复执行；无文件修改/Native/网络/QR/后台资源。该approve只适用此候选，不证明真实bootstrap/ACK/SDK闭环，不构成外部运行GO。
 - `RESIDENT-DEMUX-GIT/a1` 预留6.1Sol high workflow_deliver：只在原codex/signature-material-b-20261120分支定向提交冻结10源码/测试/manifest文件（candidate.json是私有证据不入Git），先返code commit；Root同步本Doc后再定向提交Doc、正常push该分支并核远端ref/工作树。保持main、私有材料/现有未授权改动；不force/reset/stash/add-all/改Source/复跑检查/Native/QR。已有用户仓库维护授权覆盖该操作；本Doc协调写仍仅Root，执行者只stage/commit指定Doc，不编辑其内容。
 - Git第一阶段已完成code commit b9b0ad8d6c1ec09a4910d71e3d3fd0026b5b99d9，恰10文件、工作及stage blob哈希10/10匹配，manifest仅三源码行与校验变更，CRLF-aware check通过；index空，余dirty仅本Doc。Root已同步代码标识/当前下一步并静止，授权第二阶段仅定向commit本Doc、正常push原签名分支、核远端ref/工作树。用户扫码可用回复仍待，不启动a2；private preparation原review_status由执行者最终核对时再改，旧PENDING不是新源码审查状态。
+
+### RESIDENT-ACTUAL/a2：用户已可扫码，一次真实验证GO
+
+- Git交付已完成：code b9b0ad8d6c1ec09a4910d71e3d3fd0026b5b99d9、Doc/HEAD77021b2118c07500a5ddd4bf417d5ccef0c512ad，原origin签名分支ref一致；此前index/worktree干净。用户本轮“可以扫码”授权继续；Goal工具若仍paused，无resume接口，不重建/缩减原Goal。
+- 执行者/root/resident_actual_execute（继续6.1Sol high），仅一次运行已备a2/supervise.py持有的公共CLI原Popen，完整argv见a2/launch.json（SHA23283728cb670cd4fca2849457d6664f811683d815d3ed9367ef92581d10a044），ENTRY-INPUTS SHA f8dcf904242e711c9627ee2411bf8aa79854bd6c127a880045d82ee94a73ab3f，supervise.py SHA5e17949baa33fd0281cde81d02a9654428cc21f849b0b51817ebe889690fc1a8。运行前只核最终HEAD/候选10文件/97条必要INPUTS及已备DLL/sidecar，不重跑检查/全树扫描；不符即停、不边跑改源码。更新本次私有preparation为review批准/当前HEAD，并绑定本Doc最终SHA。
+- 本次新Own QR/profile/accepted会话，禁止拼入旧DTO/Origin20/Native OneBot；公共登录QR/WTLogin/InfoSync原端点按既有流程，accepted后仅同一raw给current Fresh，无新SDK connect。SDK请求/真实匹配回包→认证安装/confirm/后续同Owner SIGN消费及有限刷新；先证分流越过本次已复现推送。仅PushParams保存为pending_unhandled/ack_unknown后续收，不猜ACK、不重发、不把推送状态当bootstrap状态；其他错误保持真实失败。
+- 维持global600/SDK480/parent720一次绝对预算、原11累计/inflight/heartbeat/buffer/MAX_FRAME，parent按原Popen/PID/birth/image监督到reap/handleclose。Qimei仅原Source自然https://snowflake.qq.com:443/ola/v2 POST，不额外探测/改代理/TLS/hosts；QQProtect仅原HKCU installFlag/installStatus授权，Seconfig写/NetBIOS RESET false；不触用户QQ/OneBot。
+- 写权仅本次私有a2目录及T新capture，Source/测试/manifest/本Doc在终态前冻结；源码/材料不入聊天，原始frame/TLV/key只私有G。二维码fetch.accepted即校length/SHA并给Root真实PNG路径贴图，不等终态/只依GUI；过期/失败先报，不自动重开/换码。所有清理按真实close/retained-debt和OS退出分别保存，不用进程回收冒充Source正常close。
+- `RESIDENT-QR-DISPLAY/a2` 预留独立6.1Sol high research只读本次supervision身份/新capture fetch.accepted元数据及image blob；即时回Root精确PNG路径/长/SHA/对应原PID，不写文件/Source/Git、不Native/网络/生成二维码。只在原运行中等待有界取码，取码后退出观察进程并报告。
+
+### RESIDENT-ACTUAL/a2 已自然终态：首推送分流通过，第二非匹配帧被过窄规则拒绝
+
+- 当前capture T/20261205-111810-voyf2wsh；本次用户确认已由原进程poll2 CONFIRMED消费，registration.accepted81、handoff84、login.cleanup.end31804.9828589实际完成，Fresh identity103。同raw的PushParams在event112保存为pending_unhandled/ack_unknown，随后同一次exchange继续receive113→114，event115第二帧以rejected_unmatched保存，seq3489660934；本次bootstrap尚无匹配完成/安装，不据推送状态宣称成功。
+- session40831自然exit1，原父32460/子38520的监督已报告reap/handleclosed真、terminate假，观察进程41102 exit0；event117记录物理close。第二帧command/status、详细close/Source输入及capture完整性由原执行者正在收敛，不补写未观测事实。此处“只放行PushParams”的边界过窄是本方实现选择，需要修正，不能归咎扫码/材料或让用户逐次补证。
+- `RESIDENT-CORRELATION-DESIGN/a2` 预留原6.1Sol high架构叶只读增量：复用原设计/冻结代码与a2第二帧事实，决定严格header可解密且实routing有效的非匹配sequence帧同步保留为unhandled/ACKunknown、同一绝对deadline继续匹配的最小合同；不得泛化成丢帧、ACK/来源认证/业务处理已完成。明确同sequence但错command、状态失败、解析失败、sink失败和known heartbeat分支；不再逐命令白名单，不造内部guard框架或额外网络。原执行者先完成事实/资源摘要，尚无新源码写权/Native/网络/QR GO。
+- 第二帧已确认为trpc.msg.register_proxy.RegisterProxy.InfoSyncPush（wireseq3489660934），不是本次bootstrap命令；单一InputError NORMAL_SDK_REPLY_SEQUENCE_OR_COMMAND，无cause/context/cleanup组。raw最终connect1/heartbeat1/frames8/closed真/close_unknown假。capture118事件、available/closed真、failures0/unserialized47，不能标完整；细项仍待原终态summary。
+- `RESIDENT-CORRELATION-IMPLEMENT/a2` 已采用架构增量：严格header先解析，seq不同即非本请求，先同步保存pending_unhandled/ACKunknown再按原exchange/deadline继续；seq同而command错仍保存后显式失败；seq和command同才进入原full decoder。移除逐命令白名单；原header状态/解密/有限域及SDK认证语义不改，不将外帧当已处理/ACK完成。单一实现者/root/resident_actual_execute（6.1Sol high）仅写C/src/qq_nt_replica/{primary_normal_sdk_transport.py,primary_authenticated_sdk_session.py}、tests/test_resident_sdk_demux.py及必要对应manifest两行/sidecar，私有a2/checks证据；不改transport/header/capture/CLI/L/RootDoc/Git，无Native/网络/QR。重点检查不同seq任意command含本次两类、同seq错command、相同command但不同seq、sink失败以及single_send/count/deadline仍保持；无关31项不重跑。终态事实保存后即可实现，不以第二帧状态为额外等待前置，完成冻结后交原独立审查者只核增量。
+- a2终态详细摘要已保存execution/observed-summary.private.json（SHA0e8fb589434e61155d45b7d3a3f3d1d94054b0a4be39387d1c3e020f587f5198）：pending SsoEstablishShareKey SDKseq1/wire8741246；两帧PushParams/InfoSyncPush的strict header均SSO0、实际routing匹配、同次真实D2key，仅各自非匹配帧状态。两帧blob/事件locator已核，receipt未额外序列化但当时均通过同步写flush/receipt检查。189.369s自然exit1，无terminate，父32460/子38520均不存在且原handleclosed，观察进程退出，OS0；Source10/10未变，GO时/终态时DocSHA分开保留。无材料安装/confirm/proof/刷新。
+- 该关联增量已静止：仅5文件，候选a2/checks/candidate.json SHA92f95a6a0bb59b20431b3b8ff7e27d1fd98b3dc8c08cec8fab044390ad61cb2e，检查execution.json SHA46d0a876fb8b613bc6044e36359f77ffba69a4f6f6474bfa9dec643869d539bf；实际5passed/0.77s，无本增量失败，27项未受影响证据按相关范围复用。manifest仅Normal/Fresh两源码hash及sidecar，其他Source/transport/header/CLI/capture未动，无Native/网络/QR，资源0。
+- `RESIDENT-CORRELATION-REVIEW/a2` 交原独立/root/resident_demux_review（6.1Sol high）只读以上5文件冻结增量/必要上下文与原检查关联：核不同seq留存续收、同seq错cmd保留后失败、matched原认证/SSO错误不放宽、receipt/状态真实及既有inflight/deadline不变，核5新检查和27项复用的实际适用范围。复用原审查结论，不重做全模块/全测试/旧调查，无文件/Git写入/Native/网络/QR。
+- `RESIDENT-ACTUAL/a3-PREPARE` 交原实现者仅准备新的私有a3入口/97条Source闭包/argv/原Popen监督脚本，更新本次已变Source及目录，不复制a2的运行材料/profile/Owner/capture。复用原DLL/sidecar/loader/原有限预算，无Source/Doc/Git写入或CLI/Native/网络/QR。候选仍待增量review，用户本次可扫码授权保留；准备不等于下一次运行GO。
+- `RESIDENT-CORRELATION-REVIEW/a2` 原独立审查者已approve：5文件/两证据SHA匹配，未发现阻断性缺陷；异seq留存续收、同seq错cmd保存后失败、匹配后原full decoder/SSO/completion与所有原预算语义保持。实际5检查适用，原27项按decoder10/Normal3/Fresh2/capture4/resident8未受影响范围复用，未重复计旧Demux4。无写入/测试复跑/Native/网络/QR/资源；ACK和真实SDK结果仍unknown。
+- a3准备已静止：97条Source闭包仅两src/manifest/sidecar4条增量变化，其他93及L/DLL绑定复用；INPUTS SHAde7466c1047e1a5755ff0182fb40bd458aa17aaa2dba0995992a4bd4f62972db，launch SHA3047dd8245da2f5f2b078d2696997b3401637b50fa526fc9ca59c06555cb7c04，supervisor SHA5e17949baa33fd0281cde81d02a9654428cc21f849b0b51817ebe889690fc1a8。只有私有准备文件，无新业务材料/Native/QR；原PENDING在最终执行核对时改为APPROVED，不作当前review状态。
+- `RESIDENT-CORRELATION-GIT/a2` 授原/root/resident_demux_git（6.1Sol high）定向提交上述冻结5文件及本Doc共6文件一次提交，然后正常push原签名分支并核remote ref=HEAD/干净工作树；candidate私有文件不入Git。不改文件内容/main/force/reset/stash/add-all/私有材料，不复跑检查或Native/QR。Root本Doc此处写静止，源码写者静止；适用检查按原证据复用。
+
+### RESIDENT-ACTUAL/a3：交付完成后的一次有条件真实验证GO
+
+- 用户本次“可以扫码”“登陆成功”授权继续有效，未收到离开/暂停新指令。原执行者/root/resident_actual_execute仅在以上Git正常交付、核新HEAD确实包含冻结5文件与本Doc且97条INPUTS/launch/supervisor/DLL绑定精确匹配后，更新私有preparation review APPROVED/最终HEAD/DocSHA，然后一次运行a3/supervise.py原Popen公共CLI。不符即停、不边跑修复，不重跑测试/全树扫描；旧a1/a2 GO不复用。
+- 精确目标argv在a3/launch.json（SHA3047dd8245da2f5f2b078d2696997b3401637b50fa526fc9ca59c06555cb7c04），INPUTS SHAde7466c1047e1a5755ff0182fb40bd458aa17aaa2dba0995992a4bd4f62972db、supervisor SHA5e17949baa33fd0281cde81d02a9654428cc21f849b0b51817ebe889690fc1a8；storage/timing为新a3、capture新T目录。新Own QR/profile/会话，禁止旧DTO/Owner/Qimei身份拼接或Native OneBot材料；L原登录算法只读，accepted后仅同raw/current Fresh不新connect。
+- 目标是实际证通用异seq外帧可靠保存后继续等待真正匹配SDK回包，并按原认证/安装/confirm/后续SIGN消费及有限刷新流程取得真实结果。异seq外帧为pending_unhandled/ACKunknown，不能当SDK状态或假定通知处理/ACK完成；同seq错cmd、header/routing/sink/full decode/服务器失败保真实语义。global600/SDK480/parent720、原11累计/heartbeat/inflight/buffer/MAX_FRAME/绝对deadline不变，不重发/重连/自动重跑/逐帧续期。
+- 允许公共原登录QR/WTLogin/InfoSync和原SDK端点及Source自然Qimei https://snowflake.qq.com:443/ola/v2 POST；QQProtect仅原HKCU两值授权，Seconfig写/NetBIOS RESET false，不改代理/TLS/hosts或用户QQ/OneBot。原始TLV/frame/key仅私有G，所有Source/测试/manifest/本Doc在运行终态前冻结，执行者只写本次a3和新capture。
+- 二维码fetch.accepted立即校length/SHA给Root真实PNG路径贴图；复用只读取码叶/root/resident_qr_display_a2，以本次a3原PID/birth/capture为准，旧图不复用，观察器取图后退出。码过期/异常先报不自动换码。原Popen监督到reap/handleclose、Source正常close/retained-debt和OS回收分别保存，不用OS退出冒充业务/close成功。

@@ -32,8 +32,8 @@ UNKNOWN_EXTENSION=b'\x08\x01'*23+b'\0'
 
 def word(x):return (x&0xffffffff).to_bytes(4,'big')
 def string(x):return word(len(x)+4)+x
-def reply(sequence,command=COMMAND,*,route=b'1234',extension=b''):
-    head=word(sequence)+word(0)+string(b'')+string(command)+string(b'')+word(0)+string(extension)+word(7)
+def reply(sequence,command=COMMAND,*,route=b'1234',extension=b'',status=0):
+    head=word(sequence)+word(status)+string(b'')+string(command)+string(b'')+word(0)+string(extension)+word(7)
     plain=string(head)+string(b'MODEL SDK payload')
     cipher=tea_encrypt(plain,KEY,random_padding=bytes(10-((len(plain)+1)&7)))
     return string(word(12)+b'\x01\0'+string(route)+cipher)
@@ -80,8 +80,13 @@ class Demux(unittest.TestCase):
                         packets.append(reply(0x90000005,PUSH,extension=UNKNOWN_EXTENSION))
                     if mode=='wrong_route':packets.append(reply(self.sequence,route=b'other'))
                     elif mode=='truncated':packets.append(string(word(12)+b'\0\0'+string(b'1234')+word(5)+b'x'))
-                    elif mode=='unknown':packets.append(reply(0x90000005,b'MODEL.unknown'))
+                    elif mode=='same_seq_wrong_command':packets.append(reply(self.sequence,b'MODEL.unknown'))
                     elif mode=='match_extension':packets.append(reply(self.sequence,extension=UNKNOWN_EXTENSION))
+                    elif mode=='foreign':
+                        packets.extend((reply(0x90000005,PUSH,extension=UNKNOWN_EXTENSION),
+                            reply(0xD0000006,b'trpc.msg.register_proxy.RegisterProxy.InfoSyncPush'),
+                            reply(self.sequence^1,b'MODEL.arbitrary',status=-77),
+                            reply(self.sequence^1,COMMAND),reply(self.sequence)))
                     else:packets.append(reply(self.sequence))
                     self.data.extend(b''.join(packets))
                 def recv(self,count):
@@ -148,7 +153,7 @@ class Demux(unittest.TestCase):
             self.assertEqual(decode_source_cold12_header(values['frame'],type1=f.inputs).extension,UNKNOWN_EXTENSION)
 
     def test_invalid_unknown_and_full_decoder_failure_never_succeed(self):
-        for mode in ('wrong_route','truncated','unknown','match_extension'):
+        for mode in ('wrong_route','truncated','same_seq_wrong_command','match_extension'):
             with self.subTest(mode=mode),self.fixture(mode) as f:
                 with self.assertRaises(Exception):f.call()
                 self.assertEqual(len(f.socket.sent),1);self.assertEqual(f.raw.exchanges,11)
@@ -157,6 +162,29 @@ class Demux(unittest.TestCase):
                 self.assertEqual(f.complete.call_args.kwargs['success'],0)
                 labels=[json.loads(x)['label'] for x in (f.capture.path/'events.jsonl').read_text().splitlines()]
                 self.assertEqual(labels.count('fresh_normal.unmatched_frame'),int(mode!='match_extension'))
+
+    def test_different_sequences_preserved_until_real_match(self):
+        import qq_nt_replica.primary_normal_sdk_transport as normal
+        with self.fixture('foreign') as f,patch.object(normal,'decode_source_cold12_reply',wraps=decode_source_cold12_reply) as full:
+            self.assertEqual(f.call(),'dispatched')
+            full.assert_called_once()
+            self.assertEqual(len(f.socket.sent),1);self.assertEqual(f.raw.exchanges,11)
+            self.assertFalse(f.raw.inflight)
+            saved=[json.loads(x) for x in (f.capture.path/'events.jsonl').read_text().splitlines()
+                   if json.loads(x)['label']=='fresh_normal.unmatched_frame']
+            self.assertEqual(len(saved),4)
+            views=[]
+            for row in saved:
+                values=captures.decode_value(row['values'],f.capture.path)
+                self.assertEqual(values['disposition'],'pending_unhandled')
+                self.assertEqual(values['ack_status'],'unknown')
+                view=decode_source_cold12_header(values['frame'],type1=f.inputs)
+                self.assertNotEqual(view.wire_sequence,f.socket.sequence)
+                views.append(view)
+            self.assertEqual([v.command for v in views],[PUSH,b'trpc.msg.register_proxy.RegisterProxy.InfoSyncPush',b'MODEL.arbitrary',COMMAND])
+            self.assertEqual(views[2].status,-77)
+            self.assertEqual(f.complete.call_count,1)
+            self.assertEqual(f.complete.call_args.kwargs['success'],1)
 
     def test_sink_failure_does_not_continue(self):
         with self.fixture(sink_failure=True) as f:

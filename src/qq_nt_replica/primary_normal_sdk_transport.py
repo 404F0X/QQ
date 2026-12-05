@@ -186,13 +186,15 @@ class NormalSdkTransport:
                     nonlocal view
                     view = None
                     view = decode_source_cold12_header(response, type1=item.type1_reply)
-                    return view.wire_sequence == prepared.wire_sequence and view.command == snapshot.command
+                    if view.wire_sequence != prepared.wire_sequence:
+                        return False
+                    if view.command != snapshot.command:
+                        raise InputError('NORMAL_SDK_REPLY_SEQUENCE_OR_COMMAND')
+                    return True
                 def preserve(response, *, error=None):
                     locator = on_unmatched(response, header=view, error=error)
                     if not isinstance(locator, dict) or not locator:
                         raise InputError('NORMAL_SDK_UNMATCHED_NOT_PRESERVED')
-                    if error is None and view.command != b'trpc.msg.register_proxy.RegisterProxy.PushParams':
-                        raise InputError('NORMAL_SDK_REPLY_SEQUENCE_OR_COMMAND')
                     return locator
                 response = self._carrier.exchange(frame, response_selector=select, on_unmatched=preserve)
             reply = (decode_source_cold12_reply(response, type1=item.type1_reply)
