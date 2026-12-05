@@ -12,6 +12,8 @@ class _Reader:
         self.data, self.offset = data, 0
 
     def take(self, count):
+        if type(count) is not int or count < 0:
+            raise InputError('COLD12_REPLY_TRUNCATED')
         end = self.offset + count
         if end > len(self.data):
             raise InputError('COLD12_REPLY_TRUNCATED')
@@ -83,12 +85,23 @@ def _extension(raw):
     return tuple(sorted(top.items()))
 
 
-def decode_source_cold12_reply(frame, *, type1=None):
-    """Decode exactly one prefix-inclusive frame in the proven finite domain.
+@dataclass(frozen=True, repr=False)
+class Cold12Header:
+    version: int
+    encryption: int
+    flag: int
+    routing: bytes
+    wire_sequence: int
+    status: int
+    first_string: bytes
+    command: bytes
+    third_string: bytes
+    compression: int
+    extension: bytes
+    header_word: int
 
-    InputError denotes malformed supported framing; SemanticUnavailable denotes
-    an unsupported source branch. Neither result authenticates SDK material.
-    """
+
+def _header(frame, type1):
     if type1 is not None and type(type1) is not SourceType1ReplyInputs:
         raise InputError('type1 reply inputs required')
     if type(frame) is not bytes:
@@ -131,11 +144,26 @@ def decode_source_cold12_reply(frame, *, type1=None):
     if len(head.data) - head.offset < 4:
         raise PrimarySemanticUnavailable('cold12 unchecked final header DWORD output is unavailable')
     header_word = head.word()
-    ext = _extension(extension)
-    if command == b'GrayUinPro.Check' and len(body) - reader.offset >= 5:
+    if head.offset != len(head.data):
+        raise InputError('COLD12_REPLY_HEADER_TRAILING_BYTES')
+    return Cold12Header(version, encryption, flag, routing, sequence, status,
+                        first, command, third, compression, extension, header_word), reader
+
+
+def decode_source_cold12_header(frame, *, type1=None):
+    """Strict decrypted header for association only; extension/payload are unaccepted."""
+    return _header(frame, type1)[0]
+
+
+def decode_source_cold12_reply(frame, *, type1=None):
+    """Decode the original finite extension/payload domain, never SDK authentication."""
+    view, reader = _header(frame, type1)
+    ext = _extension(view.extension)
+    if view.command == b'GrayUinPro.Check' and len(reader.data) - reader.offset >= 5:
         reader.take(4)
     payload = reader.string()
-    if compression != 0:
+    if view.compression != 0:
         raise PrimarySemanticUnavailable('cold12 compression flags outside uncompressed positive domain')
-    return Cold12Reply(version, encryption, flag, routing, sequence, status,
-                       first, command, third, compression, ext, header_word, payload)
+    return Cold12Reply(view.version, view.encryption, view.flag, view.routing,
+                       view.wire_sequence, view.status, view.first_string, view.command,
+                       view.third_string, view.compression, ext, view.header_word, payload)

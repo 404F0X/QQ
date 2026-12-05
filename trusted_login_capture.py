@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import types
@@ -38,6 +39,7 @@ class LoginCapture:
         self.path = Path(tempfile.mkdtemp(prefix=time.strftime('%Y%m%d-%H%M%S-'), dir=root))
         self.login_root = Path(login_root).resolve()
         self.available, self.closed = True, False
+        self._lock = threading.RLock()
         self.sequence = 0
         self.observed, self.failures, self.unserialized = [], [], []
         self.dto_types, self.reader_types = set(), set()
@@ -128,18 +130,22 @@ class LoginCapture:
         return {'$id': token, '$unserialized': record}
 
     def record(self, label, **values):
-        if self.closed:
-            return
-        self.sequence += 1
-        try:
-            encoded = self._encode(values, label, {})
-            self._events.write(json.dumps(dict(index=self.sequence, label=label,
-                monotonic=time.monotonic(), values=encoded)) + '\n')
-            self._events.flush()
-            if label not in self.observed:
-                self.observed.append(label)
-        except BaseException as error:
-            self._failed(label, error)
+        with self._lock:
+            if self.closed:
+                return None
+            self.sequence += 1
+            try:
+                encoded = self._encode(values, label, {})
+                self._events.write(json.dumps(dict(index=self.sequence, label=label,
+                    monotonic=time.monotonic(), values=encoded)) + '\n')
+                self._events.flush()
+                if label not in self.observed:
+                    self.observed.append(label)
+                return (dict(event_index=self.sequence, capture_directory=str(self.path), label=label)
+                        if self.available else None)
+            except BaseException as error:
+                self._failed(label, error)
+                return None
 
     def exception(self, label, error):
         """Full private chain and business decoder locals; never stdout."""
@@ -310,17 +316,19 @@ class LoginCapture:
             self._profile_active = False
 
     def close(self):
-        if self.closed:
-            return
-        try:
-            self._events.close()
-        except BaseException as error:
-            self._failed('events.close', error)
-        try:
-            self._manifest('closed' if self.available else 'incomplete')
-        except BaseException as error:
-            self._failed('manifest.close', error)
-        self.closed = True
+        with self._lock:
+            if self.closed:
+                return
+            try:
+                self._events.close()
+            except BaseException as error:
+                self._failed('events.close', error)
+            try:
+                self._manifest('closed' if self.available else 'incomplete')
+            except BaseException as error:
+                self._failed('manifest.close', error)
+            self.closed = True
+
 
 
 def decode_value(value, directory, *, dto_types=None, references=None):

@@ -577,6 +577,7 @@ class FreshNormalSdkSession:
         self._paths = bridge_path, worker_bridge_path, qimei_worker_bridge_path, storage_root, loader_profile
         self._connector, self._deadline, self._index, self._capture = connector, deadline, connection_index, capture
         self._carrier = carrier
+        self._resident_carrier = carrier is not None
         self.diagnostics = dict(profile='auth51728/source52230-normal-experimental',
                                 configuration_change_covered=False, verified_install=False, next_sign_consumed=False)
 
@@ -608,6 +609,33 @@ class FreshNormalSdkSession:
                 payload = dict(payload)
                 self._capture.exception('fresh_normal.qimei_exception', payload.pop('exception'))
             self._record('qimei', event_name=event, payload=payload)
+
+    def _preserve_unmatched(self, frame, *, header, error=None):
+        import hashlib
+        with self._capture_lock:
+            capture = self._capture
+            try:
+                if capture is None:
+                    raise AuthenticatedSessionError('FRESH_NORMAL_UNMATCHED_CAPTURE_REQUIRED')
+                with capture._lock:
+                    if capture.closed or not capture.available:
+                        raise AuthenticatedSessionError('FRESH_NORMAL_UNMATCHED_CAPTURE_REQUIRED')
+                    receipt = capture.record('fresh_normal.unmatched_frame', frame=frame,
+                        command=header.command if header is not None else None,
+                        wire_sequence=header.wire_sequence if header is not None else None,
+                        disposition=('pending_unhandled' if error is None and header is not None and
+                                     header.command == b'trpc.msg.register_proxy.RegisterProxy.PushParams'
+                                     else 'rejected_unmatched'), ack_status='unknown',
+                        header_error_type=type(error).__name__ if error is not None else None)
+                    if (not capture.available or not isinstance(receipt, dict) or
+                            receipt.get('event_index') != capture.sequence or
+                            receipt.get('capture_directory') != str(capture.path) or
+                            receipt.get('label') != 'fresh_normal.unmatched_frame'):
+                        raise AuthenticatedSessionError('FRESH_NORMAL_UNMATCHED_CAPTURE_FAILED')
+                    return dict(receipt, frame_sha256=hashlib.sha256(frame).hexdigest())
+            except BaseException as failure:
+                failure.unmatched_frame = frame
+                raise
 
     def _open_owner(self):
         from pathlib import Path
@@ -806,7 +834,11 @@ class FreshNormalSdkSession:
         self.diagnostic_stage='fresh_normal_'+phase+'_exchange'
         serial=owner.signer._request_completion_serial
         if phase=='bootstrap': self._carrier.start()
-        pair=dict(type1_request=self._request,type1_reply=self._reply) if self.diagnostics['type1'] else {}
+        pair=dict(type1_reply=self._reply)
+        if self.diagnostics['type1']:
+            pair['type1_request']=self._request
+        if self._resident_carrier:
+            pair['on_unmatched']=self._preserve_unmatched
         result=self._normal.step_once(drain_timeout_ms=min(60000,int(self._live()*1000)),**pair)
         receipt=owner.signer._last_request_completion
         self._record('completion',phase=phase,sdk_sequence=snapshot.sdk_sequence,

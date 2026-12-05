@@ -1292,7 +1292,8 @@ class ResidentComposition(unittest.TestCase):
 
     @contextmanager
     def composition(self, *, exchanges=9, inflight=False, login_error=None,
-                    login_close_error=None, sdk_error=None, sdk_close_error=None, raw_close_error=None):
+                    login_close_error=None, sdk_error=None, sdk_close_error=None, raw_close_error=None,
+                    sdk_timeout=60):
         from contextlib import ExitStack
         from types import ModuleType
         order=[]; state=dict(order=order,raw=None,cores=[],kwargs=None,notices=[],records=[])
@@ -1421,7 +1422,7 @@ class ResidentComposition(unittest.TestCase):
             stack.enter_context(patch.object(entry.secrets,'randbelow',return_value=1))
             state['new_connection']=stack.enter_context(patch.object(entry._NetworkDomain,'connect_sdk',side_effect=AssertionError('MODEL_NEW_CONNECTION')))
             temp=Path(stack.enter_context(tempfile.TemporaryDirectory()))
-            options=SimpleNamespace(timeout=600,sdk_timeout=60,qimei_worker_bridge=Path('q'),connection_index=1,
+            options=SimpleNamespace(timeout=600,sdk_timeout=sdk_timeout,qimei_worker_bridge=Path('q'),connection_index=1,
                 login_root=self.LOGIN,inputs=temp/'inputs.json',storage_root=temp/'storage',bridge=Path('b'),
                 worker_bridge=Path('w'),loader_profile='MODEL')
             state['call']=lambda **kw:entry.run(options,lambda *a:state['notices'].append(a),local_capture=capture,**kw)
@@ -1429,6 +1430,26 @@ class ResidentComposition(unittest.TestCase):
             finally:
                 for core in reversed(state['cores']):
                     if core.active:core.activation.__exit__(None,None,None)
+
+    def test_explicit_480_second_budget_enters_resident_run(self):
+        with self.composition(sdk_timeout=480) as state,patch.object(entry.time,'monotonic',return_value=100):
+            result=state['call']()
+            self.assertTrue(result.verified_install)
+            self.assertIn('sdk.run',state['order'])
+            self.assertEqual(state['kwargs']['deadline'],580)
+            self.assertEqual(state['raw'].sent,[(b'\0\0\0\x08SDK!',580)]*2)
+            self.assertEqual(state['raw'].close_calls,1)
+            state['new_connection'].assert_not_called()
+
+    def test_sdk_budget_above_600_is_rejected_before_network(self):
+        with self.composition(sdk_timeout=601) as state,patch.object(entry,'_NetworkDomain') as network:
+            with self.assertRaisesRegex(entry.EntryError,'AUTH_TIMEOUT_RANGE'):
+                state['call']()
+            network.assert_not_called()
+            entry._checked_inputs.assert_not_called()
+            self.assertIsNone(state['raw'])
+            self.assertEqual(state['order'],[])
+            state['new_connection'].assert_not_called()
 
     def test_same_connection_after_login_cleanup_and_real_exchange_state(self):
         with self.composition() as state:

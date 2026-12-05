@@ -749,7 +749,7 @@
     {
       "path": "src/qq_nt_replica/primary_authenticated_sdk_session.py",
       "source_sha256": "3f72c50b36a3359f8ac4d63e401ba8b9e99377546e63f63c60598b34f9b5ceac",
-      "sha256": "76112c1b00d8aa546b91ab223c835b794a9f89f38651b30afec8149bfa7421e6",
+      "sha256": "ebc8b979635d7d8bc53510de88d5e92b1cf8400396f6143ada8fed25a8d05f25",
       "classification": "project_source",
       "origin": "MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1 first retained authored snapshot: authenticated-sdk-integration-a1/first-retained-source/primary_authenticated_sdk_session.py"
     },
@@ -2526,7 +2526,7 @@
     {
       "path": "src/qq_nt_replica/primary_source_cold12_reply.py",
       "source_sha256": "6483d67e6d0852db6eee07d1a889bd2cccea632b1c9afbb1695ff9cce498d048",
-      "sha256": "6483d67e6d0852db6eee07d1a889bd2cccea632b1c9afbb1695ff9cce498d048",
+      "sha256": "3be3008248b7481b71412d6c59baf947e8d8cbc2d16a00a4c2687dd580b47698",
       "classification": "project_source"
     },
     {
@@ -3355,7 +3355,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "2e2652d50e042708e266e37b23057c3227dc09db27e7fae7393fb1b54fa88150",
+      "sha256": "aa79c294bf7e69bb50765134e1faf81895c450ea0ff266172b4bfafb0b8313f6",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     },

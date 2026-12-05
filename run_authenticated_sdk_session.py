@@ -370,6 +370,7 @@ def _checked_inputs(path, login_root):
             Path(document['login_root']).resolve() != login_root or not document.get('files')):
         raise EntryError('AUTH_INPUT_BINDING')
     required = {ROOT / 'run_authenticated_sdk_session.py', ROOT / 'signature_core.py',
+        ROOT / 'resident_sdk_transport.py',
         ROOT / 'source-manifest.json', ROOT / 'source-manifest.sha256',
         ROOT / 'src/qq_nt_replica/primary_authenticated_sdk_session.py',
         ROOT / 'trusted_login_capture.py',
@@ -520,13 +521,16 @@ class _ResidentSdkCarrier:
             raise EntryError('AUTH_RESIDENT_CARRIER_START_ONCE')
         self.started = True
 
-    def exchange(self, frame):
+    def exchange(self, frame, *, response_selector=None, on_unmatched=None):
         self._live()
         if not self.started:
             raise EntryError('AUTH_RESIDENT_CARRIER_NOT_STARTED')
         if type(frame) is not bytes or len(frame) < 4 or int.from_bytes(frame[:4], 'big') != len(frame):
             raise EntryError('AUTH_RESIDENT_COMPLETE_FRAME_REQUIRED')
-        return self.raw.exchange(frame, deadline=self.deadline)
+        if response_selector is None and on_unmatched is None:
+            return self.raw.exchange(frame, deadline=self.deadline)
+        return self.raw.exchange(frame, deadline=self.deadline,
+                                 response_selector=response_selector, on_unmatched=on_unmatched)
 
     def close(self):
         self.released = True
@@ -559,6 +563,8 @@ def _login_phase(options, network, notify, sleep, timing=None, local_capture=Non
     _STAGE = 'login_inputs'
     import mode1_binding as binding
     from envelope import Envelope, resident_transport
+    if resident is not None:
+        from resident_sdk_transport import resident_transport
     from https_once import GetFaceOnce
     from network_guard import NetworkGuard
     from resident import Policy
@@ -685,7 +691,7 @@ def run(options, notify, sleep=time.sleep, *, timing=None, local_capture=None,
     global _STAGE, _FAILURE
     _STAGE, _FAILURE = 'inputs', None
     if (type(options.timeout) not in (int, float) or not math.isfinite(options.timeout) or
-            not 0 < options.timeout <= 900 or not 0 < options.sdk_timeout <= 120):
+            not 0 < options.timeout <= 900 or not 0 < options.sdk_timeout <= 600):
         raise EntryError('AUTH_TIMEOUT_RANGE')
     qimei_worker = getattr(options, 'qimei_worker_bridge', None)
     connection_index = getattr(options, 'connection_index', None)

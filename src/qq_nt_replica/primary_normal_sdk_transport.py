@@ -13,7 +13,7 @@ from .errors import InputError
 from .primary_request_transport import RequestTransportBinding
 from .primary_sdk import construct_receiver
 from .primary_source_cold12 import SourceCold12Encoder, SourceCold12Options, SourceType1RequestInputs, SourceType1ReplyInputs, _TYPE1_COMMANDS
-from .primary_source_cold12_reply import decode_source_cold12_reply
+from .primary_source_cold12_reply import decode_source_cold12_reply, decode_source_cold12_header
 
 
 _COMMANDS = (b'trpc.o3.ecdh_access.EcdhAccess.SsoEstablishShareKey',
@@ -140,7 +140,7 @@ class NormalSdkTransport:
 
     def step_once(self, *, drain_timeout_ms=None,
                   type1_request: SourceType1RequestInputs | None = None,
-                  type1_reply: SourceType1ReplyInputs | None = None):
+                  type1_reply: SourceType1ReplyInputs | None = None, on_unmatched=None):
         self._idle()
         if self._closed or self._stepping:
             raise InputError('NORMAL_SDK_CLOSED_OR_REENTRANT_STEP')
@@ -155,14 +155,18 @@ class NormalSdkTransport:
         self._stepping = True
         settling = False
         try:
+            if on_unmatched is not None and not callable(on_unmatched):
+                raise InputError('NORMAL_SDK_UNMATCHED_SINK')
             snapshot = item.snapshot
             snapshot.validate(self._owner)
             item.type1_request, item.type1_reply = type1_request, type1_reply
             if snapshot.command in _TYPE1_COMMANDS:
                 if type(type1_request) is not SourceType1RequestInputs or type(type1_reply) is not SourceType1ReplyInputs:
                     raise InputError('NORMAL_SDK_TYPE1_INPUT_PAIR_REQUIRED')
-            elif type1_request is not None or type1_reply is not None:
+            elif type1_request is not None:
                 raise InputError('NORMAL_SDK_NON_TYPE1_INPUT_PAIR')
+            if type1_reply is not None and type(type1_reply) is not SourceType1ReplyInputs:
+                raise InputError('NORMAL_SDK_TYPE1_REPLY_INPUTS')
             prepared = (self._encoder.prepare(snapshot.command, snapshot.body, type1=item.type1_request)
                         if item.type1_request is not None else self._encoder.prepare(snapshot.command, snapshot.body))
             item.wire_sequence = prepared.wire_sequence
@@ -174,7 +178,23 @@ class NormalSdkTransport:
             self._idle()
             snapshot.validate(self._owner)
             frame = self._encoder.encode_signed(prepared, options=self._options, signature_result=signature)
-            response = self._carrier.exchange(frame)
+            if on_unmatched is None:
+                response = self._carrier.exchange(frame)
+            else:
+                view = None
+                def select(response):
+                    nonlocal view
+                    view = None
+                    view = decode_source_cold12_header(response, type1=item.type1_reply)
+                    return view.wire_sequence == prepared.wire_sequence and view.command == snapshot.command
+                def preserve(response, *, error=None):
+                    locator = on_unmatched(response, header=view, error=error)
+                    if not isinstance(locator, dict) or not locator:
+                        raise InputError('NORMAL_SDK_UNMATCHED_NOT_PRESERVED')
+                    if error is None and view.command != b'trpc.msg.register_proxy.RegisterProxy.PushParams':
+                        raise InputError('NORMAL_SDK_REPLY_SEQUENCE_OR_COMMAND')
+                    return locator
+                response = self._carrier.exchange(frame, response_selector=select, on_unmatched=preserve)
             reply = (decode_source_cold12_reply(response, type1=item.type1_reply)
                      if item.type1_reply is not None else decode_source_cold12_reply(response))
             if reply.wire_sequence != prepared.wire_sequence or reply.command != snapshot.command:
