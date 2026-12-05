@@ -140,6 +140,7 @@ class RegistrationControlSession(FreshNormalSdkSession):
         from independent_login_account_registration.registration import REGISTER_COMMAND
         from qq_nt_replica.primary_signature_result import PrimarySignatureResult, SignInputMetadata
         from qq_nt_replica.primary_material import request_context_digest
+        from host129_policy_overlay import policy_domain
         material = self._registration_material
         owner, runtime = self._owner, self._runtime
 
@@ -163,7 +164,7 @@ class RegistrationControlSession(FreshNormalSdkSession):
             if cache.runtime is not runtime or not installed:
                 raise RegistrationControlError('REG_INSTALLED_CACHE_REQUIRED')
             try:
-                with _observe_cache_consumer(runtime, cache, installed) as consumed:
+                with _observe_cache_consumer(runtime, cache, installed) as consumed, policy_domain(runtime):
                     result = owner.sign_result(request.command, request.payload)
             finally:
                 self._pending_unchanged(pending, 'after_sign')

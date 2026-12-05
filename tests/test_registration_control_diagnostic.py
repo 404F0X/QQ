@@ -131,13 +131,28 @@ class ProviderChecks(unittest.TestCase):
         s,r=self.fixture()
         g=ModuleType('independent_login_account_registration');g.common=NS(SigningReply=lambda *a:a)
         reg=ModuleType('independent_login_account_registration.registration');reg.REGISTER_COMMAND=r.command
+        policy=ModuleType('host129_policy_overlay');scope=[]
+        @contextmanager
+        def policy_domain(runtime):
+            self.assertIs(runtime,s._owner.signer.runtime)
+            scope.append('enter')
+            try:yield
+            finally:scope.append('exit')
+        policy.policy_domain=policy_domain
+        result=s._owner.sign_result.return_value
+        def sign(command,payload):
+            self.assertEqual(scope,['enter'])
+            return result
+        s._owner.sign_result.side_effect=sign
         @contextmanager
         def observed(*args):yield {'available':True,'returned':True}
         with patch.dict('sys.modules',{'independent_login_account_registration':g,
-                'independent_login_account_registration.registration':reg}),patch.object(
+                'independent_login_account_registration.registration':reg,
+                'host129_policy_overlay':policy}),patch.object(
                     subject,'_observe_cache_consumer',observed):
             provider=s._provider(r,r.epoch,())
             self.assertEqual(provider(r),(r,b'sign',b'new-cache',b'token'))
+            self.assertEqual(scope,['enter','exit'])
             s._owner.sign_result.assert_called_once_with(r.command,r.payload)
             for field,value in (('sequence',0),('uid','foreign'),('guid',b'x'*16),
                                 ('epoch',object()),('deadline_monotonic',0)):
