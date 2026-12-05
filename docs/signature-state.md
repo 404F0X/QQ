@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-05。**公共resident入口已以全新Own登录、同一accepted连接完成SDK回包认证→12B材料安装→同Owner后续SIGN消费；整体NOT_COMPLETE。** 公共调用creator上下文修复167f3b4已交付、6项聚焦MODEL及独立审查通过；修复后独立a2主链再次通过、drain34.221s返回、刷新仍SSO -10003，关闭错误改为后台任务销毁时NORMAL_SDK_RECEIVER_IDENTITY，错误树未见原TLS/D78失败，最终仍0xC0000005。正在核对receiver关闭生命周期，不宣称全部TLS或AV根因解决。当前无需新扫码。独立诊断不补写原resident a5后半段，不使用“接近完成”百分比。
+更新：2026-12-05。**新Own登录→SDK回包认证→12B材料安装→同Owner后续SIGN消费已实证；整体NOT_COMPLETE。** 公共调用creator上下文修复167f3b4已交付、6项MODEL及独立审查通过；后续独立a2/a3主链均通过，旧TLS/D78错误未再出现，关闭停在另一处生命周期冲突。1a41018的a3现场证实receiver_matches_expected=true、normal_closed=true：身份正确的接收器已被逻辑关闭，Source producer仍在访问。刷新仍SSO -10003，正常Source close及AV根因未解决。当前无实际进程或新扫码要求；独立诊断不补写原resident a5后半段，不使用“接近完成”百分比。
 
 固定 Source 为 QQ **9.9.33-52230**。本工程负责签名、SDK材料及合法会话交接，不接管登录算法；历史登录 experimental51728/protocol12 与 Source52230 是不同实验轴，互操作资格不能混写。Own 指本方协议与复刻 runtime；Native 指原生 QQ 的参考观察。实际 Own 成功不等于 Tencent 原 DLL oracle、完整 SIGN 数学/逐位等价或任意业务服务器接受。
 
@@ -71,7 +71,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-当前已交付HEAD为 **`167f3b442a46b808ba83dabd04a3122f134af54b`**，正常push后远端原签名分支一致；其4文件增量修复公共operation的creator上下文，6MODEL及独立审查通过，实际验证尚待。前版9e7f4e2相对resident a5运行版本 **`4026ef820e620385dbaf134e30c43c5c647d0f32`** 的5文件增量仅补停滞取证。签名分支 `codex/signature-material-b-20261120`，main未改。7c2b895交付同accepted连接/core先后组合，b9b0ad8正式入库C活跃transport包装、reply key上下文及capture原子保存receipt，3908838移除逐推送命令白名单，4026ef8将resident登录SIGN本地预算45→120秒。SDK phase480/total600/parent720及原绝对截止保持；没有改SIGN数学或登录算法。resident a5已证真实bootstrap材料认证/安装和后续SIGN，但刷新未到、是否已安排unknown；独立新连接a1刷新仍-10003，不能声称完整服务验收。本Doc后续协调更新尚待集中交付。
+当前功能源码交付commit为 **`1a41018c596bbe7055c95e327004b78409f663aa`**，正常push后原签名分支一致；它只在167f3b4之上增加两条receiver失败现场note及manifest绑定。**`167f3b442a46b808ba83dabd04a3122f134af54b`** 的4文件修复公共operation creator上下文，6MODEL及独立审查通过；新Own a2/a3均完成材料→SIGN主链，未再见原TLS/D78错误，但关闭未完成，不能声称全TLS或AV根因解决。前版9e7f4e2相对resident a5运行版本 **`4026ef820e620385dbaf134e30c43c5c647d0f32`** 的5文件增量仅补停滞取证。签名分支 `codex/signature-material-b-20261120`，main未改。7c2b895交付同accepted连接/core先后组合，b9b0ad8正式入库C活跃transport包装、reply key上下文及capture原子保存receipt，3908838移除逐推送命令白名单，4026ef8将resident登录SIGN本地预算45→120秒。SDK phase480/total600/parent720及原绝对截止保持；没有改SIGN数学或登录算法。resident a5刷新未到/安排unknown；独立a1/a2/a3刷新仍-10003，不冒充完整服务验收。本文最终状态更新单独交付，不改变上述Source输入。
 
 前置已交付的 **13文件**（本文件文档另计）覆盖nonwait、有限FIFO、原批生命周期修复及D78失败诊断：
 
@@ -400,3 +400,14 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - 授原执行者仅私有A/sdk-postproof-diagnostic-20261205/a3/准备并在条件满足后一次运行：复用a2业务bytes（私有合同标签/目录可换a3）、原supervisor5e17949baa33fd0281cde81d02a9654428cc21f849b0b51817ebe889690fc1a8、ORIGIN41d80a3df3f04418872caceb94fb9216a27aab732ce59ecd80a05cd5b4d1f5e0及Own a5 event3/71/72/35blob，禁止旧SDK缓存。97Source仅Normal/manifest/sidecar三项增量重绑，其余94复用，entry业务须与a2反标签归一相等。先报告准备精确hash，无实际启动。
 - 仅在Git交付者实报最终HEAD/原远端一致/工作树clean、冻结3Source与原候选及必要DLL/helper/材料/前次OS0核符后，允许把a3 ENTRY.head最终化、同步launch.inputs_sha256并写私有APPROVED/最终HEAD/本DocSHA；实际两SHA及entrySHA保存preparation并立即回报，无需Root再冻结身份占位符。完整child argv固定为`C:\Python314\python.exe -X utf8 -B <A>\sdk-postproof-diagnostic-20261205\a3\sdk_only.py --run --inputs <A>\sdk-postproof-diagnostic-20261205\a3\ENTRY-INPUTS.json`，parent同Python运行a3/supervise.py `--root-go`。必要绑定不符停止，不改Source/测试/私有entry业务/重试。
 - 本次只定位worker首次InputError的receiver_matches_expected/normal_closed，原guard与关闭顺序不改；SDK新auth/install/SIGN、刷新及close仍据实保存，不把诊断重复当算法进展。TCP一次msfwifi.3g.qq.com:8080及Source自然Qimei https://snowflake.qq.com:443/ola/v2 POST，global600/SDK480/parent720/index1/原loader/DLL保持。原QQProtect两值范围，Seconfig写/NetBIOS RESET false；不改QQ/OneBot/代理/TLS/hosts，无扫码/新QR/换票据/重连。写仅本私有a3/T新capture，Source冻结、Root只协调Doc。原Popen全程监督到reap/handleclose，启动即回身份/capture和最终元数据SHA；Source close/栈timer清理/OS退出分开报告。
+- 两bool代码已交付1a41018c596bbe7055c95e327004b78409f663aa，原远端相同、提交时clean、恰冻结3文件+Doc。a3已一次启动UTC13:38:52Z/session4266/parent36460/child27788/birth134409515322514699；capture T/20261205-133852-0_r9i8hy。最终INPUTS b25ee67d3d99c51e827315eb96cc1b2de766eb2160d0629df8baf7729f8acb8d、launch59e1633a37bb9a93b15ed78ed698f7f173bda14031f6a35418aef940ed6e7fe4、entrye151d45e3c975449584234b8c50a55109172c7ad6baa7840d349129691761b5b；final-run-pins SHAa7a78668a637145c6d9f22e22e97e5cef836d70a085eff92f6c23e0866b17af2，supervisor/ORIGIN原样。启动前97Source/原bindings/前次OS0均核符，DocSHA2311da9590a89e4506e74e8917fb875cfed9c349a01bdf152e22a2b44e4c3c17，无新QR。
+- `LOGIN52230-CURRENT-LOCATION/a1` 预留6.1Sol high explorer，只读有界核是否已有更新的52230登录profile/现成handoff，避免持续以旧51728快照推断资格。只查C当前仓库及其origin分支refs、P/replica-primary-sign-core-20261019下登录相关顶层目录及命中源码；已知L冻结/51728、当前签名回调已有、字段映射已证均复用。不得读取其他工作区任务账本或接管登录开发，不修改仓库/refs、不fetch/checkout/切分支/新登录/网络业务；git ls-remote只读refs允许。只回实际命中新版本的源码/接口/构建绑定，找不到仅报告所查范围，不以文件名或52230字样冒充已证登录材料。
+- a3最终现场：同一InputError原失败body附两note为receiver_matches_expected=True/normal_closed=True（event54及child-result原traceback一致）；证明失败时身份正确且已逻辑关闭，event54记录时间不是首次throw时间。bootstrap认证/安装/消费仍通过，drain24.577121s返回；device SDKseq2/wire8106956外层-10003，online seq3未开始。phase.close失败、activation/core未到，尚余global516.217s/SDK396.648s/parent635.989s，不是deadline。原父36460/子27788自然91.994830s/0xC0000005、未terminate、reaped/handleclosed、两PID gone，资源0。A/sdk-postproof-diagnostic-20261205/a3/execution/observed-summary.private.json SHA8d0c64f5377a6fbea04527e37dbbded84092f39320f76ce46988b31e715323dd，events SHAa69d55fc05aa4da740596f2363adcb6563d23c727010a5fe252615252fce974f；54events/82blob长SHA通过、available/closed真/0unsupported/0capturefailure。1栈8873B SHA04a3c11ca3c07dd9aad5d5386575f3b18b70b5610ecf56a9c437da615a7a076e；6必要Source及5私有输入未变。Source close/timer正常完成未证，OS已回收，AV因果仍unknown。
+- 更新登录实现检索已结束：C当前入口仍加载L/G/entry并沿现有on_authenticated，L profile/QUA/LoginProfile/RegistrationProfile均明确experimental51728，require_production始终拒绝；C packet_inputs亦限定experimental51728。origin仅当前签名分支及README main，没有额外登录分支；限定根内未找到新版52230登录实现，不据此断言其他位置不存在，也不把跨版本视为-10003已证原因。现成交接API无需重造，未读密钥/未新登录或修改L。
+
+### 当前行动边界（覆盖前面的已消费GO）
+
+- 本轮resident a1–a5及SDK-only a1–a3实际GO均已消费、所有对应任务进程已退出，不能重复执行；Source写者与只读叶均已静止，无后台资源。无需用户再扫这轮二维码。
+- 业务状态：bootstrap材料链Own-real通过；device刷新已收发但外层鉴权-10003；online刷新未执行；整体签名服务NOT_COMPLETE。所有四SDK命令/模式/通知、protocolTokenHex、全SIGN数学或任意业务接受的原缺口没有被本轮主链成功覆盖。
+- 下一项有据工程问题是有限关闭交接：Normal终态拒绝submit应保持，需明确停止Source producer、处理最后pending、再终结已发布binding的次序。不能只删_type检查、返回默认type、反转整个close或伪清债务。本轮只确定两项真实条件，尚无这项生命周期修复候选或新的Native/网络/QR授权；后续实现/实际运行须登记具体范围。
+- 本文最终同步授原Git交付叶仅定向commit/push此Doc并核远端同值/工作树clean，不改任何Source/私有数据或重复行为检查。
