@@ -1,8 +1,23 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-05。**公共Own SDK材料主链已独立验收pass；整体NOT_COMPLETE。** 最新A/public-session-uid-20261205/a3真实扫码accepted→匿名bootstrap→公开UID应用→真实SDK刷新发布另一份12B→同Owner后续SIGN/下一实际SDK包消费新值→原两项batch及最终drain均remaining0→run.return，均有本次独立核验。随后Source close准备阶段join返回258、child0xC0000005，正常退出未完成；业务/独立显示的4PID均回收、资源0。正仅修caller-mode1常驻在close prepare的分流候选，并只读核能否沿现成stateless注册控制复用本次Own DTO作无扫码验证；无新实际GO。旧a4 remaining1身份缺失保留，不因本次0回补其功能。SDK内层密码未独立重算、全SIGN数学/服务端强制验SIGN/NativeSessionInit资格及其它协议分支仍未证，不将限定Own成功记全服务完成。
+更新：2026-12-05。**用户已停止开发并清除Goal；整体NOT_COMPLETE。本文件现在只记录停止快照，不授权复工。** 全部旧开发/实验GO撤销，不自动恢复、发码或运行；执行叶已停笔，任务资源0。最后已交付代码为7da22b4；另有threads.py诊断notes和对应测试两文件WIP，未测试/未编译、manifest未更新，不能当作已验证候选。本Doc整理不提交或推送Source WIP。
+
+已证业务：公共a3真实accepted→bootstrap→公开UID→刷新发布另一12B→同Owner后续SIGN/下一实际SDK包消费→原两项及最终drain remaining0→run.return，独立pass。关闭prepare修复已交付7da22b4，无扫码a5越过旧258，但finish_workers债务检查失败/child AV，具体债务未持久化；原两项刷新成功，另有同Owner device sdkseq4在首次发送前入队而未处理，不能归因回包。SDK内层密码未独立重算、全SIGN数学/服务端强制验SIGN/NativeSessionInit资格及其它协议分支仍未证，不将限定Own成功记全服务完成。
 
 固定 Source 为 QQ **9.9.33-52230**。本工程负责签名、SDK材料及合法会话交接，不接管登录算法；历史登录 experimental51728/protocol12 与 Source52230 是不同实验轴，互操作资格不能混写。Own 指本方协议与复刻 runtime；Native 指原生 QQ 的参考观察。实际 Own 成功不等于 Tencent 原 DLL oracle、完整 SIGN 数学/逐位等价或任意业务服务器接受。
+
+## 当前技术路线：实跑为direct混合复刻，保留reference VM
+
+停止前按当前代码核对，不能把现状笼统称为“整套原VM字节码逐条解释”。
+
+| 层 | 当前实际作用与边界 |
+| --- | --- |
+| reference VM | `primary_vm.py`保留指令解释器；`primary_sign.py`的reference分支仍可进入`vm.run`。这不等于全部原程序/宿主语义已完成 |
+| direct业务后端 | 公共Fresh在`primary_authenticated_sdk_session.py:183`明确选择`primary_backend='direct'`；`PrimaryRuntime._execute_continued`走`direct_scope.execute_program`，使用已还原程序实现，同时保留VM内存、程序/帧和宿主调用模型；缺失实现报不可用，不能记作完整纯VM解释 |
+| 签名前端与材料 | `primary_signer.sign_result → _sign_body → caller adapter`完成命令、payload、材料/context等关联，再进入上述runtime；SDK/Qimei收发与缓存是运行输入/更新链，不是VM解释器自动提供的功能 |
+| Windows宿主层 | 现有Python/C桥适配线程、同步、回调及Windows API。近期Tk阻塞和关闭债务属于这层及外层调度；修它们不代表已完成全部签名数学 |
+
+准确表述为“direct语义实现＋VM运行时模型＋Windows宿主适配”。此前只说VM路线还在而没有说明当前实跑选择direct，不够准确。何时/为何逐项转换后端的完整历史本次未追溯，不补写推测。
 
 ## 当前入口与阅读规则
 
@@ -115,12 +130,12 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 当前下一步：窄修关闭prepare，优先核无扫码验证可行性
+## 停止点：保留现状，不执行下一步
 
-1. 公共a3材料业务主链独立pass，复用本次真实证据；不再将UID接线/新材料消费当待写功能，不为检查标签重复扫码或旧链。
-2. 单一Source写者正核/修_drain_secondary consume=False的caller-mode1常驻分流候选，保留后续Source stop/唤醒/join/退休；仅相关检查及独立生命周期增量核对后再定实际GO。首个超时join的具体row未采集，AV原因仍unknown，不以候选假说冒根因已证。
-3. 并行仅核a3 Own DTO/同GUID/profile是否完整，能否复用已成功stateless注册控制作下一关闭验证；不伪造ONLINE、不混Qimei/profile或装历史SDK cache。不可行则报具体缺口；真正需要新扫码且用户不可用时按其指令暂停，不预先发码。
-4. a3新remaining投影与最终0已实证；旧a4自然第三项身份仍unknown，不回填/猜功能/扩批。其它命令/模式/通知/Token/protocolTokenHex及正常退出未全覆盖，整体NOT_COMPLETE。所有旧GO消费完、全部任务进程已回收；当前无新实际运行GO。
+1. 公共a3材料业务主链独立pass，证据保留，不再当待写功能；其已退出的runtime/VM不可从磁盘尾部复活。
+2. 7da22b4常驻prepare修复已真实越过旧阻塞；a5仍在finish_workers债务检查失败，具体row状态未落盘。诊断notes及测试WIP仅保留，未验证/未更新manifest；没有新实际运行许可。
+3. 无扫码Own DTO路径曾实际注册/两项SDK成功；票据当前有效性未知。a5新device sdkseq4未消费，原finite批没有后续批入口；具体触发调用未知，不能回填旧a4第三项或声称所有刷新已完成。
+4. 其它命令/模式/通知/Token/protocolTokenHex及正常退出未全覆盖。用户已停止开发、清除Goal；本任务业务/弹窗进程均已回收，禁止自动复工。后续只有用户明确恢复才重新确定有界工作，不沿历史合同自行运行。
 
 ## 固定运行边界
 
@@ -595,3 +610,25 @@ Goal完整范围未缩减，验收NOT_COMPLETE；运行状态由Goal接口管理
 - 条件满足后授原reg_control_implement唯一一次C:/Python314/python.exe -B A/authenticated-registration-control-20261205/a5/supervise.py --root-go；child为C:/Python314/python.exe -X utf8 -B A/authenticated-registration-control-20261205/a5/registration_control.py --run --inputs A/authenticated-registration-control-20261205/a5/ENTRY-INPUTS.json，严格原launch。只用Own a3 DTO/GUID/profile，新storage/新Owner/新TCP/无旧cache；原匿名SDK install/proof后同Owner一次stateless InfoSync，原关联/完整decode/outer0及parser接受才继续原有限SDK批。只显式post-reg UID原字段，不伪造continuation/ONLINE，票据现在有效性unknown，失败即原语义停止。
 - 仅原msfwifi.3g.qq.com:8080一次DNS/首合法peer/connect及原21B ping/累计11exchange、Source自然snowflake.qq.com:443/ola/v2请求；global600/SDK480/parent720、SIGN120/注册网络min10s remaining与原flags保持。QQProtect仅已授权HKCU installFlag/installStatus，Seconfig写false/NetBIOS RESET false，不改用户QQ/OneBot/代理/TLS/hosts。不扫码、不启动GUI、不重连/自动重试/追加批/改字段或延长时限。
 - 输出仅a5/execution、a5/owned-runtime与T新capture和原身份元数据，C/L/Doc/Git/旧证据不写。启动回身份/pins；原Popen监督到reap/handleclose，只终结本任务精确进程，Source phase/activation/core close、timer、handle/retained/FLS/bridge退休与OS回收分别记录。真实关闭成功至少须实际Source close返回及原债务约束通过、正常进程退出，不能拿新candidate或OS gone冒pass；若本次继续失败则保存新首故障与notes，不自行下一轮/新扫码。此GO仅一次。
+- CLOSE-A5-ACTUAL/a1已一次启动/消费GO：UTC18:48:48原监督session62358，parent39448/child28492（birth134409701288049104），C:/Python314/python.exe；capture T/20261205-184849-lg0_v078。最终HEAD7da22b442e2c938de0c12683ab89ba11c4bc57e6/Git remote同值clean，97+51校验通过；启动DocSHAab27f3214e92c74f391b4f8170905f895a11a594e68eca343fa1086a8636e002、ENTRY fef975a045386dd6f5f89e9d7fc3b608cba0a8c0db7f71e3317e0f30c4d059ac、launch e75a1aa332dcfb78392910dd770c36093122c8958c11a701fa90f45054c627d4，原parent deadline59432.8133459/720s。无QR/GUI，原执行叶持Popen监督；本段为启动后协调记录，不重绑定已消费GO或改变实际输入。
+- a5唯一运行已自然终态：summary SHA21b1862771f2fb83375c021e03a604abb14ad416b2d956cfd77f05b9b226d63e，events SHA952be808a82ce55fbc3a8c841d370dbdf58ed3127db807157157cfd189185dfa；96事件/141unique引用blob长SHA匹配，closed/available真/failures空。InfoSync实际outer0/原parser接受，post-reg UID应用；原两SDK项wire7407325 installed+proof、wire7407326 mode1_no_update，completion均真。E89批completed/E91最终handoff后有新remaining1，触发原REMAINS_PENDING，run未返回，未发送第三项。
+- 新remaining已具体实证：同EcdhAccess.SsoSecureA2Access命令、sdkseq4、domain=device、enqueue_monotonic58899.5642726、started/completion_attempted假/wireseq=null，producer/snapshot身份保存在E91及summary；这是a5的新项身份，不回填旧a4缺失记录。原finite两项不覆盖它，当前服务队列仍有自然追加device刷新处理缺口，不能说批completed等于所有工作完成。
+- 关闭已越过旧sdk_threads_prepare/258，但新的首失败是WindowsSigner._release_resources→threads.finish_workers→_check_teardown_obligations(allow_resident=False,allow_creator=True)，仍有live/failed/unknown source/native债务；phase.close/activation.exit/core.close未返回、retained1，具体失败row/FLS债务未持久化，AV因果仍unknown。parent自然224.4127s/child0xC0000005、未terminate/reaped/handleclosed、两PID gone，资源0；timer取消无独立打点，保持unknown。无新运行GO，不以阶段前进冒关闭通过。
+- `CLOSE-A5-DEBT-OBSERVABILITY-FACTS/a1`授原reg_control_implement仅只读本次E93/E96/原child-result与finish_workers/_teardown_obligations直接实现，先核现有证据是否已含失败row/原始row.error或债务细分；若没有，只给最小可捕获字段/抛错点及现有error notes/序列化接缝，停止猜根因，不扩大整个runtime。无写/Native/网络/重试/新QR；保持已证明常驻prepare修复，不继续改关闭行为或放宽债务。后续最多一次原行为观测增强须另经Root具体授权；不能用改attempt绕过本方向两轮收敛规则。
+- `CLOSE-A5-TAIL-FACTS/a1`预留原a3_no_qr_close_feasibility（6.1 Sol high explorer）仅只读a5已存E60–91的snapshot/producer/时间与必要enqueue直接契约，明确新sdkseq4是同Owner合法新device项、何时入队相对原两请求/回包、现有字段是否足以确定触发者；缺失不猜。只给队列身份与当前有限批边界的事实，是否有现成新batch合法接缝/必须保持哪些快照授权可查直接函数，不实现循环、不扩批/超时/运行、不回填a4。Source关闭债务由另一叶负责，不重复调查。
+
+### 当前收敛决定：只补关闭失败现场，不新增运行或验收阶段
+
+- 用户质疑验证繁杂，Root确认重复前缀/碎片化验收过重，已承诺复用SDK通过证据，暂不新增运行、guard或阶段。最近纯说明回复按no-progress计，本轮以当前文件和有效叶报告恢复；不以重复计划或状态复述当推进。原a5业务/Source关闭失败及全部进程退出已终态，所有实际GO已消费，当前无业务进程。
+- a5新sdkseq4的已核时序：入队在第一项pending与第一项发送之间，比首次发送早0.701秒，早于两项回复/completion/proof；同Owner合法device生产链但触发调用栈未存，不能归因第二回包。原批快照只2/3，两项已完成不可重发，磁盘尾部不能恢复RAM-only continuation。此处仅记录事实，不新增队列循环/扩批实现。
+- 关闭具体债务确未持久化。WindowsSigner.close曾将diagnostics附于异常windows_signer_diagnostics，但既有capture不保存它；进程已退出，原现场不可补。现成_check_teardown_obligations失败点及标准exception notes可以保存必要债务/行状态，现有traceback链会落盘，无需新logger/通用序列化/新关闭机制。Claude Opus既有明确拒绝边界保持，不重问/改写规避，也不宣称本轮由它裁定。
+- `CLOSE-DEBT-NOTES-IMPLEMENT/a1`授原reg_control_implement（6.1 Sol high）单一写者：先核当前HEAD/实际Source与已交付7da22b4基线，保留其它作者变化；只改C/src/qq_nt_replica/primary_windows_threads.py、现有tests/test_primary_close_caller_resident.py必要相关增量、manifest该row/sidecar及私有A/public-session-uid-20261205/close-debt-observation/一个必要离线检查。仅在既有失败抛错点附notes，记录实际债务类别/失败行ordinal和kind/state、joined/handle_closed/source_completed/launch.retired/FLS相关已有状态、allow_resident/allow_creator及原失败类型/已有结构化错误原因；未知保持unknown。不得额外读取Native状态/执行join/stop或修改成功/失败条件、错误类型、既有执行顺序或退休债务；不得只留泛化错误类型而再漏掉既有可用原因。
+- 不新增日志框架/registry/receipt/guard/全量snapshot/任意对象序列化，不采集原始handle/指针/凭据；信息仅原异常notes→既有私有traceback/capture路径，失败状态不能变成功或被诊断错误替代。只做一个能证明原失败语义保留且notes经过现成异常组/traceback持久化链的定向检查和必要语法检查，旧10MODEL/材料全链直接复用；不另建独立验收阶段/不跑全套。固定Native source_sha256不动，不改L/其它Source/RootDoc/Git/旧证据，不创建后代。没有Native/业务网络/QR/新运行准备GO；候选完成回改动/实际检查/剩余未知与write_quiesced，Root定向Git后保持Goal未完成。
+
+### 用户停止开发／清除Goal：停止快照（2026-12-05）
+
+- 最新用户指令是“停止开发，整理现状”“goal暂时取消”；Goal由用户清除，不标complete、不另建Goal。撤销上面全部待执行开发/实验许可，不自动恢复、扫码或补齐候选；历史运行证据原样保留。此后只整理本Doc与Git状态，保留Source WIP，不再执行测试/编译/业务或修改实现。
+- 原reg_control_implement已确认write_quiesced=true/资源0：仅threads.py追加诊断notes、现有test追加离线检查方法，尚未执行检查或编译；manifest/sidecar尚未更新，不能作为可运行/已验证候选。未建新私有检查目录或运行准备，未启动Native/网络/QR，无待清理进程。两Source/test修改不回滚、不继续补齐、不提交或推送。
+- 停止时只读Git核对：branch codex/signature-material-b-20261120，HEAD及远端同为7da22b442e2c938de0c12683ab89ba11c4bc57e6；index空、无untracked。worktree仅本Doc、threads.py、test_primary_close_caller_resident.py三项未暂存修改；后两项分别为70行/83行级WIP，均未验证，manifest无修改。原始证据仍在私有G，不挪动或删除；无本任务业务/扫码窗口进程存活。
+- 当前已证/未证边界见开头、技术路线表和能力表。已证公共SDK材料链继续复用；未完成为追加device请求后续处理、Source正常关闭/AV具体原因，以及Token/protocolTokenHex/通知/UIN等剩余分支和整体签名等价性；不把部分成功或本次整理称完成。Claude拒绝本具体用途的边界仍有效，不宣称其参与新技术裁决。
+- 停止交付仅允许原Git叶定向本Doc正常commit/push已有签名分支，使远端也明确停止状态；明确禁止stage/commit/push两Source/test WIP或其它文件，不清理/暂存/回滚它们。预期保留这两项unstaged，index最终空；这不是恢复开发或新实验授权。RootDoc此处静止供文档交付。
