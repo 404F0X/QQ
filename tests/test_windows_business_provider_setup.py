@@ -2,6 +2,8 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 from qq_nt_replica.primary_windows_signer_setup import IndependentWindowsSetup, business_metadata, BUSINESS_QUA
+from qq_nt_replica.primary_windows_core_observations import WindowsCoreObservations
+from qq_nt_replica.primary_windows_host129_source import WindowsHost129Source
 from qq_nt_replica.errors import InputError
 
 class BusinessSetup(unittest.TestCase):
@@ -11,12 +13,56 @@ class BusinessSetup(unittest.TestCase):
         for uin,identity in ((True,b'id'),(-1,b'id'),(1<<64,b'id'),(1,b''),(1,b'a\0b')):
             with self.assertRaises(InputError):business_metadata(uin=uin,machine_id=identity)
 
-    def owner(self, initialize):
+    def owner(self, initialize, *, core=None):
         row=dict(role='bootstrap',state='created_pending',host_failure=None,handle=123,thread_id=456,source_completed=False)
         runtime=NS(image_base=0,memory=NS(load=lambda address,size:1 if size==1 else 123),raw_core_observations='prior')
         runtime.attach_host129_raw_api_inputs=lambda inputs:self.events.append(('attach',inputs))
         return NS(_state='open',_busy=False,_caller='caller',initialize_provider=initialize,
+            _core_observations=WindowsCoreObservations() if core is None else core,
             _threads=NS(_failure=None,snapshot=lambda:dict(closed=False,draining=False,execution_locked=False,threads=[row])),signer=NS(runtime=runtime,environment=NS()))
+
+    def test_typed_and_business_prepare_preserve_tap_on_borrowed_delegate(self):
+        class Backend:
+            closed=False
+            def request(self,name,output,count):
+                if (name,count)!=('QueryPerformanceCounter',8):
+                    raise AssertionError('unprovided synthetic input')
+                output.raw=b'\x31'*8
+                return 1
+            def close(self):self.closed=True
+        for entry in ('typed','business'):
+            with self.subTest(entry=entry):
+                self.events=[];tapped=[]
+                outer_backend,inner_backend=Backend(),Backend()
+                core=WindowsCoreObservations(backend=outer_backend,tap=tapped.append)
+                owner=self.owner(lambda *a,**kw:None,core=core)
+                setup=IndependentWindowsSetup(owner)
+                def delegate(**kwargs):
+                    return WindowsCoreObservations(backend=inner_backend,**kwargs)
+                try:
+                    # Only runtime binding is synthetic; Core.observe and the
+                    # borrowing Host129Source constructor/forwarding are real.
+                    with patch('qq_nt_replica.primary_windows_signer_setup.WindowsCoreObservations',side_effect=delegate),patch.object(WindowsHost129Source,'bind',autospec=True):
+                        if entry=='typed':setup.prepare(business_metadata(uin=42,machine_id=b'own-id'))
+                        else:setup.prepare_business(uin=42,machine_id=b'own-id')
+                    self.assertFalse(setup.source._owns_delegate)
+                    self.assertIs(setup.source.delegate,setup.delegate)
+                    self.assertIs(self.events[0][1].source,setup.source)
+                    self.assertFalse(self.events[0][1].owns_source)
+                    for observer in (core,setup.source):
+                        self.assertEqual(observer.observe('QueryPerformanceCounter',initial=bytes(8),
+                            knownmask=b'\1'*8,purpose=entry)[1],b'\x31'*8)
+                    self.assertEqual([e['purpose'] for e in tapped],[entry,entry])
+                    # Each observer owns its sequence; this is not a global counter.
+                    self.assertEqual([e['sequence'] for e in tapped],[1,1])
+                    setup.source.close()
+                    self.assertFalse(setup.delegate._closed)
+                    setup.close()
+                    self.assertTrue(inner_backend.closed)
+                    self.assertFalse(core._closed)
+                    self.assertFalse(outer_backend.closed)
+                finally:
+                    setup.close();core.close()
 
     def test_business_runs_shared_initializer_and_host_binding(self):
         self.events=[]
@@ -77,7 +123,7 @@ class BusinessSetup(unittest.TestCase):
         delegate=NS(bind=lambda r:None,bind_caller=lambda c:None,close=lambda:None)
         source=NS(bind=lambda r:None,close=lambda:None)
         config=dict(uin=1,machine_id=b'id')
-        namespace=dict(__name__=module.__name__,__package__=module.__package__,owner=owner,construction_setup=lambda o:self.events.append(('hook',o)),outer_login_config=None,
+        namespace=dict(__name__=module.__name__,__package__=module.__package__,owner=owner,construction_setup=lambda o:self.events.append(('hook',o)),construction_cleanup=None,outer_login_config=None,
             business=business_metadata(**config),own_business_config=config,independent_provider_metadata=None)
         segment=ast.Module(body=tail[:-1],type_ignores=[])
         with patch('qq_nt_replica.primary_windows_signer_setup.WindowsCoreObservations',return_value=delegate),patch('qq_nt_replica.primary_windows_signer_setup.WindowsHost129Source',return_value=source),patch('qq_nt_replica.primary_windows_signer_setup.Host129RawAPIInputs',return_value=object()):

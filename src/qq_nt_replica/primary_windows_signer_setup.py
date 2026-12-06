@@ -64,7 +64,7 @@ class IndependentWindowsSetup:
                 raise PrimarySemanticUnavailable('independent Windows setup requires its actual pending SDK bootstrap')
             self.bootstrap_state = 'created_pending'
             runtime, environment = owner.signer.runtime, owner.signer.environment
-            self.delegate = WindowsCoreObservations()
+            self.delegate = WindowsCoreObservations(tap=owner._core_observations._tap)
             self.delegate.bind(runtime)
             self.delegate.bind_caller(owner._caller)
             source = self.source = WindowsHost129Source(delegate=self.delegate)
