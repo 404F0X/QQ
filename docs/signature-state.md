@@ -1,65 +1,63 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE。** 本轮关闭生命周期R1已完成并独立approve，基线Source923abe4的真实SDK/数学证据保持原绑定。当前推进71B上游输入闭包及无账号本地计算准备；代码交付的实际commit以Git历史为准。没有存活的账号实验或可复用GO，不需要新扫码。
+更新：2026-12-06。**Goal ACTIVE，整体 NOT_COMPLETE。** 关闭生命周期 R1 已推送 cef1ddf；policy3 正常早退完成域遗漏也已在原代码窄修、独立 approve。最新轻量本地 GO1 同一新 Owner 公共返回96B/28B、Source close正常返回、自然退出0且资源0，原始证据冻结，独立核验限定范围通过。算法侧147轮实际PRNG状态复算已匹配；完整71上游及总体服务尚未完成。当前无需扫码。
 
-固定目标：QQ 9.9.33-52230、自有会话连续SIGN、合法材料更新及正常Source关闭；补齐目标命令、UIN/config/通知、Token/protocolTokenHex和失败/取消契约。实跑为direct语义＋VM运行时＋Windows宿主，不由日志、局部数学、手机确认或SSO0推完整等价。先静态与已有材料，动态只回答具体现场；需要新扫码且用户不在时暂停Goal。唯一状态源是本文件，不用旧wf.py或另一份状态机。
+固定目标：QQ 9.9.33-52230、自有会话连续 SIGN、合法材料更新及正常 Source 关闭，补齐命令、UIN/config/通知、Token/protocolTokenHex 与失败/取消契约。实跑是 direct 语义实现＋VM 运行时＋Windows 宿主适配。局部数学通过、手机确认和 SSO0 均不能证明整体等价。先静态与既有材料，动态只回答具体缺口；真正需要新扫码且用户不在时暂停 Goal。
 
 ## 当前事实与下一增量
 
-- 最新二维码GO2已真实接受登录。旧L登录Owner关闭wait258后AV，未进入SDK，但本轮E3/E85/E87必要7 DTO/33 bytes字段完整；原DTO/require_session/canonical packet_inputs纯准入通过。旧网络和Owner能力没有恢复。
-- 随后一次SDK-RESUME/GO1使用本轮身份、Source923abe4、新Owner/空SDK与Qimei store。E157 bootstrap认证解密/材料/业务完成，E162安装新12B，E208同Owner/runtime/receipt后续SIGN96B实际选中同12B，E209 proof真；独立核验SDK子范围pass。仍保留experimental51728/production_qualified=false，不能冒充Native52230资格。
-- 完整账号链仍fail：实际顺序是bootstrap→proof SIGN→postproof drain→显式注册准备。E224 drain结束已506.702秒，超过SDK480预算；E233在注册签名provider的_live抛FRESH_NORMAL_DEADLINE，未发注册请求/未收到注册回包。accepted=false不是服务器拒绝，不重复扫码来掩盖本地耗时。
-- 关闭E242唯一叶PrimaryMemoryLimit：release_guest→finish_private_online_task→destroy_task→stop_checkpoint→caller_mode1_srw_acquire→_caller_mode1_identity读取control+8未映射。E237原链validated；让出execution等待SRW后，线程可正常返回释放control，恢复后二次校验仍读该control。源码窗口已确认，但没有动态free采样，不宣称崩溃根因全闭合。acquire后复核异常还漏过调用方release的finally，锁义务未履行。
-- 两个实际Main均mode4/policy2，没有自然policy3。新离线检查：熵48B与真实clock→R16/salt/table/V16/encoded16匹配8个快照；45584 post-control装配边界两条完整71B匹配。此前45055起点误用的失败保留；该匹配不证明更早control生产。nonce入口→循环前另有_pointers随机推进，正按实际Source控制流核对，不按期望字节搜索步数。
-- 下一步先完成上述真实输入分层复算和关闭原代码窄修/相关MODEL/独立审查。无账号Windows公共InfoSync计划READY但HOLD；其28B/policy3与SDK71→96分开，不能拿MODEL或不相关路径补真实私有mode1关闭资格。
+- **材料获取与消费已有实际闭环**：Source923abe4 的 SDK-RESUME/GO1 中，E157 认证解密/材料/业务完成，E162 安装新12B，E208 同 Owner/runtime/receipt 的后续96B SIGN 实际选中该材料，E209 proof 真；独立核验该子范围 pass。profile 仍为 experimental51728、production_qualified=false，不能据此宣称 Native52230 资格。
+- **完整账号链未通过**：实际顺序 bootstrap→proof SIGN→postproof drain→显式注册准备。drain 结束506.702秒，超过480秒预算；注册 provider 抛 FRESH_NORMAL_DEADLINE，未发注册请求，不是服务器拒绝。旧登录 Owner 和网络均已终态，不重复扫码掩盖本地耗时。
+- **真实关闭缺陷已改原代码并交付**：Source923abe4 的 stop 让出执行后重读已可合法释放的 control，且 acquire 成功后的复核异常漏释放锁。R1 在合法关闭观察后绑定关闭记录，分别验证内/外 lease，保留其他身份链；一次性释放覆盖恢复/复核/record 失败，首异常保留。49项相关 MODEL、4项 isolation、R1八项受影响检查及独立 approve 有效；creator 双 lease 行为 NOT_RUN，真实 Native 修复资格与原异常退出同因仍未知。
+- **71B 数学进展有明确边界**：旧实际两次 mode4/policy2 的熵48B与 clock→R16/salt/table/V16/encoded16 匹配8快照；给定 post45584 六字段与节点的完整71B装配2/2匹配。完整上游仍未闭合，旧 capture 缺 B35..43 真正存在性和独立 material context 生产状态；新本地capture已补：E517/E1243/E1253 K35..43明确不存在，两组101..110/129..138各10存在；294条实际PRNG访问、875条storage访问、5次完整singleton标量、material guard0→1→2及出生table/key/control已存。8个material封套前10B定义、后6B未知保持；完整producer数学仍未重算，不能按 expected 拟合随机推进。
+- **完整输入采集 N/GO1**：Sourcecef1ddf，新公共 Windows Owner/direct，只计算 SDK opaque 向量和 InfoSync 本地向量，无登录、SDK/Qimei/SSO transport 或发包。factory 已返回，取得一个公共 SIGN 结果；第二次公共调用 E1442 实际 prefix_one 正常早退 pc66548/block3/predecessor1；E1446 在 `primary_windows_host129_source.complete_main` 以 InputError 拒绝完成域。源码只接受经过 Host129 的两完整域，遗漏该真实 policy3 正常域；正直接修原代码。不是 metadata 日志别名失败。E1448 close ExceptionGroup 当前所见 InputError 位于 stop ticket→sdk_worker_call 的原生上下文校验。E75 实际 mode4/policy2，E1415 实际 mode4/policy3；policy3 仅进入尚未公共返回，不能记通过。close 栈可能重抛已有 worker failure，首发原因待时序核对。
+- **修复后本地复验 J/GO1**：独立approve的policy3候选，轻量记录7函数；同Owner先96B再28B公共返回、extra均12B/token141B与107B，Owner正常close、无primary/cleanup异常，父子自然退出0、无terminate、Job/原handle/reap通过、资源0。约10.04秒仅本轮耗时；不直接归因或当跨身份基准。原始109事件/270文件清单冻结，独立VERIFY限定范围通过；runtime相同、generation1→2，显式epoch/serial未采。5task joined/signaled/handle_closed/source_completed真、18cleanup无failed；task mode未采，不借此补旧R1 race精确交错资格。Source.failed=true为close主动终态失效，不单独当异常。
+- **新算法证据**：旧N actual `_random` 从Main初态按真实word执行96+9+32+10=147轮，294真实load/store全部匹配；nonce9执行但K35..43全缺无发布/消费。新entropy48/QPC/elapsed→R16/table/V16/encoded16纯Source组件链通过。G10已生成但尚缺有效现场比较，不能拿prefix返回已清零的cell129作expected；适配失败保留，不登记Source差异。material context出生table/key/control与record参数齐；numeric kernel对同输入固定material-block.bin的2782条正常VM指令一致，但编码/发布helper的现场首条payload不匹配（seed/length匹配），正在区分适配/后段差异，尚不是已证Source算术FAIL。完整六字段→71仍unknown，未用expected填输入。
+- **下一步**：J两公共返回与Source正常close已独立限定通过，正在交付已审原代码；算法优先查清material记录payload差异，继续N完整producer纯离线复算。自然后批、完整policy3数学、UIN/通知、Token/protocolTokenHex及真实失败/取消仍属总Goal，不重做登录前缀。
 
 ## 活跃合同与所有权
 
-| 合同 | 执行者 | 范围与验收边界 |
+| 合同 | 执行者 | 当前范围与状态 |
 | --- | --- | --- |
-| MAIN71-PREFIX-SOURCE-MAP-20261206/a1 | GPT-6.1 Sol /root/current_mt_diff预留，只读 | 冻结923abe4：pre45055 control、cell118/116/119/113五字段真实Source生产/alias/实际调用参数与现有观测映射。只读具体符号及必要调用方，不跑Owner/Native/网络、不写证据/Source；返回可复核函数/word链、已有输入/最小缺项，不用输出拟合 |
-| MAIN71-MATERIAL-SOURCE-MAP-20261206/a1 | GPT-6.1 Sol /root/own_fresh_qr_prepare预留，只读 | 冻结923abe4：cell122 25B与K129..138的G10/M8/publish/writeback→实际profile/选材/clock等输入映射；复用刚完成R16证据，不重复prefix五字段。只读、无Owner/Native/网络或写入，返回下一最小纯数据复算入口及缺项 |
-| SDK-CLOSE-PORT-LIFETIME-FIX-20261206/a1 | GPT-6.1 Sol /root/close_port_lifetime_fix，冻结/write_quiesced/资源0 | 六授权文件已冻结，私有A/sdk-close-port-lifetime-fix-20261206/a1/{RESULT.md,candidate-pins.json,candidate.patch,candidate/}。旧两交错真实方法链均复现control+8失败；49 MODEL/4 isolation/manifest加载与diff通过。creator双lease/epoch行为NOT_RUN：现有纯stub fixture在目标前MagicMock fallback不终止，已停止；实际Native/close/崩溃同因未证。不改Doc/数学/登录、不提交推送 |
-| SDK-CLOSE-PORT-LIFETIME-REVIEW-20261206/a1 R1 | GPT-6.1 Sol /root/close_port_lifetime_review，approve/只读资源0 | R0 P2已修，六候选/工作树、9未变相关依赖、8证据hash及7项受影响输入绑定相符；复用R1八项MODEL与R0有效证据，未重跑。首异常对象/次异常与一次性release无新阻断。creator行为NOT_RUN、Native/物理close及崩溃因果限制保持 |
+| WINDOWS-LOCAL-SIGN-INPUTS-20261206/a1/GO1 | /root/own_fresh_qr_prepare，已完成静止/资源0 | GO 已消费，N/GO1-RESULT.md 与全部 execution/capture/派生摘要冻结。第一96B，第二/关闭失败；不得重用 GO 或旧 Owner |
+| WINDOWS-LOCAL-SIGN-INPUTS-VERIFY-20261206/a1 | /root/current_mt_diff，已完成只读/资源0 | 整体 fail；首次公共96B有效，第二policy3完成域拒绝，close失败。输入已补采但完整producer数学未复算；3412blob有效检查复用 |
+| LOCAL-SIGN-DOMAIN-CLOSE-DIAGNOSIS-20261206/a1 | /root/close_port_lifetime_review，已完成只读/资源0 | 冻结 cef1ddf 与 N 终态：准确追踪第二次 Main domain 和 close native context 拒绝，区分 Source 契约/实际状态/采集干扰。确认正常policy3 prefix早退漏于完成域；Main失败置_active_failed可导致close worker runtime-state失效，但首false未采。修复仅完成域，关闭guard本轮不改；只读资源0 |
 
-Root只协调和写本文件，保留其他修改。本轮开始HEAD5a14131为Doc-only，Source基线923abe469f77154d1f844e8070d97a6645b05946；不能因Source写入进行中而把旧证据改绑新候选。新候选冻结后才做独立增量审查、按相关输入复用检查，交付Git前集中核一次。
+| LOCAL-MAIN71-PRODUCER-REPLAY-20261206/a1 | GPT-6.1 Sol /root/own_fresh_qr_prepare，执行中 | 只拥有 A/local-main71-producer-replay-20261206/a1 私有离线脚本/证据。冻结 cef1ddf 与本地 GO1 的实际 policy2 输入，从真实外部输入/最早生产状态沿 Source 复算71上游；区别生产闭包与checkpoint重放。禁止以 expected 字段填输入或拟合推进，无 Owner/Native/网络/Source 修改，复用有限原 helper 证明；缺输入即精确报告 |
 
-OWN-MAIN71-PRODUCER-OFFLINE/a1已完成/write_quiesced/资源0：A/own-main71-producer-offline-20261206/a1/{RESULT.md,STATIC-NEXT.md,final-summary.json}保存实际构造链与post45584装配pass及完整上游unknown。K35/36缺节点，K37..43未采，可比PRNG发布值0；本次九轮入口/发布/消费关系尚未证。None比较错误为适配错误，不是Source算术FAIL；条件96推进不默认实际每调用均冷走。下一步两项Source映射沿该STATIC-NEXT准确入口，不新扫码或重复网络前缀。
+| POLICY3-EARLY-MAIN-COMPLETION-FIX-20261206/a1 | /root/policy3_early_completion_fix，完成静止/资源0 | 独占 C/src/qq_nt_replica/primary_windows_host129_source.py、现有 tests/test_windows_business_provider_setup.py 及必要 canonical Source manifest/sidecar；私有证据 A/policy3-early-main-completion-fix-20261206/a1。只补生产 policy3 prefix_one 正常早退的 codebound 完成域，保留 _live/Owner/epoch/原两完整域与共同收尾，不改 close/数学/公共API。4文件已冻结/write_quiesced，13项MODEL及manifest/load_core/diff已通过，独立增量审查 approve；无 Owner/Native/网络/提交推送 |
 
-关闭架构SDK-CLOSE-PORT-LIFETIME-DESIGN/a1已完成（/root/close_port_lifetime_design，只读资源0）：在完整validated observation后、destroy清flag前绑定本次关闭私有记录；分别验证内层current lease与外层creator close lease。只有本次stop边界免读可结束的control/start，普通业务活体检查保留，task/consumer/manager/region/row/launch/port与Owner/epoch仍验证。acquire成功后的锁义务覆盖恢复/复核/record失败，与原resume_failure_cleanup共用一次性释放；释放未知保债，不重试/伪成功，join/退休顺序保留。原Source直接修复，不用私有monkeypatch或新增公共能力框架。
+| POLICY3-LOCAL-RECHECK-PREPARE-20261206/a1 | /root/policy3_local_recheck_prepare，READY/冻结/资源0 | 只写 A/policy3-local-recheck-20261206/a1 新私有包；复用已审R1监督器，准备同序列两次无账号公共SIGN及close轻量复验，不再重复完整producer采集。候选Source冻结并独立approve后Root另记单次GO；准备阶段不得运行Owner/桥/Native/网络 |
 
-R0历史候选pins：threads d6368a1f8e5b97446bcad9a5c2511ab3b1da30304a2d9095b9a18a79d1854990；lifecycle d2317c85637ba955dab006a109e3f13f8c22de7c57fd7b23f334fbdbafbda937；manifest 70c09a0d368d33dacd447beb60c4752d0d871094d401524731416049545e2fa0。其他三pin在candidate-pins.json；所有原始日志仅G。Source仍未提交，不借旧a2正常close给新候选物理资格。
+| POLICY3-EARLY-MAIN-COMPLETION-REVIEW-20261206/a1 | /root/close_port_lifetime_review，approve/只读资源0 | K=A/policy3-early-main-completion-fix-20261206/a1，candidate-pins.json/candidate.patch绑定4文件；只读独立审新增早退域是否严格绑定生产状态、原两域/失败语义/公共serial与清理是否保留，复用13项MODEL和loader/manifest/diff证据；不重跑Owner/Native/网络/全树hash、不改文件。独立approve后才可安排本地GO |
 
-返工SDK-CLOSE-PORT-LIFETIME-FIX/a1 R1由原实施者原所有权处理上述一项P2；旧候选冻结证据不覆盖，新增R1证据/候选。只补组合失败路径及相关检查、manifest，不扩大测试环境/物理运行/公共接口。首异常对象保持主异常，suspend恢复错误保留为次异常；成功acquire后仍恰一次补偿，未知状态仍保债。最多两轮返工规则不重置。
+| POLICY3-LOCAL-RECHECK-20261206/a1/GO1 | /root/policy3_local_recheck_prepare，已完成静止/资源0 | 按J固定入口已执行一次，96/28公共返回与Sourceclose正常，全部GO1结果/资源确认已冻结；无后台或未决操作，不重试/第三次SIGN，不改Source/Doc/Git |
+| POLICY3-LOCAL-RECHECK-VERIFY-20261206/a1 | /root/current_mt_diff，限定pass/只读资源0 | J原始终态已冻结，核正确候选与两个实际公共结果/真实Main完成域/同Owner连续epoch及Source close，和退出/Job/reap分开；不重跑算法/Native/网络或全树hash |
 
-R1已冻结/write_quiesced/资源0且独立approve：suspend体内先存首异常，恢复后发错误保为次异常；四组合先在R0实际复现覆盖，R1对象身份/释放次数通过。只补8受影响MODEL、manifest隔离绑定与diff通过，R0其余证据有效复用；creator行为/真实Native限制不变。新threads SHA851f2f5fd620c0e9ea132a0bf93ae62f2e7c757c7bd9e9fc3f420b4e8b96499a，其余pins在A/sdk-close-port-lifetime-fix-20261206/a1/R1/candidate-pins.json；未提交推送。
+| POLICY3-EARLY-MAIN-COMPLETION-DELIVERY-20261206/a1 | GPT-6.1 Sol /root/policy3_completion_delivery，已授权执行 | 仅将独立approve的K四文件与Root冻结Doc共5文件精确add/commit/正常快进push到origin 404F0X/QQ、codex/signature-material-b-20261120；不含私有材料、不改Source/Doc、不新跑测试/Native/业务网络，不force/rebase/切分支。先核pins/远端快进，J独立限定pass，Root在本次交付窗口Doc write_quiesced，直接执行后核远端/本地与工作树；收据限K/delivery，具体commit以Git历史为准，不为反写自身SHA另造提交 |
 
-R1已获独立approve，接下来只做授权Git交付。源码/测试/manifest停止写入；既有实跑与数学证据仍绑定原923abe4，关闭新候选只有上述MODEL/静态资格，不能倒绑本轮真实SDK进程或宣称AV已消失。
-
-MAIN71两项Source映射已完成/只读资源0：control=B38；cell118/113/116/119分别消费B37/B41/B42/B43，cell122消费B39，末tag还混B35；缺node真实读0，checksum异常保留integrity marker。本probe未记录这些key完整存在性，10个129..138的28B node header无全局总数，不足证明其余不存在。singleton+22及+1224等可从已知构造派生，仍需实例/后续写绑定。第二次Main a16可从E208.extra(12B)/token(107B)/E163.payload同call恢复（a=MD5(d+caller_context+payload)），并非全部现存材料缺a；第一次本次指定路径仍unknown。M/G链、独立material context的256表/两组key/control/调用序列及storage初态连续性仍未闭合；E96/E163的command_guard实际纯分类均false，使第一组七round-key走零臂，避免追未执行环境。详细符号/参数链保留两叶子本轮只读回报与STATIC-NEXT；这些不是新完整数学pass。
-
-新只读合同 `WINDOWS-SDK-MAIN-NOLOGIN-READINESS-20261206/a1`，GPT-6.1 Sol /root/private_cancel_windows_plan预留：复用已READY的真实Windows公共工厂/InfoSync计划，精确核增加一次SDK命令本地SIGN计算（不发送）能否自然走mode4/policy2并补B35..43/K101..110、a/d、完整singleton选区及material-state来源；不能用None transport替代真实网络闭包证明。不启动Owner/Native/网络，不改Source/证据；只回可执行边界/必要capture与剩余阻塞，执行仍须Root另记一次具体GO。QQProtect仍仅已授权两值，Seconfig/NetBIOS RESET/QQOneBot/代理等禁项保持，InfoSync与SDK分开判定。
+Root 只协调和维护本文件。所有职责叶子均 GPT-6.1 Sol；保留其他修改，不静默换模型。图谱固定 C@291d6b6 已过时，无索引写入所有权，不刷新；必要代码查证用有界 rg。原始 TLV/密钥/帧和详细日志只保存在私有 G，不入聊天/Git。所有工具输出采用固定字段白名单，不整体展开 JSON/list/异常 args。
 
 ## 本轮证据与已消费运行
 
-H=A/fresh-ticket-sdk-resume-20261206/a1：PREPARE的RESULT.md与GO1-RESULT.md、execution/保存冻结输入/异常索引/同Owner比较/producer inventory。Source923abe4，manifest bd8882e0b34fe077daa0472fb0dca740b185d0869ed68fdb3bca547d28ffb917，97files/68bindings。纯admit通过但不等于服务端接受。
+`R/A/T` 路径定义见下文。`N=A/windows-local-sign-inputs-20261206/a1`。
 
-GO1 capture T/20261206-141719-43mrf_30：244events、648 blobs长度/SHA、103同事件refs完整，closed/available、capture/probe failure0、profile已恢复；2个unsupported来自业务异常locals，不称全对象重放。probe closure_verified固定false，不以零failure冒71完整闭包。两个public-call阶段链和E162→208→209关系已独立核验；总体verdict fail。
+- **本地 GO1 冻结与授权**：完整 cef1ddf archive、550 Source manifest 成员；ENTRY SHA `36658d1497982a65cb7b314d8bedfcc79c9f4d17aca75103d4624befa68fb1d8`，launch SHA `a02b0a5c099787f5342be563d0aa2797781d11c533d5193fcc8daaf4d7acdb74`。R0监督器 P2 已在 R1 修正，9项全 mock 清理故障通过，独立 ready_to_go。600秒仅边界协作；父720秒与同一15秒清理预算。Job 仅本 Popen 子孙，admission 在 Owner 前。原 PE 只当数据，不执行原生 QQ/OneBot，不导入 SessionMaterial/旧 cache/旧 Owner。仅既有 QQProtect 两值授权，其余禁项保持。
+- **本地 GO1 终态快报**：监督会话56161，parent31360/child45208、creation134410450015899365，capture `N/execution/capture/20261206-153641-5fwfri2z`。约400秒自然异常退出，supervisor exit1，child RC3221225477/0xC0000005；未 terminate，reap、Job 和原 Popen handle 关闭已记录。退出码不证明原因，进程回收不等于 Source close。原始 execution/capture 已冻结：1451连续事件、3412 blob引用长度/SHA通过，capture failure/unserialized/unresolved0，profile恢复；E1408 实际公共返回96B（extra12/token141）；第二公共结果缺失。GO1报告与资源确认也已冻结，Source/Doc/Git未被执行者修改，600秒定时栈未触发。独立 VERIFY 整体 fail，首个公共96B及有限采集有效。d12为本地 ProviderMaterial fallback，同Owner/runtime两调用相同、首 extra相同；cache_selected=None，不是SDK安装消费。value→provider_token→d事件未直接采，不能把d已保存称其生产数学通过。
+- **SDK 接续 H=A/fresh-ticket-sdk-resume-20261206/a1**：Source923abe4，T/20261206-141719-43mrf_30，244 events/648 blobs/103同事件refs完整；capture closed/available，probe failure0/profile恢复，2个异常 locals unsupported；整体 fail、SDK业务子范围独立 pass。71完整 producer closure 未证。
+- **SDK 接续关闭失败**：E237 before_destroy validated；control+8 未映射路径经 acquire suspend/resume。worker 正常返回可释放 control，窗口成立但缺实际 free 采样；原异常退出0xC000001D原因未知，窄窗 WER/Application 无匹配。父子已自然退出/reap，未 terminate。异常 serializer 未选 wait_failure/sdk_threads，不从缺字段推运行时不存在。
+- **二维码历史已终态**：前 GO1 UNKNOWN_STATUS 48×5→49，原语义未知；GO2 T/20261206-135515-hj1269kq 真 CONFIRMED/ONLINE/SSO0，必要 DTO 完整，旧 L Owner wait258 后异常退出。新 DTO 已用于上述 SDK 接续。旧 GO 均消费，临时放大图已清理，不自动注册/发码。
 
-GO1监督16591，parent30920/child28896、creation134410402385692749，自然异常exit3221225501/0xC000001D、518.353秒、未terminate、reaped/原handle关闭，精确PID和后代复查0。phase/activation/core正常关闭未证明；进程退出不等于Sourceclose。Application/WER只查本次时间窗无匹配，faultmodule/offset及非法指令同因unknown。异常serializer未选wait_failure/sdk_threads，不能从保存树未见断言运行时不存在。
+**本地复验单次 GO：POLICY3-LOCAL-RECHECK-20261206/a1/GO1。** J=A/policy3-local-recheck-20261206/a1，候选 Source SHA9188eb0c466e202cfd5a34a26cba1057b0f0e925888782c0ca0b804b547c101c；ENTRY1da557feb7ebd8c240ba19eb1037e7f316b5c65f8032da06aa8fa8cf9ad59612、launch f526aaa2940545f852040878fa6dae5d22f43bde9f44b310dc27a441ad7d4b32。执行一次 `C:/Python314/python.exe -X utf8 -B J/supervise.py --root-go`，所有输出重定向J/supervisor-go.private.log。监督器SHA5051d0cb6b20ac7c3e9c94886ed76cbf157d164a45c1313b282c4a6f68f9f5bb与N R1逐字相同，复用9项mock与独立清理审查；550清单可信差异仅1个Source。轻量7函数本地监控的frame/异常传播/恢复纯检查通过，未预热Owner/Native。一个新公共Owner/新metadata-store与identity、field18 b'0'，先SDK opaque向量后InfoSync本地向量各一次，无SessionMaterial/cache恢复、无SDK/Qimei/SSO transport/登录/发包/第三调用。PE仅数据，原生QQ/OneBot与其进程不操作；QQProtect仍只既有两值授权，其他禁项不变。600秒仅边界协作、父720秒＋同一15秒清理预算，Popen确权/Job admission先于Owner，Job仅本次子孙；未知保债不猜PID。仅写J新execution/capture/终态，失败原语义、不改guard/延时/重试。查询依据原Popen creation/handle、Job与Source阶段，进程回收不冒Sourceclose，缺mode1 row不补R1 race Native资格。此GO基于已有本机必要验证授权，无需用户重新扫码或许可；命令启动即消费，不复用。
 
-前序QR GO1止于48×5→49/UNKNOWN_STATUS，无accepted；原含义unknown，不推扫码过期。QR GO2在T/20261206-135515-hj1269kq真CONFIRMED/ONLINE/SSO0，但旧L Owner _quiesce wait258后0xC0000005；94events与必要DTO完整，父子已回收。证据A/fresh-qr-sign-inputs-20261206/{a1/GO1-RESULT.md,a2/GO2-RESULT.md}。两个临时放大QR已删，原PNG留私有capture。旧GO均消费，不自动重注册/发QR。
+## 可复用结论与证据入口
 
-## 可复用结论与执行边界
-
-- CURRENT-MT-DIFF/a1：13目标case＋198自然推进共211调用，当前正常PrimaryRuntime.invoke对固定原2DE4EB1的12B/2504B状态/pointer/flag全等，冷分配/seed/发布/atexit及621→3回绕；当前.py无候选pyc，独立approve。显式OS/heap/CRT模型，不是活跃policy3/真实OS/registrar资格；A/current-mt-diff-20261206/a1/RESULT.md。
-- POLICY3-SEED-DIFF/a1：普通合法MODEL_ONLY出生，6真实Source handler/原完整2DE4E0D的u32 seed/steady有限对照全等；原759C00初始化，无手填chrono槽。2项Source异常只证传播/once-slot，steady_written_before_failure沿旧输出，报告已纠正，不能当本次写入证明。独立approve；device0/原OS RNG失败未证；A/policy3-seed-diff-20261206/a1/RESULT.md。
-- Source923abe4随机设备正常construct窄修2 methods/4 subcases及暖态、独立R1 approve；Source0c75模型公共构造/关闭9项、631私有取消6项、4a rawtap转发7项资格保持。a3新材料刷新/消费与a2真实正常Source关闭/71→96后半原证明保持；具体边界见下表，不因新失败抹除或反向扩大。
-- HOST97 whole-helper合法reference入口已定位但未运行，不能替代生产direct Main scope。纯模型完整Main夹具因真实权限来源未闭合保持NOT_READY，不手填标志/删guard。
-- Graph已知C@291d6b6过时，无index ownership，不刷新；必要Source查询用有界rg/实际代码。原始TLV/密钥/帧及private脚本日志仅G，实际.py私有pycache，不用候选旧pyc冒当前输入。
-- 本轮核验一次通用list展开把派生异常索引内GUID/业务payload字节带入工具输出；无Git/Doc原值写入，Root已说明。停止通用JSON/异常args展开，所有工具输出固定字段白名单；不重述字节，不推断全部无票据。有效业务/数学证据不因此重跑。
-
-授权交付合同 SDK-CLOSE-PORT-LIFETIME-DELIVERY-20261206/a1：GPT-6.1 Sol /root/close_port_lifetime_delivery预留，仅Git操作及A/sdk-close-port-lifetime-fix-20261206/a1/delivery私有脱敏收据。将独立approve的R1六文件与Root本Doc共七文件提交/推送到origin=https://github.com/404F0X/QQ、refs/heads/codex/signature-material-b-20261120；精确add白名单，不含原始材料/私有报告，不改实现或文档、不跑新测试/Native/网络业务、不force/rebase/切分支/改无关内容。先核候选及远端快进条件，推送后核remote commit与工作树；有并发未知先查询回Root，不盲重试。既有用户仓库维护授权适用，无新用户许可门。Root在本次交付窗口停止Doc写入；Git历史为具体commit权威，后续不为反写Doc自己的SHA再造提交。
+- 关闭 R1：`A/sdk-close-port-lifetime-fix-20261206/a1/R1/`，六 Source/测试/manifest文件独立 approve，连同本 Doc 共七文件正常快进提交/推送 cef1ddf。`delivery/push-receipt.json` 记录远端/本地一致与换行规范化；本次新 Doc 状态不触发行为重测。
+- 当前 MT：`A/current-mt-diff-20261206/a1/RESULT.md`，13目标＋198自然推进=211调用，12B/2504B状态/pointer/flag 对固定原函数全等，独立 approve；OS/heap/CRT 显式模型，不是实际 policy3/真实 OS 资格。
+- policy3 seed：`A/policy3-seed-diff-20261206/a1/RESULT.md`，6有限原完整函数对照全等，2项 Source 异常传播/once检查；不是原 OS RNG 失败资格，复用旧输出不证明失败本次写入。
+- 实际71 producer：`A/own-main71-producer-offline-20261206/a1/{RESULT.md,STATIC-NEXT.md,final-summary.json}`。R16构造/45584后装配 pass，完整上游 unknown。两项 Source 映射已完成：control=B38，cell118/113/116/119消费B37/B41/B42/B43，cell122消费B39，tag混B35；第二次 Main a16 可由同调用 d/context/payload 正常生成。独立 material context/状态连续性仍需新实际输入。条件96次随机推进不默认每调用均执行。
+- HOST97 whole-helper 仅 reference 合法入口已定位，未运行；不能代替生产 direct Main scope。纯模型完整 Main 夹具的真实权限来源未闭合，保持 NOT_READY，不手填权限。旧 a3 材料刷新/消费和 a2 真实正常关闭/71→96 有效资格保持原 Source 绑定。
+- 先前一次通用 list 展开误把异常索引内 GUID/请求 payload 带入工具输出，无 Git/Doc 原值写入，已停止此输出方式；不重述字节，也不因未见独立票据字段宣称全部无票据。
 
 ## 当前技术路线：实跑为direct混合复刻，保留reference VM
 
@@ -120,31 +118,11 @@ GO1监督16591，parent30920/child28896、creation134410402385692749，自然异
 
 capture完整与业务成功分开判断；写盘失败/不支持对象如实影响采集状态，不用进程已退冒充正常close。原始TLV、密钥、收发及详细异常仅存私有G，不入Git或聊天。此处日志改动及既有轻量检查只证明可诊断性，不算新材料签名闭环进展。
 
-独立只读合同 `FRESH-TICKET-SDK-RESUME-VERIFY-20261206/a1`：GPT-6.1 Sol `/root/current_mt_diff`，核当前PREPARE结果及GO1终态证据，结论绑定923abe4/本轮GO2身份/新TCP。只读该执行包、必要canonical源码和其完成后的capture，不联网/Owner/Native、不改产品/私有证据或状态、不重跑有效数学检查；核实际注册、SDK认证安装/选材/sameOwner SIGN、自然分支及71producer输入完整性、Source关闭与进程回收。可先读已有方案以明确所需字段，实际运行完成前不得把NOT_RUN写pass；原始材料不回聊天，仅脱敏摘要/指针。
-
-`FRESH-BOOTSTRAP-DRAIN-TRIAGE-20261206/a1`已收敛完成/只读资源0：旧60秒栈只显示当时_drain_secondary等待，不能证明持续约210秒或锁环；本轮随后已越过bootstrap，真实send/receive各1、Main entry1/stage3。Source _drain的60000ms分别用于相关等待，不是整个drain统一上限；新全程profile的耗时影响未量化。无修改或额外实验，保留原有限预算；Root已向用户纠正持续卡住的表述。
-
-只读合同 `SDK-RESUME-CLOSE-FAILURE-20261206/a1`：GPT-6.1 Sol `/root/private_cancel_windows_plan`，只查本次child28896/creation134410402385692749/Source923abe4的最终close异常、已有栈及Windows Application/WER本次崩溃元数据，定位首个失败等待/回调及0xC000001D可证故障模块/offset。仅窄时间窗/本进程匹配，不扫其他应用记录；原事件/文件不修改、不生成dump、不启动Owner/网络或额外Native。必要源码限新包冻结cohort；不把退出码当根因，不因旧L wait258推同因，不凭旧成功否认新失败。写权限none，回传白名单符号/行号/事件recordID及缺口，原始信息不贴聊天。
-
-该故障定位已完成/资源0：E237 before_destroy validated；SRW acquire前首检通过，suspend lease/让出execution后，恢复时二次_context在control+8读取失败。原tuple_entry在线程正常返回后释放control，E238/E239 worker cleanup QPC与窗口相符，但未采实际free调用，动态根因不扩大。destroy_task先改flag/释放startup SRW，consumer析构在stop之后；不是已证consumer先毁。另acquire已held而复核异常位于stop_checkpoint release的try/finally之前，锁义务未履行。Application/WER窄窗无本次匹配，faultmodule/退出同因unknown，未扩扫描。
-
-窄架构合同 `SDK-CLOSE-PORT-LIFETIME-DESIGN-20261206/a1`，GPT-6.1 Sol `/root/close_port_lifetime_design`预留：只读冻结923abe4及上述真实异常，设计同一私有mode1关闭路径的control生命周期验证及acquire后失败锁释放契约；不删除身份guard、不加时/默认成功、不用旧port复活新对象。指出实施文件、必要不变量、最小定向检查和物理无账号验证前提；不改Source/证据、不启动Native/Owner/网络，方案是实施依据而非验证通过。
-
-该架构合同已完成/只读资源0：关闭私有记录在完整validated observation之后、destroy清flag之前建立，分别绑定内层current lease与外层creator close lease；只在本次stop边界免读可合法结束的control/start，其余task/consumer/manager/region/row/launch/port及Owner/epoch仍验证。普通活体身份路径保留。native acquire正常返回后的锁义务覆盖恢复、复核和record失败，与既有resume_failure_cleanup共用一次性释放，释放未知则保债不重试；join/退休原顺序保留。计划窄改threads/lifecycle及两现有测试；MODEL/物理运行尚未进行。
-
-实施合同 `SDK-CLOSE-PORT-LIFETIME-FIX-20261206/a1`，GPT-6.1 Sol `/root/close_port_lifetime_fix`预留：独占C原primary_windows_threads.py、primary_sign_lifecycle.py及现有test_primary_private_online_exit.py/test_primary_caller_mode1_resident.py；只同步既有生成Source manifest/sidecar，新增私有证据限A/sdk-close-port-lifetime-fix-20261206/a1。输入923abe4及架构契约，直接修原代码，复用已有验证/lease/port，不另造通用能力框架。覆盖两种合法control释放交错、正常业务仍拒坏control、关闭记录错配/复用拒绝、acquire后恢复/复核/record失败恰一次释放及释放异常保债、旧resume cleanup无双release。只运行必要MODEL/回归与必需绑定检查，不运行WindowsOwner/账号/网络或原QQ，不改Doc/数学/登录/旧证据，不提交推送；Root当前Doc修改须保留。候选完成后独立增量审查，实际Windows修复资格仍待必要现场，不能由MODEL或旧a2正常close补写。
-
-本轮独立核验发生一次通用list展开错误，派生exception-index中GUID及请求payload的bytes_hex误入工具输出；无Git/Doc原始字节写入，Root已向用户说明。已停通用对象输出，后续固定字段白名单；不重述原值，不以未见独立票据字段推断全部无票据。此问题不触发重跑有效业务证据。
-
-SDK-RESUME-VERIFY/a1最终verdict fail：SDK子范围pass，E162→E208→E209同Owner/runtime/receipt及12B选材/96B返回关联独立成立；注册未发不等于服务器拒绝。两个Main均mode4/policy2，未观察自然policy3。E123/E181的55B六段及12节点、PRNG DWORD、singleton salt/table/encoded16、构造48B熵/R16已具备纯数据离线入口，完整字段映射/producer重算仍unknown；不由观察齐全冒充数学pass。Source close失败、异常属性采集限制和退出码根因unknown保持，核验资源0。
-
-实施合同 `OWN-MAIN71-PRODUCER-OFFLINE-20261206/a1`，GPT-6.1 Sol `/root/own_fresh_qr_prepare`预留：只拥有A/own-main71-producer-offline-20261206/a1私有脚本/输入绑定/证据。使用刚完成GO1两次真实mode4/policy2的同调用输入，纯数据离线复算盐/table/R16/encoded16、PRNG9B、55B字段和12节点到71B，E128/E186原71B只能作expected；复用既有实际Source小helper及固定PE有限证明，不复制一套算法或用expected切片填缺项。冻结923abe4，不构造WindowsOwner/线程/注册/SDK，不联网/账号；若需普通MODEL_ONLY出生或既有通用x64模拟，仅合法常规接口，不改guard/权限或造Main能力。缺输入即明确指出，不扩大动态或重新扫码；raw/log/pycache/TEMP仅私有G，工具只输出固定白名单结论。完整算法等价及所有命令不因两条实际向量通过而完成。
-
 ## 已有能力与边界
 
 | 能力 | 已有实现／现成入口 | 已证范围 | 未完成边界与证据 |
 | --- | --- | --- | --- |
-| Core SIGN | [WindowsSigner.sign_result](../src/qq_nt_replica/primary_windows_signer.py)，原复刻 runtime；[诊断接线](../registration_control_diagnostic.py) | implemented、MODEL、Own-real；a4 strict policy3/两次不同12B消费及公共a3同Owner不同材料消费证据保留。最新a2实际mode4/policy2、15stage，71→96B后半重算=内部=发布=返回，五组原x64 M16模拟全等；0c75b51模型公共构造/关闭已补齐 | 不扩大所有命令资格。SDK独立SIGNmetadata、71B前端/完整数学、服务端强制验SIGN/任意业务仍未证；历史失败不抹除。a2关闭成功另见close行，不能仍把正常close一概记未修复 |
+| Core SIGN | [WindowsSigner.sign_result](../src/qq_nt_replica/primary_windows_signer.py)，原复刻 runtime；[诊断接线](../registration_control_diagnostic.py) | implemented、MODEL、Own-real；本轮J同Owner/runtime generation1policy2公共96B→generation2policy3公共28B、d12/extra/metadata关联和正常close已独立限定通过；非SDK材料刷新。a4 strict policy3/两次不同12B消费及公共a3同Owner不同材料消费证据保留。最新a2实际mode4/policy2、15stage，71→96B后半重算=内部=发布=返回，五组原x64 M16模拟全等；0c75b51模型公共构造/关闭已补齐 | 不扩大所有命令资格。SDK独立SIGNmetadata、71B前端/完整数学、服务端强制验SIGN/任意业务仍未证；历史失败不抹除。a2关闭成功另见close行，不能仍把正常close一概记未修复 |
 | 71B材料装配 | 现有六payload组件；固定Main word45055..62638前指令body | 两synthetic向量完整71B、六段外部knownness/写集/清零/出口全等，独立只读审查approve，初始unknown保留 | 未证明所有输入/真实67B producer/a2完整71；基础memory、标量与once语义共享。原令与pins见A/main71-assembly-diff-20261206/a1，装配通过不等于完整服务 |
 | PRNG→key35..43 | `refresh_primary_nonce_material`真实前缀；固定Main循环 | 5显式初态/节点向量逐轮状态、9B发布及侧效应相等，精确finish前调试中断/恢复获独立approve；固定PE loader尾部冷DWORD0及六增量写点已核 | 不是正常finish/其他globals路径/a2稍后真实初态资格；不排除未知间接写。A/main71-prng-producer-diff-20261206/a1及A/prng-host-origin-20261206/a1 |
 | V16/T5及时间数学 | 实际buffer/singleton小helper；固定两bin/六个原x64时钟函数 | 三synthetic向量R16/table/V16/encoded16与通用VM全等，独立approve；QPC/FILETIME/elapsed共27有限整数转换相等 | Host间编排仍为私有harness，未跑完整构造或真实OS失败路径；实际同调用producer输入尚需新会话采集，不从expected71拟合。证据分别A/v16-producer-source-check-20261206/a1与A/producer-clock-math-20261206/a1 |
@@ -188,10 +166,11 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-最近实跑/数学证据固定的Source提交为 **`923abe469f77154d1f844e8070d97a6645b05946`**，primary_sign SHA **`834c4b7f49977071f2ee0af21f4dda56d8d9bedfb1cf080cab49c3f462aef745`**、manifest **`bd8882e0b34fe077daa0472fb0dca740b185d0869ed68fdb3bca547d28ffb917`**，唯一测试/sidecar pins见R1证据。新扫码GO1精确冻结前Source **`0c75b51818d22c1c19686c3b5b9c4bc23dcc6236`** 及其manifest29049fe9…d488f，未用新窄修；两项资格不混用。当前分支精确HEAD以Git实际记录为准，不用Doc自报其所在提交SHA；后续纯状态Doc不触发Source行为重测，所有权和已消费运行只按当前合同及终态。
+既有 SDK 实跑/数学证据固定的 Source 提交为 **`923abe469f77154d1f844e8070d97a6645b05946`**，primary_sign SHA **`834c4b7f49977071f2ee0af21f4dda56d8d9bedfb1cf080cab49c3f462aef745`**、manifest **`bd8882e0b34fe077daa0472fb0dca740b185d0869ed68fdb3bca547d28ffb917`**，唯一测试/sidecar pins见R1证据。新扫码GO1精确冻结前Source **`0c75b51818d22c1c19686c3b5b9c4bc23dcc6236`** 及其manifest29049fe9…d488f，未用新窄修；两项资格不混用。当前分支精确HEAD以Git实际记录为准，不用Doc自报其所在提交SHA；后续纯状态Doc不触发Source行为重测，所有权和已消费运行只按当前合同及终态。
 
 | Source版本 | 增量及证据边界 |
 | --- | --- |
+| policy3早退域修复（本次授权交付，具体commit见Git） | Source9188eb0c…47c101c；13 MODEL及manifest/loadcore/diff通过；J实际96/28公共返回及正常close独立限定通过；完整数学未证 |
 | 本轮关闭R1（具体提交见Git历史） | threads851f2f5f…96499a及lifecycle d2317c85…da937；控制块关闭快照与SRW一次性释放，49相关MODEL/4 isolation及R1八项增量、独立approve；creator双lease行为和真实Native关闭未证，原0xC000001D因果unknown |
 | 923abe4 | MODEL_NATIVE随机设备once复用真实String24/construct_device，构造成功才发布，按Source EH保留失败与释放；2定向methods及独立R1 approve，仅受控边界，不是真实OS/完整policy3资格 |
 | 0c75b51 | supplied显式模型allocator及成功guest关闭后模型存储退休；9 MODEL及独立approve，未SIGN/Main |
@@ -211,7 +190,7 @@ a2实跑与71→96数学检查绑定462a87a；上述后续变更没有改数学�
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-下一算法步骤：关闭R1修复及独立审查已完成，物理资格保持未证；本轮真实71构造链/45584装配pass而五字段B37/38/41/42/43、材料B39及material-state/storage前态仍须闭合。先核无账号Windows公共InfoSync与SDK本地计算的无网络边界，再准备完整输入观察，不重复二维码/登录前缀。自然后批、UIN/通知、Token/protocolTokenHex、完整policy3及实际失败取消仍属原Goal。
+下一算法步骤以本文顶部的活跃合同为准：最新本地计算已终态，复用其真实上游输入；先查清第二次 Main domain 与 close context 拒绝，不重做已通过的登录/材料前缀。完整 producer、自然后批、UIN/通知、Token/protocolTokenHex、完整 policy3 与实际失败取消仍未完成。
 
 ## 固定运行边界
 

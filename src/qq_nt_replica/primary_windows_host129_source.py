@@ -428,12 +428,36 @@ class WindowsHost129Source:
         self.services.clear()
         self.counters.clear()
 
+    def _main_completion_domain(self, vm):
+        if tuple(self.sites) in ((2353, 5821, 62638), (5821, 62638)):
+            return True
+        # Policy3 returns through block 3 after Host97, before any Host129.
+        # The prefix state alone is not a completion witness: bind it to the
+        # original Main ABI, fixed instruction and actual terminal call record.
+        arguments = self.main_call['arguments']
+        state = getattr(vm, 'primary_main_prefix_state', None)
+        return (self.main_call['name'] == 'main' and self.main_call['hosts'] is None and
+            len(arguments) == 12 and arguments[0] == 4 and arguments[9] == 3 and
+            not self.sites and not self.hosts and not self.services and not self.counters and
+            self.host_vm is None and self.service is None and self.observed_counter_inputs is None and
+            type(vm) is PrimaryVM and sha256(vm.program.raw).hexdigest() == MAIN_SHA256 and
+            vm.halted and vm.abort_reason is None and
+            all(getattr(vm, name) is None for name in ('pending_once10', 'pending_once9', 'pending_l26',
+                'pending_variadic', 'pending_native', 'private_iv_native_pending')) and
+            (vm.pc, vm.block, vm.predecessor, vm.initial_block) == (66548, 3, 1, False) and
+            type(state) is dict and state.get('backend') == 'DIRECT_MAIN_PREFIX' and
+            state.get('entryWord') == 1 and state.get('completed') is True and
+            state.get('earlyReturn') is True and state.get('exitWord') == 66548 and
+            vm.program.words[432:446] == (0x014A3DB9, 119, 0, 151, 0, 152, 1, 2, 153, 154, 7, 8, 12069, 3) and
+            vm.cells.value(151) == vm.image_base + 0x2DE50A9 and bool(vm.host_calls) and
+            vm.host_calls[-1] == (432, vm.image_base + 0x2DE50A9, (152, 1, 2, 153, 154, 7, 8), 119))
+
     def complete_main(self, runtime, vm):
         self._live(runtime)
         self._require(vm is self.main_vm and vm.halted and any(item is vm for item in runtime.vms) and
             len(runtime._program_calls) == 1 and runtime._program_calls[0] is self.main_call and
             self.host_vm is None and self.service is None and
-            tuple(self.sites) in ((2353, 5821, 62638), (5821, 62638)), 'complete Main callsite domain required')
+            self._main_completion_domain(vm), 'complete Main callsite domain required')
         self.completed = True
 
     def complete_prefix9563(self, runtime, vm, witness):

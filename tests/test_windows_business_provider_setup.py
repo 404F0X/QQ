@@ -1,10 +1,128 @@
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 from qq_nt_replica.primary_windows_signer_setup import IndependentWindowsSetup, business_metadata, BUSINESS_QUA
 from qq_nt_replica.primary_windows_core_observations import WindowsCoreObservations
 from qq_nt_replica.primary_windows_host129_source import WindowsHost129Source
 from qq_nt_replica.errors import InputError
+from qq_nt_replica.primary_memory import PrimaryMemory
+from qq_nt_replica.primary_sign import load_program
+from qq_nt_replica.primary_vm import PrimaryVM
+
+
+class MainCompletionDomainModel(unittest.TestCase):
+    """Terminal domain checks only; these fixtures grant no public Owner authority."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.program = load_program('main')
+
+    def fixture(self):
+        source = WindowsHost129Source()
+        self.addCleanup(source.close)
+        arguments = (4,) + (0,) * 8 + (3, 0, 0)
+        source.main_call = dict(name='main', arguments=arguments, hosts=None)
+        memory = PrimaryMemory()
+        memory.map(0x10000, bytearray((self.program.cell_count + 1) * 24),
+                   name='MODEL completion cells', initialized=True)
+        vm = PrimaryVM(self.program, memory, cells_address=0x10000,
+                       arena_address=0x100000, arena_size=0)
+        vm.cells.set_value(151, vm.image_base + 0x2DE50A9, width=8, source='MODEL Host97 slot')
+        vm.pc, vm.block, vm.predecessor, vm.initial_block = 66548, 3, 1, False
+        vm.halted = True
+        vm.primary_main_prefix_state = dict(entryWord=1, exitWord=66548,
+            backend='DIRECT_MAIN_PREFIX', completed=True, earlyReturn=True)
+        vm.host_calls = [(432, vm.image_base + 0x2DE50A9, (152, 1, 2, 153, 154, 7, 8), 119)]
+        return source, vm
+
+    def test_policy3_domain_and_original_full_domains(self):
+        source, vm = self.fixture()
+        self.assertTrue(source._main_completion_domain(vm))
+        # Preserve both old domains, which do not use a prefix early-return state.
+        del vm.primary_main_prefix_state
+        for sites in ((2353, 5821, 62638), (5821, 62638)):
+            source.sites[:] = sites
+            self.assertTrue(source._main_completion_domain(vm))
+        self.assertFalse(source.completed)
+
+    def test_wrong_mode_policy_and_call_source_rejected(self):
+        for field, value in (('mode', 1), ('mode', 3), ('policy', 2), ('policy', 4),
+                             ('name', 'host129'), ('hosts', ())):
+            with self.subTest(field=field, value=value):
+                source, vm = self.fixture()
+                if field in ('mode', 'policy'):
+                    args = list(source.main_call['arguments'])
+                    args[0 if field == 'mode' else 9] = value
+                    source.main_call['arguments'] = tuple(args)
+                else:
+                    source.main_call[field] = value
+                self.assertFalse(source._main_completion_domain(vm))
+
+    def test_wrong_terminal_and_prefix_state_rejected(self):
+        changes = (('pc', 66547), ('block', 2), ('predecessor', 2),
+                   ('initial_block', True), ('halted', False), ('abort_reason', 'MODEL abort'))
+        states = (('entryWord', 32266), ('exitWord', 31440), ('completed', False),
+                  ('earlyReturn', False), ('backend', 'MODEL'))
+        for field, value in changes + states:
+            with self.subTest(field=field):
+                source, vm = self.fixture()
+                if (field, value) in states:
+                    vm.primary_main_prefix_state[field] = value
+                else:
+                    setattr(vm, field, value)
+                self.assertFalse(source._main_completion_domain(vm))
+        source, vm = self.fixture()
+        del vm.primary_main_prefix_state
+        self.assertFalse(source._main_completion_domain(vm))
+        for field in ('pending_once10', 'pending_once9', 'pending_l26', 'pending_variadic',
+                      'pending_native', 'private_iv_native_pending'):
+            source, vm = self.fixture()
+            setattr(vm, field, object())
+            self.assertFalse(source._main_completion_domain(vm))
+
+    def test_empty_sites_or_prefix_marker_alone_cannot_complete(self):
+        for change in ('no_host', 'wrong_word', 'wrong_target', 'wrong_arguments',
+                       'wrong_signature', 'wrong_slot', 'wrong_program', 'wrong_instruction'):
+            with self.subTest(change=change):
+                source, vm = self.fixture()
+                record = list(vm.host_calls[-1])
+                if change == 'no_host':
+                    vm.host_calls.clear()
+                elif change in ('wrong_program', 'wrong_instruction'):
+                    if change == 'wrong_program':
+                        vm.program = replace(vm.program, raw=vm.program.raw + b'\0')
+                    else:
+                        words = list(vm.program.words)
+                        words[433] = 129
+                        vm.program = replace(vm.program, words=tuple(words))
+                elif change == 'wrong_slot':
+                    vm.cells.set_value(151, vm.image_base + 1, width=8, source='MODEL invalid slot')
+                else:
+                    record[dict(wrong_word=0, wrong_target=1, wrong_arguments=2, wrong_signature=3)[change]] = 0
+                    vm.host_calls[-1] = tuple(record)
+                self.assertFalse(source._main_completion_domain(vm))
+
+    def test_unfinished_or_nonempty_host129_state_rejected(self):
+        for field in ('sites', 'hosts', 'services', 'counters', 'host_vm', 'service', 'observed_counter_inputs'):
+            with self.subTest(field=field):
+                source, vm = self.fixture()
+                setattr(source, field, [2353] if field in ('sites', 'hosts', 'services', 'counters') else 0)
+                self.assertFalse(source._main_completion_domain(vm))
+                if field == 'observed_counter_inputs':
+                    source.observed_counter_inputs = None
+        for sites in ((2353, 5821), (5821,), (62638,), (432,)):
+            source, vm = self.fixture()
+            source.sites[:] = sites
+            self.assertFalse(source._main_completion_domain(vm))
+
+    def test_model_terminal_does_not_bypass_live_failure(self):
+        source, vm = self.fixture()
+        self.assertTrue(source._main_completion_domain(vm))
+        with self.assertRaises(InputError) as caught:
+            source.complete_main(NS(), vm)
+        self.assertEqual(caught.exception.firstFailedPredicate, 'LIVE_RUNTIME')
+        self.assertFalse(source.completed)
 
 class BusinessSetup(unittest.TestCase):
     def test_cold_profile_and_identity(self):
