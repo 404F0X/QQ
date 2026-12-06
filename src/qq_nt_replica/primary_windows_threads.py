@@ -2308,7 +2308,60 @@ class WindowsSDKThreadService(WorkerObservations):
                 set(self._holder_values) - resident_ids or self._holder_active or self._holder_failure is not None or
                 snapshot is not None and (snapshot['callback_failure'] is not None or snapshot['callbacks_active'] or
                                           set(snapshot['pending_thread_ids']) - resident_ids - creator_ids)):
-            raise PrimarySemanticUnavailable('secondary shutdown retains live, failed or unknown source/native obligations')
+            error = PrimarySemanticUnavailable('secondary shutdown retains live, failed or unknown source/native obligations')
+            try:
+                def failure_type(failure):
+                    if failure is None:
+                        return None
+                    # Exception messages can contain credentials or native identities.
+                    return type(failure).__name__ if isinstance(failure, BaseException) else 'unknown'
+                domains = set(self._crt_domains) - resident_ids - (creator_ids if allow_creator else set())
+                holders = set(self._holder_values) - resident_ids
+                pending = set() if snapshot is None else set(snapshot['pending_thread_ids']) - resident_ids - creator_ids
+                rows = []
+                for ordinal, row in enumerate(self._threads):
+                    tid = row['thread_id']
+                    secondary = any(row is item for item in self._secondary)
+                    launch = row.get('_launch')
+                    retired = getattr(launch, 'retired', 'unknown')
+                    debts = []
+                    if row['handle'] and tid not in resident_ids and (not row['joined'] or not row['handle_closed']):
+                        debts.append('thread_handle')
+                    if row.get('_kind') in ('notification', 'client_startup') and row['source_handle'] and not row['source_handle_closed']:
+                        debts.append('source_handle')
+                    if secondary and tid not in resident_ids and retired is not True:
+                        debts.append('launch_retirement')
+                    debts += [name for name, ids in (('crt_domain', domains), ('holder_value', holders),
+                        ('holder_callback', self._holder_active), ('crt_pending', pending)) if tid in ids]
+                    kind = row.get('_kind', row.get('_diagnostic_role'))
+                    state, host_failure = row.get('state'), row.get('host_failure', _ABSENT)
+                    item = {'ordinal': ordinal, 'debts': debts, 'kind': kind if type(kind) is str else 'unknown',
+                        'state': state if type(state) is str else 'unknown', 'resident_exempt': tid in resident_ids,
+                        'creator_domain_exempt': allow_creator and tid in creator_ids,
+                        'creator_pending_exempt': tid in creator_ids,
+                        'host_failure': host_failure if type(host_failure) in (str, type(None)) else 'unknown',
+                        'host_error': failure_type(row.get('_host_exception', _ABSENT)),
+                        'launch_error': failure_type(getattr(launch, 'failure', _ABSENT))}
+                    for name in ('joined', 'handle_closed', 'source_completed', 'source_handle_closed',
+                                 'crt_fls_cleanup', 'holder_fls_cleanup'):
+                        value = row.get(name, 'unknown')
+                        item[name] = value if type(value) in (str, bool) else 'unknown'
+                    item['launch_retired'] = retired if type(retired) is bool else 'unknown'
+                    rows.append(item)
+                error.add_note(str({'allow_resident': allow_resident, 'allow_creator': allow_creator,
+                    'owner_active': self._active_owner, 'execution_locked': self._execution.locked(),
+                    'draining': self._draining, 'rows': rows, 'crt_domains': len(domains),
+                    'module_lookups': len(self._module_pending), 'holder_values': len(holders),
+                    'holder_callbacks': len(self._holder_active), 'holder_failure': failure_type(self._holder_failure),
+                    'worker_failure': failure_type(self._failure), 'crt_observed': snapshot is not None,
+                    'crt_callback_failure': 'unknown' if snapshot is None else
+                        snapshot['callback_failure'] if type(snapshot['callback_failure']) in (str, type(None)) else 'unknown',
+                    'crt_callbacks': 'unknown' if snapshot is None else snapshot['callbacks_active'],
+                    'crt_pending': 'unknown' if snapshot is None else len(pending)}))
+            except BaseException as diagnostic_error:
+                # Observation must never replace the original teardown failure.
+                error.add_note('teardown debt details unavailable: ' + type(diagnostic_error).__name__)
+            raise error
 
     def finish_workers(self):
         self._check_owner()

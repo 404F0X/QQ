@@ -104,6 +104,19 @@ class NormalSdkTransport:
             if any(item.snapshot.sdk_sequence == snapshot.sdk_sequence for item in self._queue):
                 raise InputError('NORMAL_SDK_PENDING_SEQUENCE_COLLISION')
             self._queue.append(_Pending(snapshot, enqueued_monotonic=time.monotonic()))
+            producer = snapshot._producer
+            function = getattr(producer, 'function', None)
+            row = getattr(producer, 'row', None)
+            task = row.get('task') if type(row) is dict else None
+            batch = getattr(producer, 'state', None)
+            self._runtime.events.append(('normal.pending_enqueued', dict(
+                command=snapshot.command, sdk_sequence=snapshot.sdk_sequence, domain=snapshot._domain,
+                producer_identity=id(producer), snapshot_identity=id(snapshot),
+                epoch_identity=id(snapshot._epoch),
+                task_rva=task-self._base if type(task) is int else 'unknown',
+                batch_identity=id(batch) if batch is not None else 'unknown',
+                consumer_function_rva=function-self._base if type(function) is int else 'unknown',
+                enqueued_monotonic=self._queue[-1].enqueued_monotonic)))
         return 'queued'
 
     def _idle(self):

@@ -606,6 +606,17 @@ class FreshNormalSdkSession:
         with self._capture_lock:
             if self._capture is None:
                 return
+            runtime = getattr(self, '_runtime', None)
+            if runtime is not None:
+                end = len(runtime.events)
+                start = getattr(self, '_refresh_event_cursor', 0)
+                for index, row in enumerate(runtime.events[start:end], start):
+                    if row[0] in ('response.expired', 'response.refresh_needed', 'response.signing_value',
+                                  'response.refresh', 'response.refresh_task', 'response.claim_release',
+                                  'normal.pending_enqueued'):
+                        self._capture.record('fresh_normal.source_refresh', event_name=row[0],
+                            event_index=index, runtime_identity=id(runtime), observation=row[1])
+                self._refresh_event_cursor = end
             self._capture.record('fresh_normal.'+event, **fields)
             if not self._capture.available:
                 raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
@@ -820,13 +831,6 @@ class FreshNormalSdkSession:
             if branch_pending:
                 self._checkpoint('refresh_branch.enter',count=branch_pending)
                 self._exchange_refresh_batch()
-                self.diagnostic_stage='fresh_normal_refresh_drain'
-                self._drain()
-                self.diagnostics['refresh_batch'].update(self._pending_observation())
-                self.diagnostic_stage='fresh_normal_refresh_handoff'
-                self._record('batch_handoff',**self.diagnostics['refresh_batch'])
-                if self._normal.unsettled_count:
-                    raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_REMAINS_PENDING')
             else:
                 self._checkpoint('refresh_branch.skip',count=branch_pending)
             self._state='returned'
@@ -915,8 +919,30 @@ class FreshNormalSdkSession:
         self.diagnostics['verified_install']=True
 
     def _exchange_refresh_batch(self):
-        # Snapshot only this drain's ordered work. SIGN/drain may append more;
-        # those requests retain their original callbacks for a later handoff.
+        # Each snapshot is finite; newly produced work gets its own snapshot in
+        # the same live session, spending only the original absolute deadline.
+        owner, runtime = self._owner, self._runtime
+        with self._normal._lock:
+            epoch = self._normal._queue[0].snapshot._epoch if self._normal._queue else None
+        batches = self.diagnostics.setdefault('refresh_batches', [])
+        while self._normal.unsettled_count:
+            self._live()
+            with self._normal._lock:
+                if (self._owner is not owner or self._runtime is not runtime or owner.signer.runtime is not runtime or
+                        any(item.snapshot._epoch is not epoch for item in self._normal._queue)):
+                    raise AuthenticatedSessionError('FRESH_NORMAL_REFRESH_SESSION_CHANGED')
+            try:
+                self._exchange_refresh_snapshot()
+            finally:
+                batches.append(self.diagnostics['refresh_batch'])
+            self.diagnostic_stage='fresh_normal_refresh_drain'
+            self._drain()
+            self.diagnostics['refresh_batch'].update(self._pending_observation())
+            self.diagnostic_stage='fresh_normal_refresh_handoff'
+            self._record('batch_handoff',**self.diagnostics['refresh_batch'])
+        self._live()
+
+    def _exchange_refresh_snapshot(self):
         with self._normal._lock:
             pending=tuple((item,item.snapshot) for item in self._normal._queue)
             remaining_items=[self._pending_fields(item) for item,_ in pending]
@@ -925,13 +951,15 @@ class FreshNormalSdkSession:
                    head_matches=False,snapshot_matches=False,binding_validated=False,completion_verified=False,
                    installation_verified=False,next_sign_consumed=False,classification='not_started')
               for item,snapshot in pending]
-        batch=dict(phase='refresh',count=len(pending),items=rows,status='running',
+        batch=dict(phase='refresh',batch_index=len(self.diagnostics['refresh_batches'])+1,
+                   count=len(pending),items=rows,status='running',
                    remaining_pending=len(remaining_items),remaining_items=remaining_items)
         self.diagnostics['refresh_batch']=batch
         self.diagnostic_stage='fresh_normal_refresh_batch'
         self._record('batch',**batch)
         try:
             for index,((item,snapshot),row) in enumerate(zip(pending,rows)):
+                self._live()
                 self.diagnostic_stage='fresh_normal_refresh_exchange'
                 with self._normal._lock:
                     row['head_matches']=bool(self._normal._queue and self._normal._queue[0] is item)
@@ -964,7 +992,8 @@ class FreshNormalSdkSession:
                     row['wire_sequence']=item.wire_sequence
                     primary=sys.exception()
                     try:
-                        self._record('batch_item',phase='refresh',count=len(pending),index=index,**row)
+                        self._record('batch_item',phase='refresh',batch_index=batch['batch_index'],
+                                     count=len(pending),index=index,**row)
                     except BaseException as capture_error:
                         if primary is None: raise
                         primary.fresh_normal_capture_failure=capture_error

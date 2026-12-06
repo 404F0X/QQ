@@ -61,6 +61,159 @@ def fixture():
 
 
 class CloseCallerResidentModel(unittest.TestCase):
+    def test_teardown_debt_notes_persist_without_replacing_failure(self):
+        import ast
+        import hashlib
+        from pathlib import Path
+        import types
+        from unittest.mock import patch
+        from trusted_login_capture import LoginCapture
+        service, row, _, calls, _ = fixture()
+        row.update(state='host_failed', host_failure='OSError',
+                   crt_fls_cleanup='not_observed', holder_fls_cleanup='not_observed')
+        row['_host_exception'] = OSError(5, 'MODEL FLS cleanup denied at 0x123456789abc')
+        row['_launch'].failure = ValueError('MODEL native epilogue failure')
+        service._failure = RuntimeError('MODEL original worker failure')
+        service._holder_failure = PrimarySemanticUnavailable('MODEL holder callback failure')
+        service._holder_failure.code = 'MODEL_HOLDER_FAILURE'
+        service._holder_values[row['thread_id']] = object()
+        service._module_pending[12345] = object()
+        service._crt_domains[row['thread_id']] = {}
+        snapshots = []
+
+        def snapshot():
+            snapshots.append(True)
+            return dict(callback_failure='RuntimeError', callbacks_active=1,
+                        pending_thread_ids=(row['thread_id'],))
+
+        service._runtime.crt_startup_observations = NS(snapshot=snapshot,
+            _callback_failure=RuntimeError('MODEL original CRT callback failure'))
+        service._join_secondary = lambda *a, **kw: self.fail('observation must not join')
+        service.stop_checkpoint = lambda *a, **kw: self.fail('observation must not stop')
+        with self.assertRaises(PrimarySemanticUnavailable) as raised:
+            service.finish_workers()
+        error = raised.exception
+        message = 'secondary shutdown retains live, failed or unknown source/native obligations'
+        self.assertEqual(error.args, (message,))
+        self.assertEqual(snapshots, [True])  # Only the guard's pre-existing snapshot.
+        self.assertEqual(calls, [])
+        note = error.__notes__[0]
+        for expected in ('thread_handle', 'launch_retirement', 'crt_domain',
+                         'holder_value', 'crt_pending', "'ordinal': 0", "'kind': 'secondary'",
+                         "'state': 'host_failed'", "'joined': False", "'handle_closed': False",
+                         "'source_completed': False", "'launch_retired': False",
+                         "'crt_fls_cleanup': 'not_observed'", "'allow_resident': False",
+                         "'allow_creator': True", "'host_error': 'OSError'",
+                         "'launch_error': 'ValueError'", "'worker_failure': 'RuntimeError'",
+                         "'holder_failure': 'PrimarySemanticUnavailable'",
+                         "'crt_callback_failure': 'RuntimeError'"):
+            self.assertIn(expected, note)
+        self.assertNotIn('0x123456789abc', note)
+        self.assertNotIn('MODEL', note)  # No arbitrary failure text/attributes.
+        self.assertNotIn('object at', note)
+        self.assertFalse(row['joined'])
+        self.assertFalse(row['_launch'].retired)
+
+        # Execute the actual signer failure handler/group construction, with only
+        # earlier preflights replaced. AST extraction avoids all native imports.
+        source = Path(__file__).resolve().parents[1] / 'src/qq_nt_replica/primary_windows_signer.py'
+        tree = ast.parse(source.read_text(encoding='utf-8'))
+        signer_class = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                            and node.name == 'WindowsSigner')
+        signer_class.body = [node for node in signer_class.body if isinstance(node, ast.FunctionDef)
+                             and node.name in ('_check_owner', '_release_resources', 'close')]
+        summary = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                       and node.name == '_error_summary')
+        scope = dict(__package__='qq_nt_replica', os=os, threading=threading,
+                     nullcontext=nullcontext, hashlib=hashlib,
+                     PrimarySemanticUnavailable=PrimarySemanticUnavailable)
+        exec(compile(ast.Module(body=[summary, signer_class], type_ignores=[]), str(source), 'exec'), scope)
+        owner = scope['WindowsSigner'].__new__(scope['WindowsSigner'])
+        owner._pid, owner._thread = service._owner
+        owner._state, owner._busy, owner._cleanup_failure = 'open', False, None
+        owner._cleanup_outcomes, owner.diagnostics = [], {'model': True}
+        owner._successful_operation_result = None
+        for name in ('_construction_cleanup', '_own_cold12', '_registrar',
+                     '_core_observations', '_supplied_environment'):
+            setattr(owner, name, None)
+        for name in ('_worker_wmi_pending', '_worker_system_records_pending',
+                     '_worker_hardware_pending', '_worker_process_records_pending', '_worker_files_pending'):
+            setattr(owner, name, False)
+        owner._threads = service
+        service.prepare_close = lambda: calls.append('prepare_close')
+        modules = {}
+        for module, function in (('primary_windows_request_capi', 'preflight'),
+                                 ('primary_client_configuration_scope', 'preflight_owner'),
+                                 ('primary_windows_mmkv_host_init', 'preflight_close')):
+            stub = types.ModuleType('qq_nt_replica.' + module)
+            setattr(stub, function, lambda owner: None)
+            modules[stub.__name__] = stub
+        with patch.dict('sys.modules', modules):
+            with self.assertRaises(ExceptionGroup) as grouped:
+                owner.close()
+        self.assertEqual(owner._state, 'cleanup_failed')
+        self.assertEqual(owner._cleanup_outcomes[-1]['stage'], 'sdk_threads_finish_workers')
+        self.assertEqual(owner._cleanup_outcomes[-1]['status'], 'failed')
+        self.assertIs(type(grouped.exception.exceptions[0]), PrimarySemanticUnavailable)
+        self.assertEqual(grouped.exception.exceptions[0].args, (message,))
+        self.assertEqual(grouped.exception.exceptions[0].__notes__, [note])
+        self.assertEqual(calls, ['prepare_close'])
+        self.assertEqual(snapshots, [True, True])
+
+        # Exercise capture.exception -> record -> JSONL without constructing a
+        # real capture or retaining business frame locals.
+        output = Path(os.environ['QQ_CLOSE_DEBT_CHECK_OUTPUT'])
+        capture = LoginCapture.__new__(LoginCapture)
+        capture.path = capture.login_root = output
+        capture._lock = threading.RLock()
+        capture.sequence = 0
+        capture.closed, capture.available = False, True
+        capture.observed, capture.failures, capture.unserialized = [], [], []
+        capture.dto_types, capture.reader_types = set(), set()
+        path = output / 'captured-exception.jsonl'
+        with path.open('w', encoding='utf-8') as capture._events:
+            capture.exception('MODEL.cleanup_exception', grouped.exception)
+        self.assertTrue(capture.available)
+        self.assertEqual(capture.failures, [])
+        saved = path.read_text(encoding='utf-8')
+        self.assertIn(message, saved)
+        self.assertIn('Windows signer cleanup failed', saved)
+        self.assertIn('finish_workers', saved)
+        self.assertIn('in attempt', saved)
+        self.assertIn("'crt_callback_failure': 'RuntimeError'", saved)
+        self.assertIn('launch_retirement', saved)
+        self.assertNotIn('0x123456789abc', saved)
+
+        class BrokenObservation(dict):
+            def get(self, key, default=None):
+                raise RuntimeError('MODEL diagnostic observation failed')
+
+        service._threads = service._secondary = [BrokenObservation(row)]
+        with self.assertRaises(PrimarySemanticUnavailable) as retained:
+            service.finish_workers()
+        self.assertEqual(retained.exception.args, (message,))
+        self.assertEqual(retained.exception.__notes__,
+                         ['teardown debt details unavailable: RuntimeError'])
+        self.assertEqual(calls, ['prepare_close'])
+        self.assertFalse(row['joined'])
+        self.assertFalse(row['_launch'].retired)
+
+    def test_teardown_notes_preserve_unknown_and_success(self):
+        import ast
+        service, row, _, calls, _ = fixture()
+        row.pop('source_completed')
+        with self.assertRaises(PrimarySemanticUnavailable) as raised:
+            service.finish_workers()
+        note = ast.literal_eval(raised.exception.__notes__[0])
+        self.assertEqual(note['rows'][0]['source_completed'], 'unknown')
+        self.assertEqual(note['rows'][0]['host_error'], 'unknown')
+        self.assertEqual(note['crt_pending'], 'unknown')
+        self.assertFalse(note['crt_observed'])
+        row.update(joined=True, handle_closed=True)
+        row['_launch'].retired = True
+        self.assertIsNone(service.finish_workers())
+        self.assertEqual(calls, [])
+
     def test_prepare_retains_proved_caller_until_source_stop(self):
         service, row, values, calls, _ = fixture()
         source_fields = dict(values)

@@ -749,7 +749,7 @@
     {
       "path": "src/qq_nt_replica/primary_authenticated_sdk_session.py",
       "source_sha256": "3f72c50b36a3359f8ac4d63e401ba8b9e99377546e63f63c60598b34f9b5ceac",
-      "sha256": "9e460b0550e3f9ff535dd5086060ea38e6f0421fcf42dcfe2351818d1d2bb15c",
+      "sha256": "c9f58fc6703946d7cf850fdad4cf9a46cc3d3ad4763bccd32f47e52f9d524bad",
       "classification": "project_source",
       "origin": "MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1 first retained authored snapshot: authenticated-sdk-integration-a1/first-retained-source/primary_authenticated_sdk_session.py"
     },
@@ -2315,7 +2315,7 @@
     {
       "path": "src/qq_nt_replica/primary_response_refresh.py",
       "source_sha256": "41e4e10a6e2130533e511582ad7f7211d63a9fa1d65167064109424976c9ed96",
-      "sha256": "41e4e10a6e2130533e511582ad7f7211d63a9fa1d65167064109424976c9ed96",
+      "sha256": "cbded44110c60cb333c1beaa7b3edbeb7b9ff6c1290a4ba3071e65f5186f0063",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "75a521b1da87aee8373c2eb00ef10b35c259714bba67b848fb8447ce93b1c012",
+      "sha256": "3059010038ccb92262b54d95b652b3ee555e321aa6949c7d8f699c2c757d714a",
       "classification": "project_source"
     },
     {
@@ -3112,7 +3112,7 @@
     {
       "path": "src/qq_nt_replica/primary_worker_consumer.py",
       "source_sha256": "7e7f53a1beea50c8d66fa520aa843a56d17b34f358bad89d936cddf9e9f8fc58",
-      "sha256": "cbf10fcfc3a868286cd9aab523941c5c558f4c356b762b959df28a63980c8cc0",
+      "sha256": "ee159b518a2a3e0aa1875ca9f72d80de5ddd837bd45ab30b681c505622e35f4f",
       "classification": "project_source"
     },
     {
@@ -3355,7 +3355,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "0c5c4f4474236eca4b6aa0912704f63eb771741c2f8996d42b85ae329795f5a4",
+      "sha256": "0ab9a03fc5eaaa766f269e1998fb0e09cb408c791b4630fabe2b1b937bdbee90",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     },

@@ -1,6 +1,32 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-05。**用户已停止开发并清除Goal；整体NOT_COMPLETE。本文件现在只记录停止快照，不授权复工。** 全部旧开发/实验GO撤销，不自动恢复、发码或运行；执行叶已停笔，任务资源0。最后已交付代码为7da22b4；另有threads.py诊断notes和对应测试两文件WIP，未测试/未编译、manifest未更新，不能当作已验证候选。本Doc整理不提交或推送Source WIP。
+更新：2026-12-06。**用户已明确“设置好goal继续”，新Goal ACTIVE，整体NOT_COMPLETE。** 最后已交付代码为7da22b4，HEAD 609d26b为停止状态文档提交；恢复后的关闭notes增量已完成两项离线检查及manifest同步，尚未提交/实跑，不能称close已修复。当前开始真实刷新分支观测与同Owner后批接续实现，并离线核对policy3尾部计算。旧实验GO保持失效，不重跑已消费入口；当前没有本轮启动的业务/弹窗进程。下列当前合同取代停止状态中的禁止复工描述，不授权无范围网络试验。
+
+当前Goal：固定52230下，完成自有会话连续SIGN、合法材料更新及Source正常关闭，并补齐目标分支的输入/计算/Token契约。实跑继续direct语义实现＋VM运行时＋Windows宿主适配；先静态与已有采集，动态仅回答具体现场未知。a3材料闭环及有效检查复用，算法完整性不由日志或回包0替代。需要新扫码且用户不在时暂停Goal。
+
+当前使用本文件作为唯一手工状态源（不用旧wf.py，不宣称自动门禁）。Root只维护协调状态；Source/测试由明确所有权叶子执行。
+
+恢复操作：三个6.1 Sol执行者因503中断，平台确认errored；无新的技术结论或检查通过。按用户既有“503重试模型”授权，沿原合同/原叶子重试，不替换模型；实现者先核对中断后的WIP及检查进程，不能盲目重复执行。
+
+| 当前合同／attempt | 执行者与状态 | 范围、所有权、结束条件 |
+| --- | --- | --- |
+| REFRESH-TRIGGER-20261205/a1 | GPT-6.1 Sol，`/root/sign_route_plan_readonly`，accepted/只读结束 | 已核固定Source，未证条件偏差；a5缺真实predicate/clock/claim现场，不能从33秒入队间隔定责。没有源码变更或后台资源 |
+| CLOSE-DEBT-NOTES-20261205/a1 | GPT-6.1 Sol，`/root/close_debt_notes_resume`，accepted/write_quiesced | 两项离线MODEL通过，原guard/异常/顺序不变，notes可经原handler→ExceptionGroup→capture保存；manifest仅threads及sidecar更新。证据A/close-debt-notes-20261205/a1/RESULT.md；未运行Native/网络，资源0。只证明可诊断，不证明关闭已修复 |
+| SIGN-COMPUTE-POINT-20261205/a1 | GPT-6.1 Sol，`/root/sign_compute_point`，accepted/只读结束 | 已定位policy3尾4B的纯计算边界及a3 E66/Source模拟fixture输入；下一合同实际重算，不能扩大为全算法资格 |
+| REFRESH-FOLLOWUP-20261206/a1 | GPT-6.1 Sol，`/root/close_debt_notes_resume`，accepted/write_quiesced | 四Source及两测试完成，18项不同离线检查（17＋3次执行）通过，六文件编译/限定manifest通过；原deadline、Source决策、校验和失败不重放保持。manifest=6dcc855bb8ec4f710e6c9e9b40d8eb34271b45b6d1d2da77496b8f7d8158b23a。证据A/refresh-followup-20261206/a1/RESULT.md；无Native/网络/资源 |
+| SIGN-POLICY3-TAIL-CHECK-20261206/a1 | GPT-6.1 Sol，`/root/sign_compute_point`，accepted/资源0 | 实际单次纯离线检查exit0：Own a3 E66和固定Source模拟fixture均尾4B匹配；direct publish与544B固定字节码VM输出/75写入/映射/控制/宿主调用全等，各110记录。原命令/输入绑定/结果已登记A/sign-policy3-tail-check-20261206/a1/；只限尾4B，不是前24B/SDK96B/NativeCPU或全算法资格 |
+| OWN-CONTROL-NEXT-20261206/a1 | GPT-6.1 Sol，`/root/sign_route_plan_readonly`，accepted/只读结束 | 冻结a5调用phase.run，注册覆盖只注册一次后super一次；公共方法内部续批可直接复用，无阻止续批的私有猴补丁。registration摘要仅反映末批，完整统计读公共逐批事件。尚无新运行目录/网络/GO |
+| SDK96-COMPUTE-20261206/a1 | GPT-6.1 Sol，`/root/sign_compute_point`，running | 只读追踪policy2的96B实际构造/计算与固定Source对应，明确每段输入及现存fixture能否作完整或局部独立计算对照；允许必要纯离线计算，不写Source/不恢复Owner/不Native或联网。不以尾4B结果替代本项 |
+| OWN-FOLLOWUP-CLOSE-20261206/a1 | GPT-6.1 Sol，派发预留，等待REFRESH-FOLLOWUP停写 | 后批候选检查通过并write_quiesced后，移交为只读共享Source、仅写新A/authenticated-registration-control-20261206/a1/及新私有capture/store；沿冻结a5结构最小适配，只运行一次新无扫码控制以同时观察刷新predicate/新增批与具体close债务。不得运行旧a5入口/GO或写共享源码 |
+| GIT-FOLLOWUP-20261206/a1 | GPT-6.1 Sol，派发预留 | 已有仓库维护授权；仅提交已接受notes/后批Source、对应测试、manifest/sidecar和本状态Doc，推送既有签名分支。检查Source静止/白名单/差异，不重跑检查、不纳入私有材料、不改main、不强推；须先报告本地commit给运行绑定 |
+
+当前代码定位增量（SIGN-COMPUTE-POINT/a1，尚非数学等价证明）：SDK四命令分类为policy2，InfoSync可为policy3；不可合称全部policy3。sign来自Main结果，extra来自signing_value选材，token来自caller_context，a为MD5(d+context+payload)。正核最小计算对照边界及其输入是否已保存。
+
+REFRESH-TRIGGER/a1增量：已找到绑定63112a…固定Source的BCFDA0/BD01A0、BA22B0与worker loop/consumer/response证据。busy在任务收集/提交完成即释放，早于网络响应；默认60秒间隔的时间戳并非SDK入队时写。sdkseq2→4相隔约33秒不能单独证明重复触发。现有a5缺predicate/claim/lasttime现场，具体触发尚unknown；不据此改Source条件或添加盲目循环。
+
+后批实施决定：原Source生产链与防重复条件保留，正常新项应由上层接续；允许在本轮原绝对deadline内处理新增未尝试批次，每批固定FIFO、发送前同Owner/runtime/epoch与snapshot校验。失败不重试已尝试项，预算耗尽仍有工作如实未完成；不设刷新条件兜底或外层去重来遮盖未知。真实分支值随下一次必要运行一并采集，不另跑登录前缀只为日志。
+
+外部操作预留 OWN-FOLLOWUP-CLOSE-20261206-a1：用户恢复Goal及既有自有进程验证授权；目标为固定profile/Source产生的Qimei、SDK及一次InfoSync注册端点，使用公共a3 E3 profile/device＋E75 accepted material/provenance＋E77关联，整组身份不变，新Owner/TCP/原不存在store，不安装旧SDK缓存。global600/SDK480/parent720的原绝对预算及注册SIGN120/交换≤10秒保留，不迭代续期、不重试已尝试请求。共享注册表只限既有QQProtect两值授权；Seconfig写/NetBIOS RESET仍关闭，不碰用户QQ/OneBot/代理/TLS/hosts。执行前须绑定最终候选并确认共享Source停写；当前结果planned、未启动。执行者持有原监督session/Popen句柄查询实际状态，退出/失败时负责回收本任务进程/定时器并报告；unknown先查同句柄，不重启。若真实需要新扫码且用户不在，暂停Goal。
 
 已证业务：公共a3真实accepted→bootstrap→公开UID→刷新发布另一12B→同Owner后续SIGN/下一实际SDK包消费→原两项及最终drain remaining0→run.return，独立pass。关闭prepare修复已交付7da22b4，无扫码a5越过旧258，但finish_workers债务检查失败/child AV，具体债务未持久化；原两项刷新成功，另有同Owner device sdkseq4在首次发送前入队而未处理，不能归因回包。SDK内层密码未独立重算、全SIGN数学/服务端强制验SIGN/NativeSessionInit资格及其它协议分支仍未证，不将限定Own成功记全服务完成。
 
@@ -61,7 +87,7 @@ capture完整与业务成功分开判断；写盘失败/不支持对象如实影
 | 能力 | 已有实现／现成入口 | 已证范围 | 未完成边界与证据 |
 | --- | --- | --- | --- |
 | Core SIGN | [WindowsSigner.sign_result](../src/qq_nt_replica/primary_windows_signer.py)，原复刻 runtime；[诊断接线](../registration_control_diagnostic.py) | implemented、MODEL、Own-real；a4 strict policy3/两次不同12B消费正例保留；最新公共a3同accepted登录/同Owner两次不同12B、SIGN proof与下一SDK实际extra独立核符 | 不扩大所有命令资格。SDK独立SIGNmetadata、服务端强制验SIGN/全数学/任意业务仍未证；Source关闭失败保留。最新a3 PUBLIC-A3-MATERIAL-VERIFY及summary，历史a4证据独立保留 |
-| Normal SDK 请求→认证→安装／发布→选材→sameOwner SIGN | [NormalSdkTransport.step_once](../src/qq_nt_replica/primary_normal_sdk_transport.py)；[FreshNormalSdkSession](../src/qq_nt_replica/primary_authenticated_sdk_session.py) | 公共a3真实同accepted连接bootstrap、公开UID应用、两项SsoSecureA2Access刷新installed→mode1_no_update、不同材料被后续SIGN/下一包消费、原有限批/最终drain remaining0，独立pass；旧a4正例保留 | a3 Source关闭失败，正在窄修prepare常驻判定。a4历史第三项身份仍unknown，不能回填；本轮无新增第三项。Native资格/四命令/secure/empty/全部通知等仍缺 |
+| Normal SDK 请求→认证→安装／发布→选材→sameOwner SIGN | [NormalSdkTransport.step_once](../src/qq_nt_replica/primary_normal_sdk_transport.py)；[FreshNormalSdkSession](../src/qq_nt_replica/primary_authenticated_sdk_session.py) | 公共a3真实同accepted连接bootstrap、公开UID应用、两项SsoSecureA2Access刷新installed→mode1_no_update、不同材料被后续SIGN/下一包消费、原有限批/最终drain remaining0，独立pass；旧a4正例保留 | prepare常驻判定修复7da22b4已交付，a5越过旧阻塞但finish_workers债务检查失败。a5有新的device sdkseq4未处理，触发条件正核对；a4历史第三项身份仍unknown，不能回填。Native资格/四命令/secure/empty/全部通知等仍缺 |
 | Own Qimei cold＋restore | [Qimei factory](../src/qq_nt_replica/primary_windows_qimei_composition.py)、[module backend](../src/qq_nt_replica/primary_qimei_module_backend.py)；原 producer/codec/Store/getter | Own-real cold carrier→解析→提交／持久化→getter/config→SDK key28；合法密文缓存恢复→SDK→SIGN 已分别取得限定独立资格 | 当前缓存 TTL、跨环境绑定未知；不能借另一 profile，也不能把首次配置复制或空文件当服务器发行。证据：cold a5、`A/qimei-restore-20261201/actual/a1/{ACTUAL-RESULT.md,execution/,verification/}` |
 | UIN配置、通知、刷新 | `confirm_uin`、`request_device_refresh`、`drain`；[module_sync](../src/qq_nt_replica/primary_module_sync.py) 与 notification/worker 路径已经实现 | Own-real run4：baseline SDK成功，SAME_CONTEXT_NOOP→FULL_NOTIFY 配置及公开身份匹配，postconfig SIGN材料关系通过；部分 warm同值及通知 MODEL/实际阶段证据可复用 | run4 第二 exchange／刷新后最终 SIGN未到。run4 暴露的 module_sync worker绑定后来已实现并在 run5 越过，**不是待写功能**；完整 FULL_NOTIFY target-task、刷新新材料及最终 SIGN仍缺。证据：`A/uin-notification-assembly-20261202/run4/{actual-result.md,execution/,verification/}`、`run5/actual-result.md`、`run19-prep/actual-result.json`、`A/normal-source-warm-refresh-20261201/` |
 | protocolTokenHex 与 Token角色 | 现有已装 wrapper 的异步 acquire/sign 包装是参考；不是新建接口的依据 | 静态参考可见 await、falsy/empty、UTF8→hex投影；SDK材料 cache→consumer→序列化路径已有 Own实现及有限实际证据 | protocolTokenHex 的固定 Native producer/consumer、Owner绑定、None/空/非法值尚未闭合；不能按名字等同其他 Token。证据：`A/{PROTOCOL-HEX-ORIGIN.md,PROTOCOL-HEX-PROXY-QUALIFICATION.md}` |
@@ -84,7 +110,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 | Fresh第一次失败 | `A/fresh-bootstrap-composition-20261204/a1/execution/`；`T/20261204-130120-rkxgxldu/` | 两次自然 Qimei POST及 traceback/raw保留 | HttpSendRequestA失败；嵌套异常属性当时漏存，原错误码不可恢复，capture incomplete。main64B/RanMgr190B不是 server-issued证明；SDK/confirm/SIGN均未到 |
 | Fresh诊断失败 | `A/fresh-bootstrap-composition-20261204/capture-fix/diagnostic-run/execution/`；`T/20261204-132245-vzymtfci/` | 两次自然 POST均报错；传播异常叶真实 error12029、发送标志、三个 Internet句柄关闭已保存；capture complete、failures0、unserialized0 | 另一被 Source处理的错误没有数值码，不补写。无成功 Qimei业务回包、无 SDK/confirm/SIGN。生成的缓存文件不是服务器发行材料；资源已清零 |
 
-因此，“材料丢了”不是当前总解释。a2保留原SDK -10003负例；最新a4显式UID后已完成真实刷新/另一材料安装及后续SIGN消费。当前待办是公共Own UID接线、剩余自然队列身份/处理与Source正常退出；不再把旧-10003或proof位置未知当作尚未越过的当前门。历史Origin20/run4各自保留资格，不拼设备/Owner，也不以旧扫码待办否定新成功。
+因此，“材料丢了”不是当前总解释。a2保留原SDK -10003负例；公共a3已完成UID接线、真实刷新及后续SIGN消费。当前待办是核清a5新增device请求的触发条件、处理合法后批、修复Source关闭并检查SIGN计算资格；不再把公共UID接线、旧-10003或proof位置未知当待写功能。历史Origin20/run4各自保留资格，不拼设备/Owner，也不以旧扫码待办否定新成功。
 
 ## 三类业务失败，不能混成同一原因
 
@@ -130,12 +156,12 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-## 停止点：保留现状，不执行下一步
+## 最近停止快照与恢复边界
 
 1. 公共a3材料业务主链独立pass，证据保留，不再当待写功能；其已退出的runtime/VM不可从磁盘尾部复活。
 2. 7da22b4常驻prepare修复已真实越过旧阻塞；a5仍在finish_workers债务检查失败，具体row状态未落盘。诊断notes及测试WIP仅保留，未验证/未更新manifest；没有新实际运行许可。
 3. 无扫码Own DTO路径曾实际注册/两项SDK成功；票据当前有效性未知。a5新device sdkseq4未消费，原finite批没有后续批入口；具体触发调用未知，不能回填旧a4第三项或声称所有刷新已完成。
-4. 其它命令/模式/通知/Token/protocolTokenHex及正常退出未全覆盖。用户已停止开发、清除Goal；本任务业务/弹窗进程均已回收，禁止自动复工。后续只有用户明确恢复才重新确定有界工作，不沿历史合同自行运行。
+4. 其它命令/模式/通知/Token/protocolTokenHex及正常退出未全覆盖。本任务业务/弹窗进程均已回收。用户现已明确恢复并建立新Goal；仅沿本页当前合同继续，旧合同/旧GO不恢复。
 
 ## 固定运行边界
 

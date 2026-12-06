@@ -268,11 +268,15 @@ def consume(runtime, capture):
         if status:
             log(runtime, _decode(image['file']), 0x1ED, _decode(image['device_error']), base + 0x48972C7, 2, status)
         memory.store(pair + 0x60, 0, 1, source='BD6821.device_claim_release')
+        runtime.events.append(('response.claim_release', dict(path='worker', pair_rva=pair-base,
+            consumer_function_rva=capture-8-base, status=status, submitted=False)))
         _destroy_tree(runtime, source_map)
         memory.unmap(frame)
         return None
     consume_records(runtime, pair, source_map, rbp)
     memory.store(pair + 0x60, 0, 1, source='BD6821.device_claim_release')
+    runtime.events.append(('response.claim_release', dict(path='worker', pair_rva=pair-base,
+        consumer_function_rva=capture-8-base, status=status, submitted=True)))
     _destroy_tree(runtime, source_map)
     memory.unmap(frame)
     return None
