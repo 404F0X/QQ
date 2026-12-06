@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE；新扫码GO1已终态，未到SDK，不自动重发。** 用户已重新授权联网并偏好新扫码；本次登录查询48(0x30)×5→49(0x31)/UNKNOWN_STATUS后AUTH_ONLINE_REQUIRED，无PHONE_CONFIRMED/accepted，不能称过期或签名失败。最近已提交Source为0c75b51；当前MODEL_NATIVE随机设备构造窄修已完成，2定向methods（含四冷/失败subcases与暖态）通过、独立R1 approve，待Git维护。有限数学证据已有分类7项、secure解析12项、71B装配2向量、PRNG前缀5向量、V16组件3向量、时钟27项，冷PRNG初值0已静态定位；policy3前24B私有分段3向量通过而非整体assemble执行。a2实际71→96及五组原x64 M16全等/正常Source关闭复用。真实71B producer整链、全输入/命令/通知/Token及完整服务仍未证。**此前复用票据重注册可能挤掉QQ；本次为新扫码，无旧登录票据导入，不重启或操控用户QQ/OneBot。** 所有旧GO已消费。
+更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE；新扫码GO1已终态，未到SDK，不自动重发。** 用户已重新授权联网并偏好新扫码；本次登录查询48(0x30)×5→49(0x31)/UNKNOWN_STATUS后AUTH_ONLINE_REQUIRED，无PHONE_CONFIRMED/accepted，不能称过期或签名失败。最近Source提交923abe4已推送；MODEL_NATIVE随机设备构造窄修已完成，2定向methods（含四冷/失败subcases与暖态）通过、独立R1 approve。有限数学证据已有分类7项、secure解析12项、71B装配2向量、PRNG前缀5向量、V16组件3向量、时钟27项，冷PRNG初值0已静态定位；policy3前24B私有分段3向量通过而非整体assemble执行。a2实际71→96及五组原x64 M16全等/正常Source关闭复用。真实71B producer整链、全输入/命令/通知/Token及完整服务仍未证。**此前复用票据重注册可能挤掉QQ；本次为新扫码，无旧登录票据导入，不重启或操控用户QQ/OneBot。** 所有旧GO已消费。
 
 当前Goal：固定52230下，完成自有会话连续SIGN、合法材料更新及Source正常关闭，并补齐目标分支的输入/计算/Token契约。实跑继续direct语义实现＋VM运行时＋Windows宿主适配；先静态与已有采集，动态仅回答具体现场未知。a3材料闭环及有效检查复用，算法完整性不由日志或回包0替代。需要新扫码且用户不在时暂停Goal。
 
@@ -12,7 +12,7 @@
 
 新合同 `RANDOM-DEVICE-CONSTRUCT-20261206/a1`：`/root/sign_command_branch_audit`已冻结/write_quiesced，仅改 `primary_sign.py` 的MODEL_NATIVE随机设备once构造，复用原CD18→7602D0固定token校验、不采熵正常路径；唯一测试文件 `tests/test_primary_module_sync.py` 及manifest该Source项/sidecar，私有证据 `A/random-device-construct-20261206/a1/`。保留失败前不发布、正常构造后发布及once冷暖/异常语义；原EH构造失败释放新1B，原source_once异常flag=1/no retry不改。不改Windows熵提供、不加随机/time兜底、不改Owner guard。首轮9个test methods报5 errors（包括4个subcase），此前“其余4pass”计数推导已撤回，均不能冒callback资格；唯一修正后第二轮120秒超时且partial stdout未保存，行为尚未验证。已停止换夹具/重跑，本任务Python无残留。该WIP不用于联网，新扫码另用冻结0c75。
 
-独立审查预留 `RANDOM-DEVICE-DELTA-REVIEW-20261206/a1`：`/root/main71_assembly_delta_review`只读核冻结callback/唯一测试/manifest及原PE/EH契约，重点构造/临时String/发布/异常释放和Source once语义；只分析现有测试前置失败/超时的可定位原因，不重跑、不改文件。不得因静态无缺陷把未获动态结果改写成通过；建议最小必要下一步，不再搭通用夹具。Raw只用白名单摘要。
+独立审查 `RANDOM-DEVICE-DELTA-REVIEW-20261206/a1 R1`：`/root/main71_assembly_delta_review` approve限域。构造/临时String/发布/异常释放和Source once语义未发现实质偏差；指出无终点MagicMock fallback问题后，仅一行R1修正。新测试pin/命令输入/实际2methods成功日志匹配、Source/manifest未变；原静态结论复用、没有重跑。不能扩为真实OS/完整policy3/全签名服务资格。Changed none，资源0。
 
 审查返工R1（非新算法方向）：已静态定位第二轮夹具 `WindowsDeviceFileObservations.return_value` 的无spec MagicMock会无限生成 `.fallback` 链；不能因缺partial stdout声称这就是实际120s停点。允许原实现者仅在唯一测试文件给该mock的fallback显式终点None，保持真实factory/service/allocator/grant/guard，Source/manifest不动。只补一次受影响检查，实时保存stdout及超时partial/栈；再有新前置问题则如实停下，不搭新框架。原两轮结果保留，测试pin变更使旧test审查待补，Source pin仍有效。
 
@@ -20,7 +20,11 @@ GO1已消费且终态：监督会话97471、child42104自然exit1、199.395秒�
 
 RANDOM-DEVICE-CONSTRUCT/a1 R1最终：唯一测试追加fallback=None，Source834c4b7f…ef745、manifestbd8882e0…fb917及sidecar619fc7bf…d612f未变，test改为f2a81ed8…2efa5。一次受影响检查2 methods/0.486秒/OK/exit0，含正常/allocate/construct/destroy四subcases及暖态不重构；child24584已退出/复查0。证据 `A/random-device-construct-20261206/a1/RESULT-R1.md`、check-r1.log、check-r1.inputs.json/check-r1.json。独立DELTA-REVIEW/a1 R1 approve，单行差异/pins/实际日志输入匹配、未重跑。此前两轮前置error/timeout原样保留，不据新成功倒推旧停点；只证明受控边界factory/once构造/发布/失败清理，不冒真实OS/完整policy3/上线。Source及test均write_quiesced，资源0。
 
-Git维护预留 `GIT-RANDOM-DEVICE-20261206/a1`：待绑定GPT-6.1 Sol workflow_deliver，仅当前分支codex/signature-material-b-20261120的上述Source/test/manifest/sidecar四精确路径与本Doc，共五路径；依candidate-pins-r1.json及已接受报告核输入、限定diff/敏感信息后提交并正常push，不跑旧套件、不含私有原始材料、不改main/force/部署。Root在执行窗口停止写Doc；用户此前已授权用该Git仓库维护，本次无新账号操作授权需求。
+Git维护 `GIT-RANDOM-DEVICE-20261206/a1`：GPT-6.1 Sol `/root/git_random_device_delivery`已提交并正常推送 **923abe469f77154d1f844e8070d97a6645b05946**，parent a82f9d6；ls-remote同SHA。精确五路径为src/qq_nt_replica/primary_sign.py、tests/test_primary_module_sync.py、source-manifest.json、source-manifest.sha256及本Doc。四pins、check-r1五输入/暂存及提交blob全匹配，manifest仅Source一项，CRLF-aware通过；行为证据/独立approve复用、未重跑。提交时worktree/index干净，无私有数据/main/force/部署/账号操作，write_quiesced、资源0。证据A/git-random-device-20261206/a1/RESULT.md。Root本次仅更新协调结果，后续Doc快照不改变Source提交。
+
+GO1最终证据 `A/fresh-qr-sign-inputs-20261206/a1/GO1-RESULT.md` 已冻结/write_quiesced/资源0。23个unserialized为effective.parser中的_lru_cache_wrapper及type各1、AttemptToken21（sign.input7/result7/fetch.prepared1/poll.prepared6）；影响对象/身份重放，不抹去已核原始帧/DTO状态/异常，也不据closed/available宣称完整对象捕获。固定attempt.py只定义状态0/17/48/53/54，49含义unknown；未扩查或改登录状态机，不从手机可能的迟到反馈追认accepted。Root已另询用户本次实际扫码阶段，尚待答复，不自动新发码。
+
+最终Doc快照：同一GIT交付者按已有授权仅提交/正常推送本文件当前协调结果，parent为923abe4；复用全部Source/检查/审查结果，不重测、不触Source或私有材料。Root此后保持Doc静止；该纯状态提交精确HEAD和远端结果以Git及私有交付记录为准，不再向Doc自报所在提交SHA。
 
 扫码候选与窄修分离：默认fresh不选MODEL_NATIVE，允许准备者只读 `git archive 0c75b51818d22c1c19686c3b5b9c4bc23dcc6236` 在本合同私有目录生成精确稳定候选，核manifest与依赖绑定后复用原有效证据；不checkout/worktree/修改当前C、不混装新修复。二维码只在实际执行开始时生成，以现有无本地Tk窗口方式保存PNG并立即交Root显示，单次自然过期不自动循环发新码。
 
@@ -216,10 +220,11 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-最近已提交Source为 **`0c75b51818d22c1c19686c3b5b9c4bc23dcc6236`**，原manifest **`29049fe9db61283d3b646aef081a907d9e177733c2d2a4ee7408d7658f2d488f`**；新扫码GO1精确冻结此版本，未用当前窄修。当前待提交候选primary_sign SHA **`834c4b7f49977071f2ee0af21f4dda56d8d9bedfb1cf080cab49c3f462aef745`**、manifest **`bd8882e0b34fe077daa0472fb0dca740b185d0869ed68fdb3bca547d28ffb917`**，唯一测试/sidecar pins见R1证据。当前分支精确HEAD以Git实际记录为准，不用Doc自报其所在提交SHA；所有权和已消费运行只按当前合同及终态。
+最近Source提交为 **`923abe469f77154d1f844e8070d97a6645b05946`**，primary_sign SHA **`834c4b7f49977071f2ee0af21f4dda56d8d9bedfb1cf080cab49c3f462aef745`**、manifest **`bd8882e0b34fe077daa0472fb0dca740b185d0869ed68fdb3bca547d28ffb917`**，唯一测试/sidecar pins见R1证据。新扫码GO1精确冻结前Source **`0c75b51818d22c1c19686c3b5b9c4bc23dcc6236`** 及其manifest29049fe9…d488f，未用新窄修；两项资格不混用。当前分支精确HEAD以Git实际记录为准，不用Doc自报其所在提交SHA；后续纯状态Doc不触发Source行为重测，所有权和已消费运行只按当前合同及终态。
 
 | Source版本 | 增量及证据边界 |
 | --- | --- |
+| 923abe4 | MODEL_NATIVE随机设备once复用真实String24/construct_device，构造成功才发布，按Source EH保留失败与释放；2定向methods及独立R1 approve，仅受控边界，不是真实OS/完整policy3资格 |
 | 0c75b51 | supplied显式模型allocator及成功guest关闭后模型存储退休；9 MODEL及独立approve，未SIGN/Main |
 | 4a7fc35 | 共享provider rawtap转发；7 MODEL，非完整Main tape |
 | 631c8bf | 合法wait的本Owner私有任务队列取消；6 MODEL及独立approve，实际Windows取消未跑 |
