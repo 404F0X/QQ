@@ -237,9 +237,26 @@ class CloseCallerResidentModel(unittest.TestCase):
         self.assertEqual(calls, ['prove_still_active'])
         self.assertFalse(row['joined'])
 
+    def test_public_drain_still_requires_pending_work_to_be_consumed(self):
+        for pending in ('queue', 'counter'):
+            with self.subTest(pending=pending):
+                service, row, values, calls, _ = fixture()
+                if pending == 'queue':
+                    head, node = row['task'] + 0x60, 0x3000
+                    values.update({head: node, head + 8: node, head + 16: 1,
+                                   node: head, node + 8: head})
+                else:
+                    values[row['task'] + 0x90] = 1
+                before = dict(values)
+                with self.assertRaisesRegex(PrimarySemanticUnavailable, 'timed out'):
+                    service._drain_secondary(row, consume=True)
+                self.assertEqual(values, before)
+                self.assertEqual(calls, [])
+                self.assertFalse(row['joined'])
+
     def test_incomplete_caller_evidence_never_becomes_resident(self):
         for missing in ('checkpoint', 'source_frame', 'destination', 'queue_links',
-                        'pending_source', 'pending_local', 'native_still_active'):
+                        'pending_local', 'native_still_active'):
             with self.subTest(missing=missing):
                 service, row, values, calls, native_exit = fixture()
                 if missing == 'checkpoint':
@@ -250,8 +267,6 @@ class CloseCallerResidentModel(unittest.TestCase):
                     row['_caller_wait_source'][0].f_locals.clear()
                 elif missing == 'queue_links':
                     values[0x1028] = 0
-                elif missing == 'pending_source':
-                    values[0x1090] = 1
                 elif missing == 'pending_local':
                     values[0x2010] = 1
                 else:

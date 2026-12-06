@@ -1983,11 +1983,17 @@ class WindowsSDKThreadService(WorkerObservations):
                             witness = row.get('_caller_wait_source')
                             take = witness[0] if witness else None
                             local = take.f_locals.get('destination') if take is not None else None
-                            if (local is not None and self._queues_empty(row['task']) and
-                                    not self._runtime.memory.load(row['task'] + 0x90, 4) and
-                                    not self._runtime.memory.load(local + 16, 8)):
-                                self._prove_resident(row)
-                                return
+                            if local is not None:
+                                empty = self._queues_empty(row['task'])
+                                pending = self._runtime.memory.load(row['task'] + 0x90, 4)
+                                local_empty = not self._runtime.memory.load(local + 16, 8)
+                                if not consume and local_empty and (not empty or pending):
+                                    self._prove_resident(row)
+                                    self._private_online_wait_observation(self._runtime, row)
+                                    return
+                                if empty and not pending and local_empty:
+                                    self._prove_resident(row)
+                                    return
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or not progress.wait(remaining):
                     raise PrimarySemanticUnavailable('caller drain timed out before original timed consumption completed')
@@ -2209,28 +2215,16 @@ class WindowsSDKThreadService(WorkerObservations):
             raise InputError('private online exit observer requires an inactive open owner')
         self._private_online_exit_observer = callback
 
-    def finish_private_online_task(self, runtime):
-        """End the dynamic reporter owned by this private Windows Owner.
-
-        The original manager singleton has process lifetime. This is a host
-        terminal obligation, after guest callbacks but before registrar unbind;
-        it is deliberately not an invented guest atexit registration.
-        """
-        self._check_owner()
-        lease = self._registrar.current_lease()
-        if (runtime is not self._runtime or self._registrar._runtime is not runtime or
-                not lease.closing or not self._closing or not self._active_owner or
-                self._execution_tid != self._owner[1] or not self._execution.locked()):
-            raise InputError('private online stop requires its bound owner closing lease')
-        rows = [row for row in self._secondary if row.get('_caller_mode1_port') is not None]
-        if not rows:
-            return
+    def _private_online_wait_observation(self, runtime, row):
+        if runtime is not self._runtime or self._registrar._runtime is not runtime:
+            raise InputError('private online wait requires its bound owner runtime')
+        rows = [item for item in self._secondary if item.get('_caller_mode1_port') is not None]
         memory, base = runtime.memory, runtime.image_base
         manager = memory.load(base + 0x677DC88, 8)
         if runtime.allocations.get(manager) != 208:
             raise InputError('private online manager is not this runtime live allocation')
         task = memory.load(manager + 0xC0, 8)
-        if runtime.allocations.get(task) != 256 or len(rows) != 1 or rows[0]['task'] != task:
+        if runtime.allocations.get(task) != 256 or len(rows) != 1 or rows[0] is not row or row['task'] != task:
             raise InputError('private online task does not match its sole owned caller row')
         row = rows[0]
         if task in getattr(runtime, 'task_exit_states', {}):
@@ -2260,15 +2254,35 @@ class WindowsSDKThreadService(WorkerObservations):
                 operation is None or operation is not getattr(runtime, 'worker_list_operations', {}).get(
                     (0xBD51D0, task + 0x60, destination)) or operation.phase != 'waiting' or
                 not operation.lock_acquired or operation.failure is not None or destination is None or
-                not self._queues_empty(task) or memory.load(task + 0x90, 4) or
                 memory.load(destination + 16, 8)):
-            raise PrimarySemanticUnavailable('private online task lacks its real empty source wait witness')
+            raise PrimarySemanticUnavailable('private online task lacks its real source wait and empty local batch')
+        self._queues_empty(task)  # Validate links/counts; Source destruction owns pending nodes.
         stop = getattr(runtime, 'worker_stop_checkpoint', None)
         if getattr(stop, '__self__', None) is not self or getattr(stop, '__func__', None) is not type(self).stop_checkpoint:
             raise InputError('private online task stop checkpoint belongs to another owner')
-        observation = self._online_task_exit_observation = dict(status='validated', manager=manager,
+        return dict(status='validated', manager=manager,
             task=task, consumer=identity[1], context=context, start=start, control=control,
             row_ordinal=next(i for i, item in enumerate(self._threads) if item is row))
+
+    def finish_private_online_task(self, runtime):
+        """End the dynamic reporter owned by this private Windows Owner.
+
+        The original manager singleton has process lifetime. This is a host
+        terminal obligation, after guest callbacks but before registrar unbind;
+        it is deliberately not an invented guest atexit registration.
+        """
+        self._check_owner()
+        lease = self._registrar.current_lease()
+        if (runtime is not self._runtime or self._registrar._runtime is not runtime or
+                not lease.closing or not self._closing or not self._active_owner or
+                self._execution_tid != self._owner[1] or not self._execution.locked()):
+            raise InputError('private online stop requires its bound owner closing lease')
+        rows = [row for row in self._secondary if row.get('_caller_mode1_port') is not None]
+        if not rows:
+            return
+        row = rows[0]
+        observation = self._online_task_exit_observation = self._private_online_wait_observation(runtime, row)
+        task, launch = observation['task'], row['_launch']
         observer = getattr(self, '_private_online_exit_observer', None)
         capture_error = None
         def observe(stage):

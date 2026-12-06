@@ -1,5 +1,5 @@
 """MODEL of the host terminal seam; native imports/join/FLS are controlled."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import ctypes
 import os
 import threading
@@ -123,6 +123,93 @@ class PrivateOnlineExitModel(unittest.TestCase):
                 service.finish_private_online_task(runtime)
             self.assertEqual(order.count('join'),1)
         finally:service._execution.release()
+
+    def pending_fixture(self, queues):
+        service,runtime,row,values,order,srw=self.fixture()
+        runtime.invoke=lambda vm,rva,indices:order.append(('destructor',rva,vm.cells.value(0)))
+        freed=[]
+        runtime._free_allocation=lambda address:freed.append(address)
+        values[_VTABLE+32]=0x1FE0  # Controlled function-object destructor target.
+        if 'vector' in queues:
+            head,node,storage=0x1060,0x8000,0x9000
+            values.update({head:node,head+8:node,head+16:1,node:head,node+8:head,
+                node+24:storage,node+32:storage+24,0x1090:1})
+        if 'function' in queues:
+            head,node,active,table=0x1028,0x8100,0x7100,0x7200
+            values.update({head:node,head+8:node,head+16:1,node:head,node+8:head,
+                node+48:active,active:table,table+32:0x1FE0})
+        service._timeout_ms=0
+        service._sync_quiescent=lambda:True
+        service._gate=threading.Event()
+        service._registrar.operation=lambda **kwargs:nullcontext()
+        checkpoint=row['_checkpoint']=threading.Event();checkpoint.set()
+        def alive(handle,pointer):
+            ctypes.cast(pointer,ctypes.POINTER(ctypes.c_uint32))[0]=259
+            return True
+        service._kernel=NS(GetExitCodeThread=alive)
+        return service,runtime,row,values,order,srw,freed
+
+    def test_pending_wait_cancel_uses_source_destructors_without_business_consumer(self):
+        for queues in (('vector',),('function',),('vector','function')):
+            with self.subTest(queues=queues):
+                service,runtime,row,values,order,srw,freed=self.pending_fixture(queues)
+                before=dict(values)
+                service._execution.release()
+                service._drain_secondary(row,consume=False)
+                self.assertEqual(values,before)  # Prepare neither consumes nor clears work.
+                self.assertEqual(order,[])
+                service._execution.acquire()
+                original=KeyboardInterrupt('MODEL original deadline cancellation')
+                try:
+                    with patch.object(task_exit,'_srw',side_effect=srw):
+                        with self.assertRaises(KeyboardInterrupt) as raised:
+                            try:raise original
+                            finally:service.finish_private_online_task(runtime)
+                    self.assertIs(raised.exception,original)
+                    self.assertEqual(runtime.task_exit_states[row['task']],'complete')
+                    self.assertTrue(row['joined'] and row['handle_closed'] and row['_launch'].retired)
+                    self.assertFalse(row['_caller_mode1_port'].pins)
+                    self.assertTrue(service._queues_empty(row['task']))
+                    self.assertLess(order.index('wake'),order.index('join'))
+                    destructors=[event for event in order if isinstance(event,tuple)]
+                    self.assertTrue(destructors)
+                    self.assertTrue(all(event[1]==0x1FE0 for event in destructors))
+                    self.assertLess(order.index('join'),order.index(destructors[0]))
+                    self.assertCountEqual(freed,
+                        ([0x9000,0x8000] if 'vector' in queues else [])+
+                        ([0x8100] if 'function' in queues else []))
+                    self.assertEqual(service._online_task_exit_observation['status'],'completed')
+                finally:service._execution.release()
+
+    def test_pending_wait_refuses_foreign_damaged_active_or_failed_rows(self):
+        for problem in ('manager','reverse','launch','queue','local_batch','witness',
+                        'callback','host_failure','launch_failure'):
+            with self.subTest(problem=problem):
+                service,runtime,row,values,order,srw,freed=self.pending_fixture(('vector',))
+                if problem=='manager':runtime.allocations[0x4000]=207
+                elif problem=='reverse':values[0x40C0]=0x1234
+                elif problem=='launch':row['_launch'].bridge=object()
+                elif problem=='queue':values[0x8008]=0
+                elif problem=='local_batch':values[0x6010]=1
+                elif problem=='witness':row['_caller_wait_source'][0].f_code=object()
+                elif problem=='callback':row['state']='running';row['_checkpoint'].clear()
+                elif problem=='host_failure':row['host_failure']='MODEL failure'
+                else:row['_launch'].failure=RuntimeError('MODEL prior launch failure')
+                before=dict(values)
+                service._execution.release()
+                with self.assertRaises((InputError,PrimarySemanticUnavailable)):
+                    service._drain_secondary(row,consume=False)
+                service._execution.acquire()
+                try:
+                    with patch.object(task_exit,'destroy_task') as destroy:
+                        with self.assertRaises((InputError,PrimarySemanticUnavailable)):
+                            service.finish_private_online_task(runtime)
+                    destroy.assert_not_called()
+                    self.assertEqual(values,before)
+                    self.assertEqual(order,[])
+                    self.assertEqual(freed,[])
+                    self.assertFalse(row['joined'] or row['_launch'].retired)
+                finally:service._execution.release()
 
     def test_foreign_or_nonquiescent_mapping_never_clears_source_flags(self):
         for problem in ('manager','reverse','launch','queue','local_batch','witness','checkpoint'):
