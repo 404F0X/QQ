@@ -88,7 +88,9 @@ class CallerPortModelTests(unittest.TestCase):
             self.assertIsNone(service._execution_tid)
             self.assertFalse(service._active_owner)
             events.append('native_acquire')
-        service._heartbeat_import = lambda runtime, name: acquire
+        def release(address):
+            self.assertTrue(service._execution.locked())
+        service._heartbeat_import = lambda runtime, name: acquire if name == 'AcquireSRWLockExclusive' else release
         service.caller_mode1_srw_acquire(service._runtime, port)
         self.assertTrue(service._execution.locked())
         self.assertEqual(service._execution_tid, tid)
@@ -479,6 +481,80 @@ class CallerPortModelTests(unittest.TestCase):
                 service._caller_mode1_context(service._runtime, port)
         finally:
             service._execution.release()
+
+
+class SecondaryAcquireDebtModel(unittest.TestCase):
+    def test_actual_secondary_resume_and_failure_cleanup_release_once(self):
+        from contextlib import nullcontext
+        import os, threading
+        from unittest.mock import patch
+        from test_primary_outer_init import Runtime
+        from qq_nt_replica.primary_host_services import GuestExitRegistrar
+        from qq_nt_replica.primary_windows_threads import _LIVE_SERVICES
+        for problem in ('resume','cleanup','cleanup_record','cleanup_release'):
+            with self.subTest(problem=problem):
+                service,values,pins=CallerPortModelTests().fixture()
+                runtime=Runtime()
+                runtime.memory=service._runtime.memory;runtime.image_base=0
+                service._runtime=runtime
+                port=service._caller_mode1_port(0x1000,0x3000)
+                tid=threading.get_native_id()
+                service._owner=(os.getpid(),tid+1)
+                service._closed=service._closing=service._active_owner=False
+                service._failure=None
+                service._execution=threading.Lock();service._execution_tid=None
+                service._close_token=object();service._secondary_direct_serial=0
+                service._gate=threading.Event();service._gate.set()
+                service._native_crt_context=nullcontext  # No physical CRT/FLS resources in this MODEL.
+                runtime.crt_startup_observations=NS()
+                domain={'owner_state':service._save_domain()}
+                service._crt_domains={tid:domain}
+                service._sync_quiescent=lambda:True
+                service._registrar=GuestExitRegistrar();service._registrar.bind(runtime)
+                service._registrar.authorize_thread(tid,service._close_token)
+                row=dict(task=port.task,context=port.control,thread_id=tid,handle=7,joined=False,
+                    handle_closed=False,source_completed=False,_kind='secondary',_checkpoint=threading.Event())
+                service._threads=service._secondary=[row]
+                first=RuntimeError('MODEL original secondary failure')
+                record_error=ValueError('MODEL cleanup recording failure')
+                releases=[]
+                def imported(actual,name):
+                    def invoke(*args):
+                        if name=='AcquireSRWLockExclusive':
+                            if problem=='resume':runtime._main_generation=-1
+                            else:service._failure=first
+                        else:
+                            releases.append(name)
+                            if problem=='cleanup_release':raise record_error
+                    return invoke
+                service._heartbeat_import=imported
+                def record(*args,**kwargs):
+                    if kwargs.get('source')=='caller.SRW.failure_cleanup' and problem=='cleanup_record':raise record_error
+                runtime.memory._record_native_write=record
+                def invoke(vm,rva,cells):
+                    self.assertEqual(rva,0x3E81800)
+                    owner=runtime._primary_secondary_postfetch_owner
+                    self.assertTrue(owner.valid())  # Actual entry, suspended context, lease, serial and row guards.
+                    try:service.caller_mode1_srw_acquire(runtime,port)
+                    except BaseException as failure:
+                        if problem!='resume':self.assertIs(failure,first)
+                        if problem in ('cleanup','cleanup_record'):
+                            self.assertFalse(service.caller_mode1_srw_release(runtime,port))
+                            self.assertNotIn('_failure_cleanup_release',row)
+                        raise
+                    self.fail('resume failure must propagate')
+                runtime.invoke=invoke
+                _LIVE_SERVICES.add(service)
+                try:
+                    with patch('qq_nt_replica.primary_module_sync._quiescent',return_value=True):
+                        with self.assertRaises(InputError if problem in ('resume','cleanup_release') else RuntimeError) as caught:
+                            service._secondary_entry(row)
+                    if problem=='cleanup_release':self.assertIs(caught.exception.__cause__,first)
+                    elif problem!='resume':self.assertIs(caught.exception,first)
+                    self.assertEqual(releases,['ReleaseSRWLockExclusive'])
+                    self.assertEqual(port.state,'release_unknown' if problem=='cleanup_release' else 'idle')
+                    self.assertEqual(len(port.pins),2)
+                finally:_LIVE_SERVICES.discard(service)
 
 
 class OnlineBatchThunkTests(unittest.TestCase):

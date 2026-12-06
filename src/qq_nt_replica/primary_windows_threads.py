@@ -745,10 +745,16 @@ class WindowsSDKThreadService(WorkerObservations):
         """Validate the original caller consumer and reverse manager link."""
         from .primary_caller_online import _VTABLE
         memory, base = self._runtime.memory, self._runtime.image_base
-        consumer = memory.load(task + 0xB8, 8)
         if (memory.load(control + 8, 8) != base + 0xBD4B00 or
-                memory.load(control + 16, 8) != task or
-                memory.load(task + 0xD8, 4) != 1 or not consumer or
+                memory.load(control + 16, 8) != task):
+            raise PrimarySemanticUnavailable('caller mode1 requires its original task/control/consumer chain')
+        return self._caller_mode1_consumer_identity(task)
+
+    def _caller_mode1_consumer_identity(self, task):
+        from .primary_caller_online import _VTABLE
+        memory, base = self._runtime.memory, self._runtime.image_base
+        consumer = memory.load(task + 0xB8, 8)
+        if (memory.load(task + 0xD8, 4) != 1 or not consumer or
                 memory.load(consumer, 8) != base + _VTABLE or
                 memory.load(consumer + 8, 8) != base + 0x1D019D0):
             raise PrimarySemanticUnavailable('caller mode1 requires its original task/control/consumer chain')
@@ -794,7 +800,11 @@ class WindowsSDKThreadService(WorkerObservations):
                 not lease.active or lease.suspended or
                 (lease.closing and not (self._closing and self._active_owner))):
             raise InputError('caller SRW requires its current serialized source execution lease')
-        if self._caller_mode1_identity(port.task, port.control) != port.identity:
+        terminal = (self.__dict__.get('_private_online_stop')
+                    if self._closing and self._active_owner and tid == self._owner[1] else None)
+        if terminal is not None:
+            self._private_online_stop_context(runtime, port, terminal, lease)
+        elif self._caller_mode1_identity(port.task, port.control) != port.identity:
             raise InputError('caller pinned consumer identity changed')
         domain = self._crt_domains.get(tid)
         if domain is None:
@@ -818,6 +828,8 @@ class WindowsSDKThreadService(WorkerObservations):
         elif secondary is not None:
             if secondary.service is not self or secondary.lease is not lease or lease.token is not self._close_token or not secondary.valid():
                 raise InputError('caller SRW requires its original secondary owner')
+        elif terminal is not None:
+            pass  # The finish-bound validator checks both nested closing leases.
         elif close is not None:
             if (not self._closing or not self._active_owner or tid != self._owner[1] or
                     not close.valid()):
@@ -842,6 +854,78 @@ class WindowsSDKThreadService(WorkerObservations):
             raise InputError('caller SRW requires an exact source execution owner')
         return tid, lease, domain
 
+    def _private_online_stop_context(self, runtime, port, record, lease):
+        """Use only the live finish/destroy/stop interval's prevalidated chain.
+
+        The tuple thread may already have freed control/start. Neither is an
+        object whose lifetime the closing SRW operation can extend.
+        """
+        finish = sys._getframe(1)
+        stop = None
+        while finish is not None and finish is not record.frame:
+            if finish.f_code is WindowsSDKThreadService.stop_checkpoint.__code__:
+                stop = finish
+            finish = finish.f_back
+        row, launch = record.row, record.launch
+        from .primary_task_exit import destroy_task
+        destroy = None if stop is None else stop.f_back
+        if (not record.active or finish is None or stop is None or
+                destroy is None or destroy.f_code is not destroy_task.__code__ or
+                destroy.f_locals.get('runtime') is not runtime or destroy.f_locals.get('pointer') != port.task or
+                stop.f_locals.get('self') is not self or stop.f_locals.get('runtime') is not runtime or
+                stop.f_locals.get('task') != port.task or stop.f_locals.get('port') is not port or
+                record.runtime is not runtime or runtime.memory is not record.memory or runtime.image_base != record.base or
+                self._registrar is not record.registrar or self._registrar._runtime is not runtime or
+                lease is not record.lease or not lease.closing or lease.token is not None or
+                self._registrar._leases.get(threading.get_native_id(), ())[-1:] != [lease] or
+                self._owner != record.owner or self._owner != (os.getpid(), threading.get_native_id()) or
+                not self._closing or not self._active_owner or
+                row is not record.frame.f_locals.get('row') or
+                not any(item is row for item in self._threads) or not any(item is row for item in self._secondary) or
+                row.get('_source_chain') != record.chain or row.get('context') != record.chain[0] or
+                row.get('task') != port.task or row.get('_caller_mode1_port') is not port or
+                row.get('_launch') is not launch or port is not record.port or
+                port.control != record.chain[2] or port.identity != record.identity or
+                self._caller_mode1_consumer_identity(port.task) != record.identity or
+                runtime.memory.load(runtime.image_base + 0x677DC88, 8) != record.identity[0] or
+                self._worker_bridge is not record.bridge or launch.bridge is not record.bridge or
+                launch.token is not record.launch_token or record.bridge._launches.get(record.launch_token) is not launch or
+                record.bridge._service_capability is not record.capability or self._bridge_capability is not record.capability or
+                launch.context != record.chain[0] or launch.thread_id != record.thread_id or
+                row.get('thread_id') != record.thread_id or launch.handle != record.handle or
+                row.get('handle') != record.handle or launch.retired or
+                getattr(runtime, 'task_exit_states', {}).get(port.task) != 'incomplete' or
+                runtime.locks.get(port.task + 0xE0, 0) or
+                getattr(runtime, '_logger_locks', {}).get(port.task + 0xE0, False) or
+                any(runtime.memory.load(port.task + off, 1) for off in (0x20, 0x55, 0x8D))):
+            raise InputError('private online stop lost its original close interval')
+        for address, size, region, offset, backing in record.regions:
+            actual, observed = runtime.memory._span(address, size)
+            if actual is not region or observed != offset or actual.data is not backing:
+                raise InputError('private online stop allocation region replaced')
+        if (runtime.allocations.get(record.identity[0]) != 208 or runtime.allocations.get(port.task) != 256 or
+                len(port.pins) != 2 or any(len(actual) != 3 or any(a is not b for a, b in zip(actual, original))
+                    for actual, original in zip(port.pins, record.pins))):
+            raise InputError('private online stop lost its allocations or native pins')
+        for pin in port.pins:
+            runtime.memory._validate_native_pin(pin[0], port)
+        close = runtime.__dict__.get('_primary_close_direct_owner')
+        if close is not record.close or close is not None and not close.valid():
+            raise InputError('private online stop close owner changed')
+        from .primary_creator_domain import _for_service, _close_lease_active, _validate_domain
+        creator = _for_service(self)
+        if creator is not record.creator:
+            raise InputError('private online stop creator changed')
+        if creator is not None:
+            outer = record.creator_lease
+            if (outer is None or getattr(creator, 'close_lease', None) is not outer or
+                    not outer.closing or outer.token is not None or outer.thread_id != threading.get_native_id() or
+                    not _close_lease_active(self)):
+                raise InputError('private online stop creator close lease changed')
+            _validate_domain(self, self._crt_domains[threading.get_native_id()])
+        elif close is None:
+            raise InputError('private online stop requires its original close owner')
+
     def caller_mode1_srw_acquire(self, runtime, port):
         tid, lease, domain = self._caller_mode1_context(runtime, port)
         if port.state not in ('idle', 'held') or port.held == tid:
@@ -853,43 +937,110 @@ class WindowsSDKThreadService(WorkerObservations):
             raise InputError('caller acquire lost its actual secondary owner')
         domain['main_generation'] = runtime._main_generation
         function = self._heartbeat_import(runtime, 'AcquireSRWLockExclusive')
+        release = self._heartbeat_import(runtime, 'ReleaseSRWLockExclusive')
         saved, active = self._save_domain(), self._active_owner
         domain['state'] = saved
         self._restore_domain(domain['owner_state'])
         acquired = False
+        duty = SimpleNamespace(runtime=runtime, memory=runtime.memory, port=port,
+            pins=tuple(tuple(pin) for pin in port.pins), tid=tid, state='pending',
+            release=release)
+        primary = None
+        native_error = None
         try:
-            with lease.suspend():
-                self._active_owner, self._execution_tid = False, None
-                self._execution.release()
-                try:
-                    function(ctypes.addressof(port.pins[0][2]))
-                    acquired = True
-                except BaseException as failure:
-                    port.state = 'acquire_unknown'
+            try:
+                with lease.suspend():
+                    try:
+                        self._active_owner, self._execution_tid = False, None
+                        self._execution.release()
+                        try:
+                            function(ctypes.addressof(duty.pins[0][2]))
+                            acquired = True
+                            duty.state = 'held'
+                            port._srw_obligation = duty
+                            port.held, port.state = tid, 'held'
+                        except BaseException as failure:
+                            native_error = failure
+                            duty.state = port.state = 'acquire_unknown'
+                            port.failures.append(failure)
+                            raise
+                        finally:
+                            try:
+                                self._execution.acquire()
+                                self._active_owner, self._execution_tid = active, tid
+                            except BaseException as restoration:
+                                if native_error is None:
+                                    raise
+                                port.failures.append(restoration)
+                                native_error.add_note('caller acquire execution restore failed: ' + type(restoration).__name__)
+                    except BaseException as failure:
+                        # Capture the body error before lease.suspend's finally
+                        # can fail while restoring its original lease stack.
+                        primary = failure
+                        raise
+            except BaseException as failure:
+                if primary is None:
+                    primary = failure
+                elif failure is not primary:
                     port.failures.append(failure)
-                    raise
-                finally:
-                    self._execution.acquire()
-                    self._active_owner, self._execution_tid = active, tid
-        finally:
-            if acquired:
-                # Retain ownership even if later restoration/validation fails.
-                port.held, port.state = tid, 'held'
-            domain['owner_state'] = self._save_domain()
-            self._restore_retained_domain(saved, tid)
-        if acquired and getattr(self, '_failure', None) is not None and owner is not None:
-            from .primary_sign_lifecycle import _resume_failure_cleanup
-            _resume_failure_cleanup(self, row, domain, 'acquire', port)
-        try:
+                    primary.add_note('caller acquire lease restore failed: ' + type(failure).__name__)
+                    raise primary
+                raise
+            finally:
+                try:
+                    domain['owner_state'] = self._save_domain()
+                    self._restore_retained_domain(saved, tid)
+                except BaseException as restoration:
+                    if primary is None:
+                        raise
+                    port.failures.append(restoration)
+                    primary.add_note('caller acquire restoration failed: ' + type(restoration).__name__)
+            if acquired and getattr(self, '_failure', None) is not None and owner is not None:
+                from .primary_sign_lifecycle import _resume_failure_cleanup
+                _resume_failure_cleanup(self, row, domain, 'acquire', port)
             if notification is not None:
                 notification._resume_caller_acquire(self, port, domain)
             if owner is not None:
                 owner._resume(self, row, domain, None)
             self._caller_mode1_context(runtime, port)
-            runtime.memory._record_native_write(port.pins[0][0], port, source='caller.SRW.acquire')
+            runtime.memory._record_native_write(duty.pins[0][0], port, source='caller.SRW.acquire')
         except BaseException as failure:
             port.failures.append(failure)
+            if acquired and duty.state == 'held':
+                try:
+                    self._caller_mode1_release_native(runtime, port, duty, source='caller.SRW.acquire_cleanup')
+                except BaseException as secondary:
+                    duty.failure = secondary
+                    failure.add_note('caller acquire SRW cleanup failed: ' + type(secondary).__name__)
             raise
+
+    def _caller_mode1_release_native(self, runtime, port, duty=None, *, source):
+        """Discharge one native return's obligation, independent of business context.
+
+        Mark returned release before write recording: recording cannot create a
+        second native release, and an unknown release must never be retried.
+        """
+        if duty is None:
+            duty = getattr(port, '_srw_obligation', None)
+            if duty is None or duty.state == 'released':
+                duty = SimpleNamespace(runtime=runtime, memory=runtime.memory, port=port,
+                    pins=tuple(tuple(pin) for pin in port.pins), tid=threading.get_native_id(), state='held',
+                    release=self._heartbeat_import(runtime, 'ReleaseSRWLockExclusive'))
+                port._srw_obligation = duty
+        if (duty.runtime is not runtime or duty.port is not port or duty.state != 'held' or
+                duty.tid != threading.get_native_id()):
+            raise InputError('caller SRW native release lost its one returned acquire')
+        try:
+            duty.release(ctypes.addressof(duty.pins[0][2]))
+        except BaseException as failure:
+            duty.state = port.state = 'release_unknown'
+            port.failures.append(failure)
+            raise
+        duty.state = 'released'
+        port.held, port.state = None, 'idle'
+        if source is not None:
+            duty.memory._record_native_write(duty.pins[0][0], port, source=source)
+        return duty
 
     def caller_mode1_srw_release(self, runtime, port):
         owner = runtime.__dict__.get('_primary_secondary_postfetch_owner')
@@ -909,14 +1060,7 @@ class WindowsSDKThreadService(WorkerObservations):
         tid, lease, domain = self._caller_mode1_context(runtime, port)
         if port.state != 'held' or port.held != tid:
             raise InputError('caller SRW release requires its actual native holder')
-        try:
-            self._heartbeat_import(runtime, 'ReleaseSRWLockExclusive')(ctypes.addressof(port.pins[0][2]))
-        except BaseException as failure:
-            port.state = 'release_unknown'
-            port.failures.append(failure)
-            raise
-        port.held, port.state = None, 'idle'
-        runtime.memory._record_native_write(port.pins[0][0], port, source='caller.SRW.release')
+        self._caller_mode1_release_native(runtime, port, source='caller.SRW.release')
 
     def _caller_mode1_wait_source(self, runtime, port, milliseconds):
         from .primary_worker_entry import take_vector_batch
@@ -2283,6 +2427,23 @@ class WindowsSDKThreadService(WorkerObservations):
         row = rows[0]
         observation = self._online_task_exit_observation = self._private_online_wait_observation(runtime, row)
         task, launch = observation['task'], row['_launch']
+        if self.__dict__.get('_private_online_stop') is not None:
+            raise InputError('private online close interval cannot be reused')
+        from .primary_creator_domain import _for_service
+        creator = _for_service(self)
+        memory, port = runtime.memory, row['_caller_mode1_port']
+        regions = []
+        for address, size in ((observation['manager'], 208), (task, 256), (observation['consumer'], 24)):
+            region, offset = memory._span(address, size)
+            regions.append((address, size, region, offset, region.data))
+        terminal = self._private_online_stop = SimpleNamespace(active=True, frame=sys._getframe(),
+            runtime=runtime, memory=memory, base=runtime.image_base, registrar=self._registrar, lease=lease, owner=self._owner,
+            row=row, launch=launch, chain=row['_source_chain'], port=port, identity=port.identity,
+            bridge=self._worker_bridge, capability=self._bridge_capability, launch_token=launch.token,
+            thread_id=row['thread_id'], handle=row['handle'], regions=regions,
+            pins=tuple(tuple(pin) for pin in port.pins),
+            close=runtime.__dict__.get('_primary_close_direct_owner'), creator=creator,
+            creator_lease=None if creator is None else getattr(creator, 'close_lease', None))
         observer = getattr(self, '_private_online_exit_observer', None)
         capture_error = None
         def observe(stage):
@@ -2319,6 +2480,8 @@ class WindowsSDKThreadService(WorkerObservations):
             raise
         finally:
             self._private_online_exit_observer = None
+            terminal.active = False
+            terminal.frame = None
         observation.update(status='completed', joined=row['joined'], handle_closed=row['handle_closed'],
             source_completed=row['source_completed'], launch_retired=launch.retired)
         try:

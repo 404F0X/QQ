@@ -535,22 +535,24 @@ def _resume_failure_cleanup(service, row, domain, operation, port):
         witness = service._caller_mode1_wait_source(runtime, port, frame.f_locals.get('milliseconds'))
         if witness != row.get('_caller_wait_source') or witness != frame.f_locals.get('wait_source'):
             raise InputError('failure cleanup lost its original Source wait frames')
+    # Publish Source's compensating-finally receipt even when write recording
+    # fails after a returned release. Acquire uses this same native obligation.
     try:
-        service._heartbeat_import(runtime, 'ReleaseSRWLockExclusive')(ctypes.addressof(port.pins[0][2]))
+        duty = service._caller_mode1_release_native(runtime, port, source=None)
+        row['_failure_cleanup_release'] = (port, owner, owner.source, get_native_id(), operation, failure)
+        if operation == 'sleep':
+            source_wait = witness[0].f_locals
+            runtime.memory.store(source_wait['owner'] + 8, 0, 1, source='caller.SleepCV.failure_cleanup_owner')
+            source_wait['state'].lock_acquired = False
+        duty.memory._record_native_write(duty.pins[0][0], port, source='caller.SRW.failure_cleanup')
     except BaseException as secondary:
-        port.state = 'release_unknown'
-        port.failures.append(secondary)
+        duty = getattr(port, '_srw_obligation', None)
+        if duty is not None and duty.state == 'released':
+            row['_failure_cleanup_release'] = (port, owner, owner.source, get_native_id(), operation, failure)
         row['_failure_cleanup_secondary'] = secondary
         failure.add_note('native SRW failure cleanup failed: ' + type(secondary).__name__)
         raise failure from secondary
-    port.held, port.state = None, 'idle'
-    if operation == 'sleep':
-        source_wait = witness[0].f_locals
-        runtime.memory.store(source_wait['owner'] + 8, 0, 1, source='caller.SleepCV.failure_cleanup_owner')
-        source_wait['state'].lock_acquired = False
-    runtime.memory._record_native_write(port.pins[0][0], port, source='caller.SRW.failure_cleanup')
     # The retained original Source frame may execute its one compensating finally.
-    row['_failure_cleanup_release'] = (port, owner, owner.source, get_native_id(), operation, failure)
     raise failure
 
 

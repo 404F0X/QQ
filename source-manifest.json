@@ -2436,7 +2436,7 @@
     {
       "path": "src/qq_nt_replica/primary_sign_lifecycle.py",
       "source_sha256": "c2f03038ba010c6b951fa09720f862a09d47ebcff412c1973bfd41c133b2123d",
-      "sha256": "8212fb8112f3886932e9d21d2f919f24829b09044ce4b44b40336804c845191a",
+      "sha256": "d2317c85637ba955dab006a109e3f13f8c22de7c57fd7b23f334fbdbafbda937",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "ec6389ee78da250bea9002b749f837f2f72a19c4c7a87c4ea26be06307b5572d",
+      "sha256": "851f2f5fd620c0e9ea132a0bf93ae62f2e7c757c7bd9e9fc3f420b4e8b96499a",
       "classification": "project_source"
     },
     {
