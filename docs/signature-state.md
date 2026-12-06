@@ -1,6 +1,6 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE；用户反馈本轮把其QQ踢下线，当前仅离线推进。** 最新Source已提交/推送631c8bf646a7dea2ace2291061eaf6451aee6588。a2在前置462a87a上自然0退出并真实完成各层Source关闭。一次真实mode4/policy2的Main71→75→五块→编码96B已离线全匹配，五组M16亦与原x64指令模拟全等；不扩大为71B前端、完整Main或全服务通过。最新提交补非空私有task队列在合法wait处的取消关闭，6项定向MODEL及独立delta审查通过，实际Windows取消未跑。**无扫码入口仍执行已有票据的InfoSync会话重注册，可能挤掉同账号客户端；停止后续自动登录/注册/SDK网络试验，不自动恢复或重启用户QQ/OneBot。** 所有旧GO均已消费；下一次涉及共享账号会话的操作须先明确影响并取得对应授权。
+更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE；当前仅离线推进。** 已推送Source基线4a7fc35；supplied纯模型allocator的构造/关闭候选9项MODEL及独立delta审查通过，准备精确六路径提交，尚未运行SIGN/Main。实际a2在462a87a正常关闭，且其一次mode4/policy2的71→96B全部重算及五组原x64 M16对照全等；71B前端/完整Main/全服务仍未证。**本任务曾在新TCP复用票据重注册，可能导致用户QQ下线；已停止所有账号登录/注册/SDK网络试验，不自动恢复或重启用户QQ/OneBot。** 旧GO已消费，未来共享账号操作须先说明影响并取得对应授权。
 
 当前Goal：固定52230下，完成自有会话连续SIGN、合法材料更新及Source正常关闭，并补齐目标分支的输入/计算/Token契约。实跑继续direct语义实现＋VM运行时＋Windows宿主适配；先静态与已有采集，动态仅回答具体现场未知。a3材料闭环及有效检查复用，算法完整性不由日志或回包0替代。需要新扫码且用户不在时暂停Goal。
 
@@ -33,7 +33,11 @@
 | OFFLINE-WINDOWS-SIGN-BOUNDARY-20261206/a1 | GPT-6.1 Sol，`/root/offline_public_sign_entry`，accepted/只读结束/资源0 | 独立分支无注册/TCP/Qimei工厂，普通/增强SDK需显式sender，ClientConfiguration特殊sender当前抛unavailable；不能封闭Windows提供程序内部所有副作用。close开SDKgate会执行collector，QQProtect/Seconfig受禁分支可能失败，不能称正常退出已保证。storage_root下profile.dat2/checkpoint仍可写，三false不重定向OS路径。确认rawtap公共契约在新delegate丢失、最小单点转发可修；未执行任何Native/账号操作 |
 | MODEL-PUBLIC-ENTRY-CHOICE-20261206/a1 | GPT-6.1 Sol，`/root/offline_public_sign_entry`，accepted/只读结束/资源0 | Core public sign确会发行真实direct owner，但单独registrar.close在singleton-destroy缺installed scope，close_call又正确要求WindowsSigner实际关闭栈，不能靠dispose代guest析构。推荐窄修supplied wrapper：显式typed synthetic FileSelectorMaterial在bind后/statics前装模型allocator；通用setup不前移；guest回调成功/inactive后按精确ModelIssuer走既有dispose，NativeIssuer原retire不变，失败继续留债。Main输入闭包仍未完成，不保证下一次全Main |
 | WINDOWS-RAW-TAP-PASS-20261206/a1 | GPT-6.1 Sol，`/root/close_debt_notes_resume`，accepted/write_quiesced/资源0 | 共享setup仅一行向新delegate传owner现有_tap，Host129仍只借delegate。7项相关MODEL有效通过（旧factory fixture补construction_cleanup=None后只重跑受影响1项），真实Core.observe typed/business事件到callback、两observer独立seq1、借入/关闭顺序验证；2compile/限定diff通过。Source setup5f100c89…6048c，manifestd2fd787f…157fa，其余/Native未改。证据A/windows-raw-tap-pass-20261206/a1/RESULT.md；不代表完整tape/Main通过 |
-| GIT-WINDOWS-RAW-TAP-20261206/a1 | 预留`/root/git_refresh_followup`，pending/精确五路径 | 仅setup模块、test_windows_business_provider_setup.py、manifest/sidecar、Doc提交推送既有签名分支。复用7 MODEL/2compile/限定diff及逐检查输入绑定，不重跑；Source quiesced、提交窗口Root暂停Doc写入，不纳入私有证据 |
+| GIT-WINDOWS-RAW-TAP-20261206/a1 | GPT-6.1 Sol，`/root/git_refresh_followup`，accepted/write_quiesced/资源0 | 精确五路径提交/推送4a7fc35，本地与ls-remote一致，最后工作区/index干净；6相关输入hash、单manifest setup项/sidecar/CRLF-aware通过，复用7 MODEL/2compile不重跑，无main/force/私有数据。后续Root状态更新不自动追加提交 |
+| SUPPLIED-MODEL-ALLOCATOR-LIFECYCLE-20261206/a1 | GPT-6.1 Sol，`/root/main71_input_readiness`，accepted/write_quiesced/9 MODEL通过 | 五候选路径：windows_signer、close_scope、新test_primary_supplied_model_allocator、manifest/sidecar。显式同namespace synthetic材料在bind后/statics前装现有模型allocator，成功guest回调/所有scope退出后精确ModelIssuer走dispose，原Native retire/通用setup不变。7项真实public supplied构造/Source分配及free/关闭/失败留债＋2 scope/Native stand-in回归、3compile/限定diff/manifest验证通过，Source028fe450…2c9af，manifest29049fe9…d488f。报告A/supplied-model-allocator-lifecycle-20261206/a1/RESULT.md；未sign/Main，无第三次blind run，OS资源0 |
+| SUPPLIED-MODEL-ALLOCATOR-REVIEW-20261206/a1 | GPT-6.1 Sol，`/root/model_allocator_delta_review`，approve/资源0 | 独立核精确同namespace/synthetic验证在claim前、bind后/statics前安装、guest失败留债及scope退出后才dispose、其余Native retire不变，无阻断项。5候选/7协议/4日志hash与manifest29049fe9…d488f匹配，复用9 MODEL及compile/diff，不重跑/无Native，不扩大为Main验收 |
+| GIT-SUPPLIED-MODEL-ALLOCATOR-20261206/a1 | GPT-6.1 Sol，`/root/git_refresh_followup`预留，pending/六路径冻结待提交推送 | 已有仓库维护授权，目标仅codex/signature-material-b-20261120，基线4a7fc35。只提交上述五候选＋本Doc，精确核候选hash/manifest和状态，复用9 MODEL/approve；不改main/不强推/不纳私有证据、不重跑测试或Native。提交前后核HEAD/索引/工作区，推送后ls-remote；异常先查实际状态，不盲重试 |
+| PUBLIC-MODEL-MAIN-READINESS-20261206/a1 | GPT-6.1 Sol，`/root/offline_public_sign_entry`预留，pending/只读有限方案 | 复用已知公共入口与71B producer结论，判明修复allocator后一次实际public sign还缺的必要显式环境输入及是否有合法已有fixture。给出可执行且两次无进展停止的最小计划，不运行/不写代码/不再次泛查入口，不以合成输入冒真实a2输入 |
 | SIGN-TOKEN-CONTRACT-20261206/a1 | GPT-6.1 Sol，`/root/sign_token_contract_offline`，accepted/只读结束/资源0 | 未发现当前消费链丢字段或误代Token：sign_result三字段与field24实际顺序一致，caller_context为恰好三bytes tuple、空省略，四secure命令内部token与外部protocolTokenHex不同。候选已精确定位到本机sign-proxy.win-x64.node的两组args解析/调用，不是已确认的52230入口；已有wrapper的UTF8→hex不能当固定Source契约。不新增参数/兜底，无Native或账号网络 |
 | PROTOCOL-HEX-ADDON-BOUNDARY-20261206/a1 | GPT-6.1 Sol，`/root/sign_token_contract_offline`，accepted/BOUND_UNKNOWN/资源0 | addon SHA e42cba16…8cc03已核；C5180解析字段→结构+60/+68/+70，A15E0调用者在A1957传指针/长给4E540，后续按64拆分并经1680A0/本地缓冲消费；不是只有字段名。另一97E80调用者搬运到异步状态。本层未证明代理或核心SIGN身份，更无52230映射；最小止点为4E540/1680A0/C6220，不新增核心参数或误称纯代理字段。纯静态、未加载addon |
 | PRIVATE-EXIT-CANCEL-CONTRACT-20261206/a1 | GPT-6.1 Sol，`/root/close_debt_notes_resume`，accepted/只读结束/资源0 | 确认空task队列是宿主prepare与新helper额外前提，固定BD5FA0在stop/join后清vector/function队列；真实wait/局部批为空仍有状态依据。已有transport/completion失败继续留引用，不得无条件退休。预先worker failure与正在callback不在安全取消正例内，不能一起删guard；当前仍缺非空私有队列的合法取消关闭 |
@@ -90,6 +94,14 @@ a1失败现场已用于修复：当时row4 secondary/caller_mode1_waiting仍有t
 - 原文原字节归档：[HISTORICAL 状态全文](G:/Hackergame/.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/archive/state-before-consolidation-20261204/HISTORICAL-signature-state-before-consolidation-20261204.md)。其中旧 ACTIVE、pending、NOT_RUN、GO 只属于当时，不是当前待办或授权。
 
 证据层严格区分：implemented 是代码存在；MODEL 是绑定输入下的受控检查；Own-real 是本方实际运行及真实回包；Native参考是原生程序观察。PASS 仅覆盖原报告绑定的输入、分支和环境。进程退出不等于 Source 正常 close，字段非空不等于有效材料，初次发包 SIGN 不等于消费新安装材料。
+
+### supplied纯模型构造入口（9项MODEL及delta审查通过）
+
+`open_supplied_signer` 新增可选关键字 `model_allocator_material=None`。纯模型调用须从与 signer 相同的 core namespace 构造精确 `FileSelectorMaterial`，来源严格为 `synthetic-test-input`；来源身份、字节/指针与hash仍使用原验证，跨namespace对象或捕获材料不能替代它。默认None保留原行为，不自动补合成材料。
+
+模型allocator在真实registrar绑定后、notification statics前安装；通用construction_setup仍在statics后。正常close先执行原guest析构，退出作用域后再按精确ModelAllocatorIssuer释放模型存储，其他issuer仍走原retire。guest析构失败保留原异常、引用及存储债，不以dispose代替Source关闭。
+
+本候选仅证公共构造、实际模型分配/释放与成功及失败关闭分支；未运行sign_result/Main。模型合成输入不代表真实a2调用的缺失熵值，也不证明完整算法等价。调用方仍须显式提供完整SigningEnvironment和其他既有依赖。
 
 ### 公共Own UID入口（无本地窗口＋独立显示的Own主链已实测）
 
@@ -158,7 +170,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-当前Source为已提交/推送的631c8bf，manifest46989d82659b1d355542c171333eefbb70a14113dc3ef63f65b736616a546a45；新增取消分支只具MODEL/独立delta审查。a2实际运行与数学离线检查绑定前置462a87a，数学文件未被最新线程模块改动影响。下面列出的1a41018、9584a5b等是前置历史版本，不是当前候选或下一轮运行许可。
+当前已提交Source为4a7fc35，manifestd2fd787f90e235e75d3cfdfbbc24e054acf3625a4f49c130ccc35875674157fa；取消及rawtap分支分别只有相应MODEL/审查证据。当前supplied模型allocator的后续WIP以开头所有权为准。a2实际运行与数学离线检查绑定前置462a87a，相关数学文件未被线程/观察器接线变更影响。下面列出的1a41018、9584a5b等是前置历史版本，不是当前候选或下一轮运行许可。
 
 公共UID候选更新97文件闭包中的Normal/Fresh两项及manifest/sidecar，固定Native source_sha256和其它算法输入不变；前置生产基线为**`1a41018c596bbe7055c95e327004b78409f663aa`**；新诊断及测试由2c2666d加入、**`9bf453fd2480f5cbec645fdb3d75a443cb4d96f2`** 接回已有strict policy3完成域，UID诊断由6895250加入，最新有效a4运行HEAD为9584a5b；公共新候选精确SHA/检查见文末PUBLIC段。新代码保存在Git，不改冻结L/登录算法/Cold12编码/Main数学；这次公共Fresh只接显式UID配置与队列观测；新增L依赖精确绑定。1a41018只在167f3b4上增加receiver失败两bool note及manifest。167f3b4修复operation creator上下文，6MODEL及独立审查通过，后续未再现旧TLS/D78错误；关闭与AV仍未解决。签名分支`codex/signature-material-b-20261120`、main未改。更早7c2b895交付同accepted连接/core组合，b9b0ad8接活跃transport/reply key/capture receipt，3908838取消逐push白名单，4026ef8提高登录SIGN cap45→120，9e7f4e2补阶段/栈取证。SDK480/global600/parent720绝对预算保持。最新业务断点是原SDK批完成后自然剩余1项及Source正常关闭，公共新入口待新扫码实测，不是旧-10003或历史a5 proof停滞；独立运行不冒充原resident后半段或完整服务验收。
 

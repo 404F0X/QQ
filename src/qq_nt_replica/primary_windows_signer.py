@@ -38,7 +38,8 @@ _RETAINED_SUPPLIED_OWNERS = []
 
 
 def open_supplied_signer(environment, *, registrar, profile, initial_stack, addresses, image_base,
-                         provider_material=None, primary_backend='direct', construction_setup=None):
+                         provider_material=None, primary_backend='direct', construction_setup=None,
+                         model_allocator_material=None):
     if (type(environment) is not SigningEnvironment or type(registrar) is not GuestExitRegistrar or
             environment.exit_registration is not registrar or type(profile) is not CallerProfile):
         raise InputError('SUPPLIED_SIGNER_INPUT_IDENTITY')
@@ -48,6 +49,12 @@ def open_supplied_signer(environment, *, registrar, profile, initial_stack, addr
         raise InputError('SUPPLIED_SIGNER_PROFILE')
     if construction_setup is not None and not callable(construction_setup):
         raise InputError('SUPPLIED_SIGNER_CONSTRUCTION_SETUP')
+    if model_allocator_material is not None:
+        from .primary_notification_files import FileSelectorMaterial
+        if (type(model_allocator_material) is not FileSelectorMaterial or
+                model_allocator_material.source_kind != 'synthetic-test-input'):
+            raise InputError('SUPPLIED_SIGNER_MODEL_ALLOCATOR_MATERIAL')
+        FileSelectorMaterial.__post_init__(model_allocator_material)
     owner = object.__new__(WindowsSigner)
     owner._initialize(None, profile.host_profile_string, initial_stack)
     registrar.take_fresh(owner)
@@ -58,6 +65,10 @@ def open_supplied_signer(environment, *, registrar, profile, initial_stack, addr
             image_base=image_base, profile=profile, provider_material=provider_material,
             primary_backend=primary_backend)
         registrar.bind(owner._signer.runtime)
+        if model_allocator_material is not None:
+            from .primary_custom_allocator import install_model_allocator
+            install_model_allocator(owner._signer.runtime, model_allocator_material,
+                                    supplier=owner._signer.addresses.allocation)
         owner._initialize_notification_statics()
         if construction_setup is not None:
             construction_setup(owner)
@@ -831,7 +842,11 @@ class WindowsSigner:
                     retire_stdio_options(self)
                     from .primary_login_model_attach import retire_terminal
                     retire_terminal(self)
-                    issuer.retire()
+                    from .primary_custom_allocator import ModelAllocatorIssuer, dispose_model_allocator
+                    if type(issuer) is ModelAllocatorIssuer:
+                        dispose_model_allocator(self._signer.runtime)
+                    else:
+                        issuer.retire()
                 except BaseException as error:
                     errors.append(error)
                     self._cleanup_outcomes.append(dict(_error_summary(error),stage='allocator_storage',status='failed'))
