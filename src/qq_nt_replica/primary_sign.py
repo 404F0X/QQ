@@ -1119,9 +1119,39 @@ class PrimaryRuntime:
             from .primary_worker_consumer import _invoke
             def source_callback_3591F77():
                 address = _invoke(self, 0xB75000, 1)
-                # CD18 has not been source-closed. The allocated byte remains unknown;
-                # source3592018 publication occurs only after that constructor returns.
-                raise PrimarySemanticUnavailable('sourceCD18 random-device constructor unavailable after B75000(1)')
+                frame = None
+                try:
+                    from .primary_logger import _String
+                    from .primary_worker_response import _frame
+                    frame, _ = _frame(self, 24, 'native private temporary')
+                    token = _String.construct(self, b'/dev/urandom')
+                    token.write_to(frame)
+                    try:
+                        _invoke(self, 0x7602D0, address, frame)
+                    except BaseException as failure:
+                        try:
+                            token.destroy()
+                        except BaseException as cleanup:
+                            raise BaseExceptionGroup('random device construction and token cleanup failed',
+                                                     [failure, cleanup]) from None
+                        raise
+                    token.destroy()
+                except BaseException as failure:
+                    # 3591FCD releases the allocation if CD18 does not return.
+                    try:
+                        _invoke(self, 0xB75029, address)
+                    except BaseException as cleanup:
+                        raise BaseExceptionGroup('random device construction and allocation cleanup failed',
+                                                 [failure, cleanup]) from None
+                    raise
+                finally:
+                    if frame is not None:
+                        self.memory.unmap(frame)
+                previous = self.memory.load(slot, 8)
+                self.memory.store(slot, address, 8, source='359201D.random_device_publish')
+                if previous:
+                    _invoke(self, 0x28F0, previous)
+                    _invoke(self, 0xB75029, previous)
             source_once(self, once, source_callback_3591F77)
             return self.memory.load(slot, 8)
         if self.memory.load(once, 8) != _MASK64:

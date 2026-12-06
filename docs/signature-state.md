@@ -1,12 +1,32 @@
 # 签名工程：唯一当前状态
 
-更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE；当前仅离线推进。** 最近Source为0c75b51，此后仅有状态Doc提交（精确HEAD以Git为准）。新增独立算法证据：原x64默认分类7项、secure非空解析边界12项全等；固定VM下71B六段装配2向量及真实PRNG刷新前缀5向量全等，均获相应只读审查approve。a2实际71→96B重算及五组原x64 M16全等，并正常Source关闭。Host初态/V16等producer、全输入分支与完整服务仍未证。**本任务曾复用票据重注册，可能导致用户QQ下线；已停止所有账号登录/注册/SDK网络实验，不自动恢复或重启用户QQ/OneBot。** 旧GO已消费，未来共享账号操作须先说明影响并取得对应授权。
+更新：2026-12-06。**Goal ACTIVE，整体NOT_COMPLETE；新扫码GO1已终态，未到SDK，不自动重发。** 用户已重新授权联网并偏好新扫码；本次登录查询48(0x30)×5→49(0x31)/UNKNOWN_STATUS后AUTH_ONLINE_REQUIRED，无PHONE_CONFIRMED/accepted，不能称过期或签名失败。最近已提交Source为0c75b51；当前MODEL_NATIVE随机设备构造窄修已完成，2定向methods（含四冷/失败subcases与暖态）通过、独立R1 approve，待Git维护。有限数学证据已有分类7项、secure解析12项、71B装配2向量、PRNG前缀5向量、V16组件3向量、时钟27项，冷PRNG初值0已静态定位；policy3前24B私有分段3向量通过而非整体assemble执行。a2实际71→96及五组原x64 M16全等/正常Source关闭复用。真实71B producer整链、全输入/命令/通知/Token及完整服务仍未证。**此前复用票据重注册可能挤掉QQ；本次为新扫码，无旧登录票据导入，不重启或操控用户QQ/OneBot。** 所有旧GO已消费。
 
 当前Goal：固定52230下，完成自有会话连续SIGN、合法材料更新及Source正常关闭，并补齐目标分支的输入/计算/Token契约。实跑继续direct语义实现＋VM运行时＋Windows宿主适配；先静态与已有采集，动态仅回答具体现场未知。a3材料闭环及有效检查复用，算法完整性不由日志或回包0替代。需要新扫码且用户不在时暂停Goal。
 
 当前使用本文件作为唯一手工状态源（不用旧wf.py，不宣称自动门禁）。Root只维护协调状态；Source/测试由明确所有权叶子执行。
 
-恢复已完成：此前三个6.1 Sol执行者的503沿原合同重试，未替换模型；后续实现、检查和a2结果已按下表收集。当前无待恢复的Native进程或未消费GO，继续离线合同；旧中断本身不再作为待办。
+2026-12-06授权更新：用户明确允许继续联网，并希望重新扫码；本轮采用新扫码会话，不以旧登录票据自动注册。Root已说明可能影响现有QQ在线状态。先完成入口与实际71B producer采集准备，再登记一次有限联网执行；不重启或操控用户QQ/OneBot，旧GO仍不可复用。此前网络停止是当时状态，不撤销已保存的下线风险与历史失败。
+
+新合同 `FRESH-QR-SIGN-INPUTS-20261206/a1`：GPT-6.1 Sol / workflow_implement，`/root/own_fresh_qr_prepare`执行准备；仅拥有 `A/fresh-qr-sign-inputs-20261206/a1/` 私有准备脚本及证据。不改Source、Doc、Git或既有证据；先只读核对现公共fresh QR入口、身份/profile、无旧登录票据导入和缺失producer观测点，准备新会话及一次有界SDK/SIGN/正常关闭，优先取得实际71B前端重算所缺输入。准备阶段不得开始登录/注册/SDK/Qimei网络，不启动QQ/OneBot；Source观测若需改动先回报精确范围。Root核对具体调用/输入/资源与采集闭包后，依本次用户授权另登记执行范围，不重复索要同项许可。
+
+新合同 `RANDOM-DEVICE-CONSTRUCT-20261206/a1`：`/root/sign_command_branch_audit`已冻结/write_quiesced，仅改 `primary_sign.py` 的MODEL_NATIVE随机设备once构造，复用原CD18→7602D0固定token校验、不采熵正常路径；唯一测试文件 `tests/test_primary_module_sync.py` 及manifest该Source项/sidecar，私有证据 `A/random-device-construct-20261206/a1/`。保留失败前不发布、正常构造后发布及once冷暖/异常语义；原EH构造失败释放新1B，原source_once异常flag=1/no retry不改。不改Windows熵提供、不加随机/time兜底、不改Owner guard。首轮9个test methods报5 errors（包括4个subcase），此前“其余4pass”计数推导已撤回，均不能冒callback资格；唯一修正后第二轮120秒超时且partial stdout未保存，行为尚未验证。已停止换夹具/重跑，本任务Python无残留。该WIP不用于联网，新扫码另用冻结0c75。
+
+独立审查预留 `RANDOM-DEVICE-DELTA-REVIEW-20261206/a1`：`/root/main71_assembly_delta_review`只读核冻结callback/唯一测试/manifest及原PE/EH契约，重点构造/临时String/发布/异常释放和Source once语义；只分析现有测试前置失败/超时的可定位原因，不重跑、不改文件。不得因静态无缺陷把未获动态结果改写成通过；建议最小必要下一步，不再搭通用夹具。Raw只用白名单摘要。
+
+审查返工R1（非新算法方向）：已静态定位第二轮夹具 `WindowsDeviceFileObservations.return_value` 的无spec MagicMock会无限生成 `.fallback` 链；不能因缺partial stdout声称这就是实际120s停点。允许原实现者仅在唯一测试文件给该mock的fallback显式终点None，保持真实factory/service/allocator/grant/guard，Source/manifest不动。只补一次受影响检查，实时保存stdout及超时partial/栈；再有新前置问题则如实停下，不搭新框架。原两轮结果保留，测试pin变更使旧test审查待补，Source pin仍有效。
+
+GO1已消费且终态：监督会话97471、child42104自然exit1、199.395秒，termination_requested=false、reaped/原Popen句柄关闭、PID42104/42280复查0。capture `T/20261206-131609-cabebrkr/` QR原图及735px副本已展示；已告知用户终态后不要再扫。原登录查询状态48×5→49/UNKNOWN_STATUS，AUTH_ONLINE_REQUIRED，无cause/context，无PHONE_CONFIRMED/registration.accepted。七次登录组件sign.input/result成对、无SIGN抛错事件，不等于52230 SDK资格。SDK profile未启用，无71producer现场。capture closed/available=true、86events/保存失败0，但23个unserialized项覆盖仍须限定；引用blob长度/hash已核。手机确认迟到也不追认accepted，不自动重发或复用GO1。
+
+RANDOM-DEVICE-CONSTRUCT/a1 R1最终：唯一测试追加fallback=None，Source834c4b7f…ef745、manifestbd8882e0…fb917及sidecar619fc7bf…d612f未变，test改为f2a81ed8…2efa5。一次受影响检查2 methods/0.486秒/OK/exit0，含正常/allocate/construct/destroy四subcases及暖态不重构；child24584已退出/复查0。证据 `A/random-device-construct-20261206/a1/RESULT-R1.md`、check-r1.log、check-r1.inputs.json/check-r1.json。独立DELTA-REVIEW/a1 R1 approve，单行差异/pins/实际日志输入匹配、未重跑。此前两轮前置error/timeout原样保留，不据新成功倒推旧停点；只证明受控边界factory/once构造/发布/失败清理，不冒真实OS/完整policy3/上线。Source及test均write_quiesced，资源0。
+
+Git维护预留 `GIT-RANDOM-DEVICE-20261206/a1`：待绑定GPT-6.1 Sol workflow_deliver，仅当前分支codex/signature-material-b-20261120的上述Source/test/manifest/sidecar四精确路径与本Doc，共五路径；依candidate-pins-r1.json及已接受报告核输入、限定diff/敏感信息后提交并正常push，不跑旧套件、不含私有原始材料、不改main/force/部署。Root在执行窗口停止写Doc；用户此前已授权用该Git仓库维护，本次无新账号操作授权需求。
+
+扫码候选与窄修分离：默认fresh不选MODEL_NATIVE，允许准备者只读 `git archive 0c75b51818d22c1c19686c3b5b9c4bc23dcc6236` 在本合同私有目录生成精确稳定候选，核manifest与依赖绑定后复用原有效证据；不checkout/worktree/修改当前C、不混装新修复。二维码只在实际执行开始时生成，以现有无本地Tk窗口方式保存PNG并立即交Root显示，单次自然过期不自动循环发新码。
+
+联网执行 `FRESH-QR-SIGN-INPUTS-20261206/a1/GO1`：用户明确授权联网/新扫码且已答“现在可以，等新码”；原执行者 `/root/own_fresh_qr_prepare` 预留启动一次已绑定 `A/fresh-qr-sign-inputs-20261206/a1/supervise.py --root-go`。输入为该目录launch.json的97files＋22bindings与archive 0c75b51；新FreshIdentity/新QR票据/新空store，不导入旧DTO或SDK cache、不走a2票据注册覆盖。目标为实际SDK新材料同Owner消费、71B前端同调用输入及已有96B/正常关闭观测，不强迫policy3/重试既尝试请求。端点沿原公共fresh登录/保留连接/Qimei/SDK，不碰用户QQ/OneBot；可能挤现QQ的影响已说明。entry600/SDK480/QR330最多8poll/postconfirm90/SIGN120，parent720＋最多15秒终止回收，原绝对预算不续期。只一个子进程，无Tk；QR_SAVED的PNG立即展示，失败/过期不自动发新码。查询只读本次execution/及原Popen身份；取消用本次cancel.request，终止与正常Sourceclose分开记录。原始材料仅T及本合同私有G，未授予注册表以外新共享写入；Seconfig/NetBIOS RESET禁令保持。预备检查5AST/只读probe/rawtap/profile恢复/manifest和CLI闭包exit0；实际hook命中/producer闭包仍待本次结果。GO仅一次，启动后不可再次沿用。
+
+恢复已完成：此前三个6.1 Sol执行者的503沿原合同重试，未替换模型；后续实现、检查和a2结果已按下表收集。无待恢复的Native进程或未消费旧GO；当前继续离线算法增量及新扫码准备，具体联网执行另登记，旧中断本身不再作为待办。
 
 | 当前合同／attempt | 执行者与状态 | 范围、所有权、结束条件 |
 | --- | --- | --- |
@@ -45,11 +65,19 @@
 | MAIN71-ASSEMBLY-REVIEW-20261206/a1 | GPT-6.1 Sol，`/root/main71_assembly_delta_review`，approve/只读结束/资源0 | 独立核13 Source与10私有pins、真实step无payload回调、SHAKE输入无expected依赖；从初始映像及原写日志重建最终外部knownness/写集374/378B与11liveout/71文件相等。45055→62633/PHI/aux及host0证据一致，无阻断项。共享VM基础语义及两synthetic覆盖限制保留，未重跑VM/组件/脚本 |
 | MAIN71-PRNG-PRODUCER-DIFF-20261206/a1 | GPT-6.1 Sol，`/root/main71_input_readiness`，accepted/write_quiesced/5前缀差分通过/资源0 | 真实未改refresh前缀在finish精确call前观察中断，5向量与固定Main VM循环的逐轮11cells/9B/K35-36/低u32/节点knownness及写集/出口相等；4×1056＋950记录、host0、trace恢复、未normal_return。5790是真出口，13743另一分支。真实a2 4B初态/Host产生、finish及完整Main未证；普通once global分支，标量基础语义共享。A/main71-prng-producer-diff-20261206/a1/RESULT.md及checks.private.json；harness6b58db9c…0a9a03、vectors0a5da334…e1183、evidence524b0c73…6a67d |
 | MAIN71-PRNG-REVIEW-20261206/a1 | GPT-6.1 Sol，`/root/main71_assembly_delta_review`，approve/只读结束/资源0 | 独立核真实refresh/finish精确f_code/caller/VM、中断先于首行、双finally恢复与normal-return判失败；13 Source/7私有pins匹配。原写日志重建5×9轮core/状态/外部knownness及写集13/19B/9B/K35-36/出口一致，Source AST及recipe范围声明吻合。复用前次基础审查、无重跑；只限5输入普通globals前缀，不授予finish/Host初值/完整Main资格 |
+| V16-PRODUCER-SOURCE-CHECK-20261206/a1 | GPT-6.1 Sol，`/root/main71_input_readiness`，accepted/write_quiesced/3组件向量通过/资源0 | 三synthetic向量R16/table64/V16/复制/encoded16对固定两bin指令body一致，每向量1233/2596记录，host0。第三向量私有地址重叠于计算前失败，保留run1；仅移scratch并复用已过buffer结果续完，未重跑其它pass。Host效果/完整构造与25事件消费未证，转换数学另见CLOCK合同。A/v16-producer-source-check-20261206/a1/RESULT.md；harness c16ba854…32f52、input62665a53…14882、evidence66131f07…9c76 |
+| PRNG-HOST-ORIGIN-20261206/a1 | GPT-6.1 Sol，`/root/sign_command_branch_audit`，accepted/write_quiesced/静态范围通过/资源0 | 固定PE的6D86010完全在.data真实loader零填尾部，当前runtime-image已映射0，普通Windows owner不另选种子；typed有效入口仅安装一次，Main原地持续推进。Main146268B与PE4346B30全同，14523静态records中的六DWORD写点均旧值加9E3779B9。精确RIP→hostbank→865链已核，但不排除宽写/其它间接别名，不把冷0冒a2稍后值。A/prng-host-origin-20261206/a1/RESULT.md；无guest/Native |
+| V16-PRODUCER-REVIEW-20261206/a1 | GPT-6.1 Sol，`/root/main71_assembly_delta_review`，approve/只读结束/资源0 | 冻结3SHA/9 Source/8私有/2复用日志pins一致；重建三向量外部内存/knownness/写集32/96B及出口、1233/2596记录一致。原失败先于singleton计算，仅scratch变址不影响buffer，run1未覆盖/有效复用。Host间harness编排及未测Host限制声明准确，无阻断项，未重跑 |
+| PRODUCER-CLOCK-MATH-20261206/a1 | GPT-6.1 Sol，`/root/sign_command_branch_audit`，accepted/write_quiesced/27组件对照通过/资源0 | 固定PE六函数body/ABI绑定，原x64与当前QPC16/FILETIME7/elapsed4相等。两独立频率模型cache初0、原QPF只首1次/QPC8次，OS callbacks仅给整数；elapsed当前仅执行真实invoke分支AST Return表达式，不冒完整Host资格。fault/悬挂/输入变化/product imports均0，三命令exit0。A/producer-clock-math-20261206/a1/RESULT.md，input608b4431…3d2c1、comparison b7293c39…b6169；真实OS/失败/CRT竞争未证 |
+| POLICY3-PREFIX-BOUNDARY-20261206/a1 | GPT-6.1 Sol，`/root/offline_public_sign_entry`，accepted/只读结束/资源0 | 前24B由host97的时间/3材料解码/MT12B/Cocos/置换生成；已有manual-cocos-native-proof之word3072/core8 64/MTnext11200等证据与当前cocos哈希相同，MTmaterial98的旧Runtime绑定待限域复用。manual-policy3-native-proof含全输出/MTstate及2958已知cells0diff，但full_memory_equivalence=false，不能冒全状态。先派给定生产切面的装配差分；MODEL_NATIVE fresh random-device明确unavailable，须区分模型限制与生产可达缺陷 |
+| POLICY3-ASSEMBLY-DIFF-20261206/a1 | GPT-6.1 Sol，`/root/main71_input_readiness`，accepted/write_quiesced/3有限分段向量通过/资源0 | 私有编排既有helpers＋实际init/crypt前缀，对固定bin每向量host97 143/init43/crypt381记录，24B/knownness/累计写集/出口852一致，Host0。整体assemble/crypt未动态返回；tail4/len仍unknown，Host45/材料/MT生产及a3实际24B未证。两类夹具错误及日志保留，仅修总结/有Source依据的cell_ctor上DWORD。A/policy3-assembly-diff-20261206/a1/RESULT.md，harness91044…1bb9/input12814…5b2c/evidenceac932…e7d2，trace恢复 |
+| POLICY3-FRESH-REACHABILITY-20261206/a1 | GPT-6.1 Sol，`/root/sign_command_branch_audit`，accepted/静态结束/资源0 | 当前普通owner与旧a3不入MODEL_NATIVE；a2准确launcher未知。显式outer permit的新MODEL_NATIVE once构造确有unavailable缺口；原CD18仅构造12B固定token再经7602D0校验/销毁，已有construct_device可复用，不采熵。TLS初次分配/seed已实现但未动态资格。A/policy3-fresh-reachability-20261206/a1/RESULT.md，17pins/7原函数段，无guest/账号操作 |
+| POLICY3-PROOF-REUSE-20261206/a1 | GPT-6.1 Sol，`/root/main71_assembly_delta_review`，approve限域复用/只读结束/资源0 | 当前cocos及旧driver/emulator/DLL绑定相同，word3072/core8 64/MTnext11200等有限纯算法复用。MTmaterial98+98保留历史pass，旧Runtime e774…无匹配源码，当前dispatch适用unknown。旧policy3全28B/MTstate相等，但host97仅2958已知cell0diff，arena8字节差异/full_memory_equivalence=false，不冒当前全状态通过。一次摘要误打印旧raw值，未写文档/Git，已要求显式白名单摘要、不再输出raw |
 | SIGN-COMMAND-BRANCH-AUDIT-20261206/a1 | GPT-6.1 Sol，`/root/sign_command_branch_audit`，accepted/write_quiesced/资源0 | SDK四命令与secure四命令是同一集合，连InfoSync共五目标；未发现具体差异。固定PE及parser/secure dispatch/outer反汇编17460条bytes匹配，两历史非空secure向量field3/6、context与MD5组件全等；d生产/完整SIGN未证。268命令SIMD表未独立重建，当前target分类值只属实现输出，不冒Source分类oracle。私有audit.py/RESULT/checks在A/sign-command-branch-audit-20261206/a1；无Source/Main/Native/网络变更 |
 | SOURCE-CLASSIFIER-ORACLE-20261206/a1 | GPT-6.1 Sol，`/root/sign_command_branch_audit`，accepted/write_quiesced/7组件对照通过/资源0 | 原PE CRT指针4909EF0→1D11880实际x64建表；原分类1BF6790结果[2,2,2,2,1,2,2]与当前pure helper相等，含四SDK/secure、InfoSync及大小写/后缀边界。唯一原getter返回1，注册析构返回、fault0、79原输入不变，未注入当前表。唯一guest及独立compare均exit0；两个准备错误在guest前保留。feature0/absent/other not_run，不代表全268/全部配置或Main。A/source-classifier-oracle-20261206/a1/RESULT.md及comparison.private.json，原结果SHA557c29dd…9f122 |
 | SECURE-PAYLOAD-EDGE-AUDIT-20261206/a1 | GPT-6.1 Sol，`/root/sign_command_branch_audit`，accepted/write_quiesced/12边界对照通过/资源0 | 唯一原x64 1CE0B00 CPU执行14调用；12非空输入的空/缺字段、重复、截断与wrong-wire行为与当前payload_token全等，fault0/无悬挂/输入不变。另空payload冷/暖共享32B，producer1/0次；当前空helper仅静态接线未动态资格。原RAX为sret地址不是成功bool，不能对空解析结果擅加随机兜底。A/secure-payload-edge-audit-20261206/a1/RESULT.md，原结果SHA955c403d…38b89，comparison a317a781…e7bf4；Source未改/无Main/账号网络 |
 | GIT-CURRENT-STATE-CONSOLIDATION-20261206/a1 | GPT-6.1 Sol，`/root/git_refresh_followup`，accepted/write_quiesced/资源0 | 唯一Doc路径提交并推送c49796473c4cc907ff767d62d2996bae34e16a0d，本地/ls-remote同值。旧GO与逐次历史移出当前正文，原字节归档保留。首push空响应后先查remote未变，再正常重试成功；最后当时worktree/index干净，无Source变化/重测/Native/main/force/私有数据。后续Root状态登记独立于此提交 |
-| GIT-ALGORITHM-EVIDENCE-20261206/a1 | GPT-6.1 Sol，`/root/git_refresh_followup`预留，pending/仅Doc提交推送 | 基线c497964，仅提交当前Doc中的已完成组件证据/限制、来源证明止点和账号操作停止边界；不纳私有harness/bytes、不改Source/main/force/PR、不重测。提交后只核实际Git/remote状态；本次预留不得解释成任何Native/账号GO |
+| GIT-ALGORITHM-EVIDENCE-20261206/a1 | GPT-6.1 Sol，`/root/git_refresh_followup`，accepted/write_quiesced/资源0 | 仅Doc提交并推送a82f9d636dc0528388cfb33f3a744c7a6f44a14c，父c497964；本地/ls-remote同值、push0，最后当时worktree/index干净。仅Git/Doc差异及CRLF-aware通过，算法证据复用已接受回报、无重测；不纳私有数据/Source/main/force/PR/Native/账号操作。后续Root结果登记独立于该提交 |
 | SIGN-TOKEN-CONTRACT-20261206/a1 | GPT-6.1 Sol，`/root/sign_token_contract_offline`，accepted/只读结束/资源0 | 未发现当前消费链丢字段或误代Token：sign_result三字段与field24实际顺序一致，caller_context为恰好三bytes tuple、空省略，四secure命令内部token与外部protocolTokenHex不同。候选已精确定位到本机sign-proxy.win-x64.node的两组args解析/调用，不是已确认的52230入口；已有wrapper的UTF8→hex不能当固定Source契约。不新增参数/兜底，无Native或账号网络 |
 | PROTOCOL-HEX-ADDON-BOUNDARY-20261206/a1 | GPT-6.1 Sol，`/root/sign_token_contract_offline`，accepted/BOUND_UNKNOWN/资源0 | addon SHA e42cba16…8cc03已核；C5180解析字段→结构+60/+68/+70，A15E0调用者在A1957传指针/长给4E540，后续按64拆分并经1680A0/本地缓冲消费；不是只有字段名。另一97E80调用者搬运到异步状态。本层未证明代理或核心SIGN身份，更无52230映射；最小止点为4E540/1680A0/C6220，不新增核心参数或误称纯代理字段。纯静态、未加载addon |
 | PRIVATE-EXIT-CANCEL-CONTRACT-20261206/a1 | GPT-6.1 Sol，`/root/close_debt_notes_resume`，accepted/只读结束/资源0 | 确认空task队列是宿主prepare与新helper额外前提，固定BD5FA0在stop/join后清vector/function队列；真实wait/局部批为空仍有状态依据。已有transport/completion失败继续留引用，不得无条件退休。预先worker failure与正在callback不在安全取消正例内，不能一起删guard；原实现缺口已由631c8bf及后续MODEL/审查补齐，实际Windows取消未证 |
@@ -148,7 +176,8 @@ capture完整与业务成功分开判断；写盘失败/不支持对象如实影
 | --- | --- | --- | --- |
 | Core SIGN | [WindowsSigner.sign_result](../src/qq_nt_replica/primary_windows_signer.py)，原复刻 runtime；[诊断接线](../registration_control_diagnostic.py) | implemented、MODEL、Own-real；a4 strict policy3/两次不同12B消费及公共a3同Owner不同材料消费证据保留。最新a2实际mode4/policy2、15stage，71→96B后半重算=内部=发布=返回，五组原x64 M16模拟全等；0c75b51模型公共构造/关闭已补齐 | 不扩大所有命令资格。SDK独立SIGNmetadata、71B前端/完整数学、服务端强制验SIGN/任意业务仍未证；历史失败不抹除。a2关闭成功另见close行，不能仍把正常close一概记未修复 |
 | 71B材料装配 | 现有六payload组件；固定Main word45055..62638前指令body | 两synthetic向量完整71B、六段外部knownness/写集/清零/出口全等，独立只读审查approve，初始unknown保留 | 未证明所有输入/真实67B producer/a2完整71；基础memory、标量与once语义共享。原令与pins见A/main71-assembly-diff-20261206/a1，装配通过不等于完整服务 |
-| PRNG→key35..43 | `refresh_primary_nonce_material`真实前缀；固定Main循环 | 5显式初态/节点向量逐轮状态、9B发布及侧效应相等，精确finish前调试中断/恢复获独立approve | 不是正常finish/其他globals路径/Host种子生产或a2真实初态资格；A/main71-prng-producer-diff-20261206/a1。V16/T5等其他producer仍需核 |
+| PRNG→key35..43 | `refresh_primary_nonce_material`真实前缀；固定Main循环 | 5显式初态/节点向量逐轮状态、9B发布及侧效应相等，精确finish前调试中断/恢复获独立approve；固定PE loader尾部冷DWORD0及六增量写点已核 | 不是正常finish/其他globals路径/a2稍后真实初态资格；不排除未知间接写。A/main71-prng-producer-diff-20261206/a1及A/prng-host-origin-20261206/a1 |
+| V16/T5及时间数学 | 实际buffer/singleton小helper；固定两bin/六个原x64时钟函数 | 三synthetic向量R16/table/V16/encoded16与通用VM全等，独立approve；QPC/FILETIME/elapsed共27有限整数转换相等 | Host间编排仍为私有harness，未跑完整构造或真实OS失败路径；实际同调用producer输入尚需新会话采集，不从expected71拟合。证据分别A/v16-producer-source-check-20261206/a1与A/producer-clock-math-20261206/a1 |
 | 目标命令分类与secure编码 | `primary_caller`、`primary_material`、`primary_signer`；固定PE原指令模型 | 默认feature1的四SDK/secure、InfoSync及两边界共7项与原x64分类全等；两历史原包context/MD5及12非空parser边界全等；原空payload冷/暖共享32B及producer1/0已观测 | 不是全268/所有feature/完整SIGN资格。feature0/absent/other无合法配置接口故未跑；当前空helper公共Owner/producer动态资格、超长/溢出/全异常与材料生产未全证。A/sign-command-branch-audit-20261206/a1、A/source-classifier-oracle-20261206/a1、A/secure-payload-edge-audit-20261206/a1 |
 | Normal SDK 请求→认证→安装／发布→选材→sameOwner SIGN | [NormalSdkTransport.step_once](../src/qq_nt_replica/primary_normal_sdk_transport.py)；[FreshNormalSdkSession](../src/qq_nt_replica/primary_authenticated_sdk_session.py) | 公共a3真实同accepted连接bootstrap、公开UID、两项刷新、不同材料后续消费及remaining0独立pass；最新a2重复限定业务链并正常close，真实刷新bound_changed→async/backoff/安装后none已存。合法同Owner新批接续已实现并通过定向MODEL | 自然第二批实跑未到；历史a5 sdkseq4缺原predicate不能回填原因，a4第三项身份unknown。Native资格/四命令/secure/empty/全部通知等仍缺；不能再用旧关闭债务或事件丢失当当前实现待办 |
 | Own Qimei cold＋restore | [Qimei factory](../src/qq_nt_replica/primary_windows_qimei_composition.py)、[module backend](../src/qq_nt_replica/primary_qimei_module_backend.py)；原 producer/codec/Store/getter | Own-real cold carrier→解析→提交／持久化→getter/config→SDK key28；合法密文缓存恢复→SDK→SIGN 已分别取得限定独立资格 | 当前缓存 TTL、跨环境绑定未知；不能借另一 profile，也不能把首次配置复制或空文件当服务器发行。证据：cold a5、`A/qimei-restore-20261201/actual/a1/{ACTUAL-RESULT.md,execution/,verification/}` |
@@ -187,7 +216,7 @@ Token角色必须保留：登录 d2/tgt/d2key/21TLV 是会话输入；Qimei main
 
 ## 代码基线与当前候选
 
-最近Source变更为 **`0c75b51818d22c1c19686c3b5b9c4bc23dcc6236`**，manifest **`29049fe9db61283d3b646aef081a907d9e177733c2d2a4ee7408d7658f2d488f`**。后续仅Doc提交，当前分支精确HEAD以Git实际记录为准，不用Doc自报其所在提交SHA。Root继续登记本Doc不代表Source另有未提交修改；当前夹具的所有权与执行范围只按开头合同表。
+最近已提交Source为 **`0c75b51818d22c1c19686c3b5b9c4bc23dcc6236`**，原manifest **`29049fe9db61283d3b646aef081a907d9e177733c2d2a4ee7408d7658f2d488f`**；新扫码GO1精确冻结此版本，未用当前窄修。当前待提交候选primary_sign SHA **`834c4b7f49977071f2ee0af21f4dda56d8d9bedfb1cf080cab49c3f462aef745`**、manifest **`bd8882e0b34fe077daa0472fb0dca740b185d0869ed68fdb3bca547d28ffb917`**，唯一测试/sidecar pins见R1证据。当前分支精确HEAD以Git实际记录为准，不用Doc自报其所在提交SHA；所有权和已消费运行只按当前合同及终态。
 
 | Source版本 | 增量及证据边界 |
 | --- | --- |
@@ -208,13 +237,13 @@ a2实跑与71→96数学检查绑定462a87a；上述后续变更没有改数学�
 
 Root对范围收敛、事实归并和当前状态质量负责；不能把停滞归咎于用户、扫码或额度。本次只留下一个当前状态文档，旧报告承担可追溯证据职责。Claude Opus此前已拒绝本具体用途，须尊重该咨询边界；不宣称其参与本轮技术决策，也不通过改写请求规避其拒绝。
 
-下一算法步骤：核V16/T5及相关材料producer的独立Source边界，再核Host初态生成。已通过PRNG前缀/给定材料装配不代替这些输入来源；真实a2缺失随机值不从expected71拟合，也不因此重复登录。自然后批、UIN/通知、Token/protocolTokenHex及失败取消等原Goal范围继续保留。
+下一算法步骤：policy3前24B有限分段检查及MODEL_NATIVE首次构造窄修已收敛，后者2定向methods/独立approve；不再列为待写。新扫码GO1止于登录查询UNKNOWN_STATUS 0x31，未产生SDK同调用producer记录，先保留原回包与准确失败层，不盲发二维码。V16/T5/时间数学与冷seed静态结论不代替真实同调用输入/完整调度；自然后批、UIN/通知、Token/protocolTokenHex及失败取消等原Goal范围继续保留。
 
 ## 固定运行边界
 
 - 已有用户授权：可信本机采集及原始TLV／密钥／回包保存到任务私有G盘，不入聊天／Git；不因重新恢复任务而重复索要已给授权。
 - 共享注册表仅 `HKCU\SOFTWARE\Tencent\QQProtect`：installFlag读／创建覆盖、installStatus删除；既有私有备份保留。Seconfig写入和NetBIOS RESET仍禁；用户QQ／OneBot不因本任务重启，代理／TLS／hosts不擅改。
-- 当前停止所有账号登录、注册及SDK网络实验。未来确需共享账号操作，须先说明具体影响、取得对应授权，再登记输入、目标与有限范围；旧运行GO不复用。若真正需要新扫码且用户不在，按用户指令暂停Goal。运行证据和私有输入不是第二份当前状态文档。
+- 用户本轮明确允许继续联网并偏好新扫码；已说明可能挤掉现有QQ。当前准备fresh QR而非导入旧登录票据，具体联网执行先登记输入、目标、有限预算和清理方式，旧运行GO不复用。若真正需要新扫码且用户不在，按用户指令暂停Goal。运行证据和私有输入不是第二份当前状态文档。
 ## 历史材料
 
 此前逐次运行的完整过程、旧GO及旧停止快照已移出当前状态正文，原字节保存在 [HISTORICAL归档](G:/Hackergame/.codex-workflow/reports/pmhq-analysis-20261010/signature-audit-20261119/overall-signing-service/archive/HISTORICAL-signature-state-before-20261206-current-consolidation.md)，Git中亦有原提交。归档只供追溯，不授予执行权；旧pending/运行许可/故障断点不得恢复为当前任务。

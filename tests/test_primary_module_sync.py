@@ -5,7 +5,7 @@ import unittest
 import ctypes as C
 from types import SimpleNamespace
 from unittest.mock import patch
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from qq_nt_replica.primary_signer import PrimarySigner, SigningEnvironment
@@ -209,30 +209,14 @@ class ModuleSync(unittest.TestCase):
                         view.release()
                     port.records.clear()
 
-    def test_native_callback_routing_with_model_sync_only(self):
+    def test_native_reporter_routing_with_model_sync_only(self):
         # Exercise native-branch source ordering with MODEL_ONLY synchronization;
         # this is not a native factory/permit or Windows witness.
         from qq_nt_replica import primary_super_reporter as reporter
         signer = self.signer()
         runtime = signer.runtime
         runtime.memory.store(runtime.tls_epoch_address, 0, 4, source='controlled portable TLS epoch')
-        allocations = []
-        def invoke(actual, rva, *arguments):
-            self.assertIs(actual, runtime)
-            self.assertEqual((rva, arguments), (0xB75000, (1,)))
-            self.assertFalse(signer._module_sync_image.held)
-            address = runtime._allocate(1, False)
-            allocations.append(address)
-            return address
         with patch.object(sync, 'backend', return_value=sync.MODEL_NATIVE):
-            with patch('qq_nt_replica.primary_worker_consumer._invoke', side_effect=invoke):
-                with self.assertRaisesRegex(PrimarySemanticUnavailable, 'sourceCD18'):
-                    runtime._random_device()
-            self.assertEqual(runtime.memory.load(runtime.image_base + 0x6D88CA8, 8), 1)
-            self.assertEqual(runtime.memory.load(runtime.image_base + 0x6D88CB0, 8), 0)
-            from qq_nt_replica.primary_memory import UnknownMemory
-            with self.assertRaises(UnknownMemory):
-                runtime.memory.read(allocations[0], 1)
             for operation, target, flag in (
                 (lambda: reporter.initialize(runtime), '0x1bf3780', 0x677C0C8),
                 (lambda: reporter._registry(runtime), '0x2de0b00', 0x6D85F50),
@@ -243,29 +227,127 @@ class ModuleSync(unittest.TestCase):
                 self.assertEqual(runtime.memory.load(runtime.image_base + flag, 8), 1)
                 self.assertFalse(signer._module_sync_image.held)
 
-    def test_authentic_factory_birth_with_all_host_effects_replaced(self):
+    @contextmanager
+    def native_owner(self, *, permit):
         from qq_nt_replica import primary_windows_signer as windows
+        from test_primary_creator_domain import PhysicalKernel
         # Real public factory/WindowsSigner/PrimarySigner/birth code; all host
         # acquisition boundaries are mocks. This proves no actual Windows state.
-        constructors = ('WindowsCallerAPIBackend', 'WindowsCallerBridge', 'WindowsSDKThreadService',
+        constructors = ('WindowsCallerAPIBackend', 'WindowsCallerBridge',
             'WindowsCallerObservations', 'WindowsProviderObservations', 'WindowsWorkerObservations',
             'WindowsDeviceFileObservations', 'WindowsCoreObservations')
         with ExitStack() as stack:
+            stack.enter_context(patch.object(C, 'WinDLL', return_value=PhysicalKernel()))
+            stack.enter_context(patch.object(C, 'CDLL', side_effect=AssertionError('no actual DLL')))
             stack.enter_context(patch.object(windows, '_validated_paths', return_value=(Path('controlled.dll'), Path('controlled'))))
             for name in constructors:
                 stack.enter_context(patch.object(windows, name))
-            windows.WindowsSDKThreadService.return_value.observations.return_value = None
+            windows.WindowsDeviceFileObservations.return_value.fallback = None
             stack.enter_context(patch.object(windows.DeviceFactory, 'windows'))
             stack.enter_context(patch.object(windows.WindowsSigner, '_host_environment',
                 return_value=(b'C:/explicit/p.exe', None, ())))
             stack.enter_context(patch.object(windows.WindowsSigner, '_initialize_notification_statics'))
             stack.enter_context(patch.object(windows.WindowsSigner, '_initialize_crt'))
-            stack.enter_context(patch('qq_nt_replica.primary_windows_allocator_issuer.install_early_allocator'))
             stack.enter_context(patch('qq_nt_replica.primary_windows_outer_sync.bind_outer_sync'))
+            stack.enter_context(patch('qq_nt_replica.primary_windows_mmkv_host_init.bind_windows_mmkv_host'))
+            stack.enter_context(patch('qq_nt_replica.primary_windows_mmkv_stdio.bind_windows_mmkv_stdio'))
             stack.enter_context(patch('qq_nt_replica.primary_windows_signer_setup.IndependentWindowsSetup'))
             owner = windows.open_windows_signer(bridge_path='controlled.dll', storage_root='controlled',
                 host_profile_string=b'explicit-model-profile', primary_backend='direct',
-                outer_login_config={}, outer_sync_permit=lambda actual, operation: False)
+                outer_login_config={}, outer_sync_permit=permit)
+            owner._threads.before_public_operation()
+            try:
+                with owner._registrar.operation():
+                    yield owner
+            finally:
+                owner._threads.after_public_operation()
+                owner._state = 'closing'
+                sync.dispose_terminal(owner)
+
+    def test_native_random_device_cold_warm_and_failures(self):
+        from qq_nt_replica import primary_worker_consumer as consumer
+        from qq_nt_replica import primary_request_runtime as request
+        from qq_nt_replica.primary_logger import _String
+        from qq_nt_replica.primary_memory import UnknownMemory
+        for failure_at in (None, 'allocate', 'construct', 'destroy'):
+            with self.subTest(failure_at=failure_at), self.native_owner(permit=lambda actual, operation: True) as owner:
+                runtime = owner.signer.runtime
+                resource = owner.signer._module_sync_image
+                self.assertEqual(sync.backend(runtime), sync.MODEL_NATIVE)
+                once, slot = (runtime.image_base + rva for rva in (0x6D88CA8, 0x6D88CB0))
+                self.assertEqual(runtime.memory.load(once, 8), 0)
+                self.assertEqual(runtime.memory.load(slot, 8), 0)
+                failure = RuntimeError('controlled ' + str(failure_at))
+                calls, allocated, frames, destroyed = [], [], [], []
+                original_invoke, original_destroy = consumer._invoke, _String.destroy
+                def invoke(actual, rva, *arguments):
+                    self.assertIs(actual, runtime)
+                    calls.append(rva)
+                    if rva == 0x3E680B4:
+                        self.assertEqual(arguments, (runtime.image_base + 0x3591F69,))
+                        return 0  # Explicit CRT exit-registration service boundary.
+                    if rva == 0xB75000:
+                        self.assertEqual(arguments, (1,))
+                        self.assertFalse(resource.held)
+                        if failure_at == 'allocate':
+                            raise failure
+                        pointer = runtime._allocate(1, False)
+                        allocated.append(pointer)
+                        return pointer
+                    if rva == 0xB75029:
+                        self.assertEqual(arguments, (allocated[0],))
+                        return runtime._free_allocation(arguments[0])
+                    if rva == 0x7602D0:
+                        self.assertEqual(runtime.memory.load(slot, 8), 0)
+                        self.assertEqual(runtime.memory.load(once, 8), 1)
+                        self.assertFalse(resource.held)
+                        self.assertEqual(arguments[0], allocated[0])
+                        self.assertEqual(_String.read(runtime, arguments[1]).value(), b'/dev/urandom')
+                        frames.append(arguments[1])
+                    return original_invoke(actual, rva, *arguments)
+                def destroy(token):
+                    self.assertEqual(runtime.memory.load(slot, 8), 0)
+                    destroyed.append(token)
+                    if failure_at == 'destroy':
+                        raise failure
+                    return original_destroy(token)
+                from qq_nt_replica.primary_windows_msf_once import WindowsModuleSync
+                with ExitStack() as stack:
+                    # Real factory/birth and once logic; only OS/allocation service
+                    # boundaries are modeled. No backend/resource/Owner patch.
+                    stack.enter_context(patch.object(WindowsModuleSync, '_api', return_value=None))
+                    stack.enter_context(patch.object(consumer, '_invoke', side_effect=invoke))
+                    stack.enter_context(patch.object(_String, 'destroy', autospec=True, side_effect=destroy))
+                    stack.enter_context(patch.object(runtime, '_entropy', side_effect=AssertionError('constructor consumed entropy')))
+                    if failure_at == 'construct':
+                        stack.enter_context(patch.object(request, 'construct_device', side_effect=failure))
+                    if failure_at is not None:
+                        with self.assertRaises(RuntimeError) as caught:
+                            runtime._random_device()
+                        self.assertIs(caught.exception, failure)
+                        self.assertEqual(runtime.memory.load(slot, 8), 0)
+                        self.assertEqual(runtime.memory.load(once, 8), 1)
+                        self.assertEqual(calls.count(0xB75029), int(failure_at != 'allocate'))
+                        self.assertTrue(all(pointer not in runtime.allocations for pointer in allocated))
+                    else:
+                        device = runtime._random_device()
+                        self.assertEqual(device, allocated[0])
+                        self.assertEqual(runtime.memory.load(slot, 8), device)
+                        self.assertEqual(runtime.memory.load(once, 8), (1 << 64) - 1)
+                        self.assertEqual(len(destroyed), 1)
+                        with self.assertRaises(UnknownMemory):
+                            runtime.memory.read(device, 1)
+                        before = tuple(calls)
+                        self.assertEqual(runtime._random_device(), device)
+                        self.assertEqual(tuple(calls), before)
+                        self.assertEqual(calls.count(0xB75029), 0)
+                    self.assertFalse(resource.held)
+                    self.assertEqual(resource.callbacks, 0)
+                    self.assertTrue(all(not any(region.address == address for region in runtime.memory._region_snapshot())
+                                        for address in frames))
+
+    def test_authentic_factory_birth_with_all_host_effects_replaced(self):
+        with self.native_owner(permit=lambda actual, operation: False) as owner:
             resource = owner.signer._module_sync_image
             self.assertIs(resource.owner, owner)
             self.assertTrue(resource.sealed)
@@ -276,10 +358,8 @@ class ModuleSync(unittest.TestCase):
             with self.assertRaises(PrimarySemanticUnavailable):
                 sync.shared_acquire(owner.signer.runtime)
             self.assertFalse(resource.port.records)
-            owner._state = 'closing'
-            sync.dispose_terminal(owner)
-            with self.assertRaises(InputError):
-                sync.shared_acquire(owner.signer.runtime)
+        with self.assertRaises(InputError):
+            sync.shared_acquire(owner.signer.runtime)
 
 
 if __name__ == '__main__':
