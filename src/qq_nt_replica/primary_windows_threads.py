@@ -2202,6 +2202,121 @@ class WindowsSDKThreadService(WorkerObservations):
                 self._active_owner, self._execution_tid = False, None
                 self._execution.release()
 
+    def set_private_online_exit_observer(self, callback):
+        """Install an optional private sink; True acknowledges durable capture."""
+        self._check_owner()
+        if self._closing or self._closed or callback is not None and not callable(callback):
+            raise InputError('private online exit observer requires an inactive open owner')
+        self._private_online_exit_observer = callback
+
+    def finish_private_online_task(self, runtime):
+        """End the dynamic reporter owned by this private Windows Owner.
+
+        The original manager singleton has process lifetime. This is a host
+        terminal obligation, after guest callbacks but before registrar unbind;
+        it is deliberately not an invented guest atexit registration.
+        """
+        self._check_owner()
+        lease = self._registrar.current_lease()
+        if (runtime is not self._runtime or self._registrar._runtime is not runtime or
+                not lease.closing or not self._closing or not self._active_owner or
+                self._execution_tid != self._owner[1] or not self._execution.locked()):
+            raise InputError('private online stop requires its bound owner closing lease')
+        rows = [row for row in self._secondary if row.get('_caller_mode1_port') is not None]
+        if not rows:
+            return
+        memory, base = runtime.memory, runtime.image_base
+        manager = memory.load(base + 0x677DC88, 8)
+        if runtime.allocations.get(manager) != 208:
+            raise InputError('private online manager is not this runtime live allocation')
+        task = memory.load(manager + 0xC0, 8)
+        if runtime.allocations.get(task) != 256 or len(rows) != 1 or rows[0]['task'] != task:
+            raise InputError('private online task does not match its sole owned caller row')
+        row = rows[0]
+        if task in getattr(runtime, 'task_exit_states', {}):
+            raise PrimarySemanticUnavailable('private online task exit was already attempted')
+        context, start, control, source_task = row['_source_chain']
+        port, launch = row['_caller_mode1_port'], row['_launch']
+        identity = self._caller_mode1_identity(task, control)
+        if (source_task != task or context != row['context'] or launch.context != context or
+                identity[0] != manager or port.identity != identity or port.task != task or
+                port.control != control or self._caller_mode1_ports.get(task) is not port or
+                not any(item is row for item in self._threads) or launch.bridge is not self._worker_bridge or
+                self._worker_bridge._launches.get(launch.token) is not launch or
+                self._worker_bridge._service_capability is not self._bridge_capability or
+                launch.thread_id != row['thread_id'] or launch.handle != row['handle'] or
+                launch.retired or launch.joined or launch.failure is not None or launch.request is not None or
+                row['joined'] or row.get('host_failure') is not None or port.failures or
+                row.get('native_still_active') is not True or row['state'] != 'caller_mode1_waiting'):
+            raise InputError('private online task lost its owned source/launch/wait identity')
+        from .primary_worker_entry import take_vector_batch
+        witness = row.get('_caller_wait_source')
+        take = witness[0] if witness else None
+        local = take.f_locals if take is not None else {}
+        operation = local.get('state')
+        destination = local.get('destination')
+        if (take is None or take.f_code is not take_vector_batch.__code__ or
+                local.get('runtime') is not runtime or local.get('queue') != task + 0x60 or
+                operation is None or operation is not getattr(runtime, 'worker_list_operations', {}).get(
+                    (0xBD51D0, task + 0x60, destination)) or operation.phase != 'waiting' or
+                not operation.lock_acquired or operation.failure is not None or destination is None or
+                not self._queues_empty(task) or memory.load(task + 0x90, 4) or
+                memory.load(destination + 16, 8)):
+            raise PrimarySemanticUnavailable('private online task lacks its real empty source wait witness')
+        stop = getattr(runtime, 'worker_stop_checkpoint', None)
+        if getattr(stop, '__self__', None) is not self or getattr(stop, '__func__', None) is not type(self).stop_checkpoint:
+            raise InputError('private online task stop checkpoint belongs to another owner')
+        observation = self._online_task_exit_observation = dict(status='validated', manager=manager,
+            task=task, consumer=identity[1], context=context, start=start, control=control,
+            row_ordinal=next(i for i, item in enumerate(self._threads) if item is row))
+        observer = getattr(self, '_private_online_exit_observer', None)
+        capture_error = None
+        def observe(stage):
+            if observer is not None and observer(stage, dict(observation)) is not True:
+                raise InputError('private online exit capture was not acknowledged')
+        try:
+            observe('before_destroy')
+        except BaseException as error:
+            capture_error = error
+        try:
+            from .primary_task_exit import destroy_task
+            destroy_task(runtime, task)
+            # A fully destroyed object can still have failed its worker exit.
+            # Preserve that distinction after safe cleanup, for this task only.
+            failures = []
+            for error in (row.get('_host_exception'), launch.failure):
+                if error is not None and not any(error is existing for existing in failures):
+                    failures.append(error)
+            if len(failures) == 1:
+                raise failures[0]
+            if failures:
+                raise BaseExceptionGroup('private online task worker failures', failures)
+        except BaseException as error:
+            observation.update(status='failed', error_type=type(error).__name__)
+            try:
+                observe('after_destroy')
+            except BaseException as after_error:
+                error.add_note('private online exit result capture failed: ' + type(after_error).__name__)
+                if capture_error is None:
+                    capture_error = after_error
+            if capture_error is not None:
+                error.private_online_capture_failure = capture_error
+                error.add_note('private online exit capture failed: ' + type(capture_error).__name__)
+            raise
+        finally:
+            self._private_online_exit_observer = None
+        observation.update(status='completed', joined=row['joined'], handle_closed=row['handle_closed'],
+            source_completed=row['source_completed'], launch_retired=launch.retired)
+        try:
+            observe('after_destroy')
+        except BaseException as error:
+            if capture_error is None:
+                capture_error = error
+            else:
+                capture_error.add_note('private online exit result capture failed: ' + type(error).__name__)
+        if capture_error is not None:
+            raise capture_error
+
     def stop_checkpoint(self, runtime, task):
         rows = [row for row in self._secondary if row['task'] == task and not row['joined']]
         if not rows:
@@ -2266,7 +2381,6 @@ class WindowsSDKThreadService(WorkerObservations):
                 runtime.memory._unpin_native_span(token, port)
                 port.pins.pop()
             del self._caller_mode1_ports[task]
-
     def _retire_joined_domains(self):
         crt = getattr(self._runtime, 'crt_startup_observations', None)
         if crt is None:

@@ -14651,11 +14651,15 @@ def _main_tail(vm, tick):
             continue
         if vm.block == 1645:
             if vm.pc == 65833:
+                from .primary_main_stage_observation import observe_main_stage
+                observe_main_stage(vm, 65833)
                 tick(65833)
                 vm.pc = 65839
                 _tail_host(vm, 65833, 8786, (84,), 205, None)
             elif vm.pc != 65839:
                 raise PrimarySemanticUnavailable('direct Main M16 requires its exact initial or resumed site')
+            from .primary_main_stage_observation import observe_main_stage
+            observe_main_stage(vm, 65839)
             tick(65839)
             vm.pc = 65841
             vm._jump(1646)
@@ -15202,6 +15206,8 @@ def _main_tail(vm, tick):
             pointer = cells.value(8)
             value = memory.load(cells.pointer(8879), 4)
             memory.store(pointer, value, 4, source='high.store')
+            from .primary_main_stage_observation import observe_main_stage
+            observe_main_stage(vm, 66545)
             tick(66545)
             vm.pc = 66547
             vm._jump(3)

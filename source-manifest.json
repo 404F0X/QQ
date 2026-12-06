@@ -749,7 +749,7 @@
     {
       "path": "src/qq_nt_replica/primary_authenticated_sdk_session.py",
       "source_sha256": "3f72c50b36a3359f8ac4d63e401ba8b9e99377546e63f63c60598b34f9b5ceac",
-      "sha256": "c9f58fc6703946d7cf850fdad4cf9a46cc3d3ad4763bccd32f47e52f9d524bad",
+      "sha256": "e0403ce84e588e48fb5df371bbe5c86632456a9bb5fb77a8596a3442c48d2fd8",
       "classification": "project_source",
       "origin": "MAT-SIGN-AUTHENTICATED-SDK-INTEGRATION/a1 first retained authored snapshot: authenticated-sdk-integration-a1/first-retained-source/primary_authenticated_sdk_session.py"
     },
@@ -1268,7 +1268,7 @@
     {
       "path": "src/qq_nt_replica/primary_host_services.py",
       "source_sha256": "5906bb982ca74db1d8fee542c405de26b254d74e2c7a180b51c753912d71fc35",
-      "sha256": "9bf1faccd88ad5a405671be310cb0bcdba89446553ed944fb8986a01d32d27cd",
+      "sha256": "4a31494368331b1b24acf978e0edf4ceefe68c081ae62115f71fa500e8550cff",
       "classification": "project_source"
     },
     {
@@ -1380,13 +1380,13 @@
     {
       "path": "src/qq_nt_replica/primary_main_rest.py",
       "source_sha256": "aa95dd129733dc06c598bade7327a289796d562b51552708f6d7f913b6f8af14",
-      "sha256": "984198f17d1b0df27b77762d420f64fb389b5cea404b8f187e31339496d0ace8",
+      "sha256": "2e24230d15c7adee26ff26194f9c4f802e79686eb27c4cc512277e4a56c9baac",
       "classification": "project_source"
     },
     {
       "path": "src/qq_nt_replica/primary_main_stage_observation.py",
       "source_sha256": "498a44d505d367b551ec37edefb6ba9256dda442c7893fd1e116e63ecbbfcc3c",
-      "sha256": "498a44d505d367b551ec37edefb6ba9256dda442c7893fd1e116e63ecbbfcc3c",
+      "sha256": "4468009029a58d50618bc9ea44fa42d14ee123636d405a98dffc404b4e906545",
       "classification": "project_source"
     },
     {
@@ -2315,7 +2315,7 @@
     {
       "path": "src/qq_nt_replica/primary_response_refresh.py",
       "source_sha256": "41e4e10a6e2130533e511582ad7f7211d63a9fa1d65167064109424976c9ed96",
-      "sha256": "cbded44110c60cb333c1beaa7b3edbeb7b9ff6c1290a4ba3071e65f5186f0063",
+      "sha256": "2fd2d34e25e46c09e2e6189a5b5d281ce839c956782af8cb60f8f84b31e4e14c",
       "classification": "project_source"
     },
     {
@@ -3051,7 +3051,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_signer.py",
       "source_sha256": "52611c0393a64bb0e2d45421dbe691af03533f1d804f1cbb05a4e7691fd26753",
-      "sha256": "352caf8292d1260aac762c1a0dc62c963b2014f4c0f93cbcf7020c586f430f4f",
+      "sha256": "3e92c6b447bbd99dcee5a572e21b0c5d54ddae455f83f1163f8dd6f4ab113866",
       "classification": "project_source"
     },
     {
@@ -3069,7 +3069,7 @@
     {
       "path": "src/qq_nt_replica/primary_windows_threads.py",
       "source_sha256": "1f8a6eedafce3eaaaead24326ef879a920f53f9c395007a298f5a394cb6f0988",
-      "sha256": "3059010038ccb92262b54d95b652b3ee555e321aa6949c7d8f699c2c757d714a",
+      "sha256": "7ffae00930b39d5690368e7947c0acd368889f4d96415c0b3cc1affe976b79b9",
       "classification": "project_source"
     },
     {
@@ -3112,7 +3112,7 @@
     {
       "path": "src/qq_nt_replica/primary_worker_consumer.py",
       "source_sha256": "7e7f53a1beea50c8d66fa520aa843a56d17b34f358bad89d936cddf9e9f8fc58",
-      "sha256": "ee159b518a2a3e0aa1875ca9f72d80de5ddd837bd45ab30b681c505622e35f4f",
+      "sha256": "a5b6e05d4980e6ab3e43e982c19e38c3cc461f57dc09adefc39ccef52d7dbec8",
       "classification": "project_source"
     },
     {
@@ -3355,7 +3355,7 @@
     {
       "path": "src/qq_nt_replica/primary_normal_sdk_transport.py",
       "source_sha256": "2aec622ade2e70fdca72acb6e377cf7860bd566b5ffd5a8ae0d5cc0031c77e09",
-      "sha256": "0ab9a03fc5eaaa766f269e1998fb0e09cb408c791b4630fabe2b1b937bdbee90",
+      "sha256": "1153e1cb4feb4300354f62b2fef7e7fca64dd4e76b87acea7b521cd18996a8a5",
       "classification": "project_source",
       "origin": "MW heartbeat authored projection; no LIVE qualification"
     },

@@ -7,6 +7,10 @@ from .primary_main_mix import MAIN_SHA256
 from .primary_vm import PrimaryVM
 
 
+def _stage_order(sites):
+    return sites[:-1] + (9563, sites[-1]) + (65833, 65839) * 5 + (66545,)
+
+
 class MainStageObservation:
     def __init__(self, runtime, callback, *, source_mode='raw_replay'):
         from .primary_sign import PrimaryRuntime
@@ -81,8 +85,8 @@ class MainStageObservation:
             raise ValueError('STAGE_MODEL_IDENTITY')
         seen = tuple(source.sites)
         sites = (2353, 5821, 62638) if seen[:1] == (2353,) else (5821, 62638)
-        order = sites[:-1] + (9563, sites[-1])
-        consumed = tuple(site for site in order[:self.index + 1] if site != 9563)
+        order = _stage_order(sites)
+        consumed = tuple(site for site in order[:self.index + 1] if site in sites)
         if (self.index >= len(order) or order[self.index] != word or seen != consumed or
                 type(source.hosts) is not list or len(source.hosts) != len(seen) or
                 len({id(host) for host in source.hosts}) != len(seen) or
@@ -137,7 +141,7 @@ class MainStageObservation:
                     raise ValueError('STAGE_MODEL_ORDER')
             if sites not in ((5821, 62638), (2353, 5821, 62638)):
                 raise ValueError('STAGE_MODEL_ORDER')
-            order = sites[:-1] + (9563, sites[-1])
+            order = _stage_order(sites)
             if self.vm is None:
                 self.vm, self.program, self.owner, self.public, self.binding = vm, vm.program, owner, public, binding
                 self.generation, self.sites = runtime._main_generation, sites
@@ -148,14 +152,16 @@ class MainStageObservation:
                     source.main_vm is not vm or source.main_owner is not owner or source.host_vm is not None or
                     source.service is not None or source.closed):
                 raise ValueError('STAGE_MODEL_ORDER')
-            if word == 9563:
+            if word in (65833, 65839, 66545):
+                stage, value = self._tail_snapshot(vm, word, len(sites) + 1)
+            elif word == 9563:
                 address = vm.cells.value(113)
                 if (vm.pc != 9563 or vm.block != 209 or vm.cells.value(1198) != address or
                         not vm.arena_address <= address <= vm.arena_address + vm.arena_size - 16 or
                         vm.memory.load(address, 1) != vm.memory.load(vm.cells.pointer(1447), 1)):
                     raise ValueError('STAGE_MODEL_READ')
                 stage = 'LOCAL113_16'
-                value = bytearray(vm.memory.read(address, 16))
+                value = bytes(vm.memory.read(address, 16))
             else:
                 cell = {2353: 453, 5821: 936, 62638: 8355}[word]
                 if ((vm.pc, vm.block) != {2353: (2359, 54), 5821: (5827, 123), 62638: (62644, 1529)}[word] or
@@ -163,7 +169,7 @@ class MainStageObservation:
                         vm.cells.value(454) != runtime.image_base + 0x2DE577E):
                     raise ValueError('STAGE_MODEL_IDENTITY')
                 stage = 'HOST129_' + str(word)
-                value = bytearray((vm.cells.value(cell) & 0xffffffff).to_bytes(4, 'little'))
+                value = (vm.cells.value(cell) & 0xffffffff).to_bytes(4, 'little')
             self.callback(stage, value)
             self.index += 1
             self.status = 'OBSERVED'
@@ -171,9 +177,31 @@ class MainStageObservation:
             self.status = 'UNQUALIFIED'
             if prefix is not None:
                 raise
-        finally:
-            if value is not None:
-                value[:] = bytes(len(value))
+
+    def _tail_snapshot(self, vm, word, prefix_count):
+        cells, memory = vm.cells, vm.memory
+        if word == 66545:
+            if (vm.pc, vm.block) != (66545, 1664):
+                raise ValueError('STAGE_MODEL_READ')
+            length = memory.load(cells.value(8), 4)
+            if length != 96:
+                raise ValueError('STAGE_MODEL_READ')
+            return 'MAIN_FINAL96', (length, bytes(memory.read(cells.value(7), length)),
+                                    bytes(memory.read(cells.value(8346), length)))
+        if (vm.pc, vm.block) != (word, 1645):
+            raise ValueError('STAGE_MODEL_READ')
+        offset = memory.load(cells.value(85), 8)
+        if offset != ((self.index - prefix_count) // 2) * 16 or offset not in (0, 16, 32, 48, 64):
+            raise ValueError('STAGE_MODEL_ORDER')
+        block = bytes(memory.read(cells.value(84), 16))
+        if word == 65839:
+            if vm.host_calls[-1] != (65833, vm.image_base + 0x359253D, (84,), 205):
+                raise ValueError('STAGE_MODEL_ORDER')
+            return 'M16_POST', (offset, block)
+        inputs = (tuple(bytes(memory.read(cells.value(cell), length)) for cell, length in
+                        ((290, 71), (81, 75), (80, 4), (141, 8), (83, 16))) if offset == 0 else ())
+        tail = bytes(memory.read(cells.value(86), 3)) if offset == 64 else b''
+        return 'M16_PRE', (offset, block, inputs, tail)
 
 
 def observe_main_stage(vm, word):

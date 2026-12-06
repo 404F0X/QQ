@@ -96,6 +96,7 @@ class NormalSdkTransport:
         return 0
 
     def _enqueue(self, receiver, command, body, sdk_sequence):
+        from .primary_response_refresh import _record_refresh_event
         from .primary_request_transport import capture_pending_request
         with self._lock:
             if self._closed or self._owner is None or receiver != self._receiver or command not in _COMMANDS:
@@ -109,14 +110,14 @@ class NormalSdkTransport:
             row = getattr(producer, 'row', None)
             task = row.get('task') if type(row) is dict else None
             batch = getattr(producer, 'state', None)
-            self._runtime.events.append(('normal.pending_enqueued', dict(
+            _record_refresh_event(self._runtime, 'normal.pending_enqueued', dict(
                 command=snapshot.command, sdk_sequence=snapshot.sdk_sequence, domain=snapshot._domain,
                 producer_identity=id(producer), snapshot_identity=id(snapshot),
                 epoch_identity=id(snapshot._epoch),
                 task_rva=task-self._base if type(task) is int else 'unknown',
                 batch_identity=id(batch) if batch is not None else 'unknown',
                 consumer_function_rva=function-self._base if type(function) is int else 'unknown',
-                enqueued_monotonic=self._queue[-1].enqueued_monotonic)))
+                enqueued_monotonic=self._queue[-1].enqueued_monotonic))
         return 'queued'
 
     def _idle(self):

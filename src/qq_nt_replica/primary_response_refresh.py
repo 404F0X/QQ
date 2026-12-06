@@ -10,6 +10,17 @@ from .primary_vm import PrimarySemanticUnavailable
 _MASK64 = (1 << 64) - 1
 
 
+def _record_refresh_event(runtime, name, observation):
+    runtime.events.append((name, observation))
+    # Public direct calls clear the ordinary diagnostic list before Fresh can
+    # save it. Only an explicitly bound Fresh capture retains these rows.
+    capture = getattr(runtime, '_fresh_refresh_capture', None)
+    if capture is not None:
+        with capture.lock:
+            capture.pending.append((capture.next_index, name, observation))
+            capture.next_index += 1
+
+
 def _signed(value):
     value &= _MASK64
     return value - (1 << 64) if value >> 63 else value
@@ -64,13 +75,13 @@ def expired(runtime, snapshot, now=None):
     try:
         material_empty = not snapshot.value.value()
         if material_empty:
-            runtime.events.append(('response.expired', dict(material_empty=True,
-                expiry=snapshot.expiry, now='not_read', decision='material_empty')))
+            _record_refresh_event(runtime, 'response.expired', dict(material_empty=True,
+                expiry=snapshot.expiry, now='not_read', decision='material_empty'))
             return True
         current = _clock(runtime, now)
         result = snapshot.expiry <= current
-        runtime.events.append(('response.expired', dict(material_empty=False,
-            expiry=snapshot.expiry, now=current, decision='expired' if result else 'valid')))
+        _record_refresh_event(runtime, 'response.expired', dict(material_empty=False,
+            expiry=snapshot.expiry, now=current, decision='expired' if result else 'valid'))
         if result:
             _predicate_message(runtime, 0xA4, b'getToken expire')
         return result
@@ -84,9 +95,9 @@ def refresh_needed(runtime, snapshot, now=None):
         delta = _signed(snapshot.expiry - current_time)
         threshold = runtime.memory.load(runtime.image_base + 0x67518F8, 8, signed=True)
         if delta < threshold:
-            runtime.events.append(('response.refresh_needed', dict(now=current_time, expiry=snapshot.expiry,
+            _record_refresh_event(runtime, 'response.refresh_needed', dict(now=current_time, expiry=snapshot.expiry,
                 delta=delta, threshold=threshold, bound_empty='not_read', bound_is_zero='not_read',
-                bound_equal='not_read', decision='near_expiry')))
+                bound_equal='not_read', decision='near_expiry'))
             _predicate_message(runtime, 0xAE, b'getToken 5 expire')
             return True
         from .primary_worker_loop import _initialize
@@ -97,9 +108,9 @@ def refresh_needed(runtime, snapshot, now=None):
             value = current.value()
             bound_equal = value == snapshot.bound.value() if value not in (b'', b'0') else 'not_read'
             result = value not in (b'', b'0') and not bound_equal
-            runtime.events.append(('response.refresh_needed', dict(now=current_time, expiry=snapshot.expiry,
+            _record_refresh_event(runtime, 'response.refresh_needed', dict(now=current_time, expiry=snapshot.expiry,
                 delta=delta, threshold=threshold, bound_empty=value == b'', bound_is_zero=value == b'0',
-                bound_equal=bound_equal, decision='bound_changed' if result else 'none')))
+                bound_equal=bound_equal, decision='bound_changed' if result else 'none'))
             return result
         finally:
             current.destroy()
@@ -163,8 +174,8 @@ def _synchronous(runtime):
     elif memory.load(source_map + 16, 8):
         consume_records(runtime, base + 0x6751840, source_map, rbp, caller='sign')
     memory.store(base + 0x67518A0, 0, 1, source='response_refresh.claim_release')
-    runtime.events.append(('response.claim_release', dict(path='sign', pair_rva=0x6751840,
-        consumer_function_rva='not_applicable', status=status)))
+    _record_refresh_event(runtime, 'response.claim_release', dict(path='sign', pair_rva=0x6751840,
+        consumer_function_rva='not_applicable', status=status))
     _destroy_tree(runtime, source_map)
     memory.unmap(frame)
 
@@ -184,7 +195,7 @@ def refresh(runtime, now=None):
         backoff_threshold='not_read', device_present='not_read', feature25='not_read',
         timestamp_after='not_written')
     if memory.load(base + 0x67516D0, 4) == 0:
-        runtime.events.append(('response.refresh', dict(observation, decision='not_initialized')))
+        _record_refresh_event(runtime, 'response.refresh', dict(observation, decision='not_initialized'))
         _message(runtime, 'empty', 0x104, 2)
     else:
         current = _clock(runtime, now)
@@ -192,7 +203,7 @@ def refresh(runtime, now=None):
         memory.store(base + 0x67518A0, busy if busy else 1, 1, source='response_refresh.claim_cmpxchg')
         observation.update(now=current, busy=busy, claim_acquired=not busy)
         if busy:
-            runtime.events.append(('response.refresh', dict(observation, decision='busy')))
+            _record_refresh_event(runtime, 'response.refresh', dict(observation, decision='busy'))
         if not busy:
             retries = memory.load(base + 0x67518A4, 4)
             interval = memory.load(base + 0x6751900, 8)
@@ -203,7 +214,7 @@ def refresh(runtime, now=None):
                 elapsed=elapsed, backoff_threshold=threshold)
             if elapsed < threshold:
                 memory.store(base + 0x67518A0, 0, 1, source='response_refresh.backoff_release')
-                runtime.events.append(('response.refresh', dict(observation, decision='backoff')))
+                _record_refresh_event(runtime, 'response.refresh', dict(observation, decision='backoff'))
             else:
                 _message(runtime, 'frequency', 0x10D, 2, 1, 0)
                 timestamp = _clock(runtime, now)
@@ -214,19 +225,19 @@ def refresh(runtime, now=None):
                 _retain(runtime, control)
                 _release(runtime, control)
                 if not device:
-                    runtime.events.append(('response.refresh', dict(observation, decision='null_device')))
+                    _record_refresh_event(runtime, 'response.refresh', dict(observation, decision='null_device'))
                     _message(runtime, 'null_device', 0x1CD, 2)
                     memory.store(base + 0x67518A0, 0, 1, source='response_refresh.null_release')
                 else:
                     feature25 = feature(runtime, _logger(runtime), 0x25)
                     observation['feature25'] = feature25
-                    runtime.events.append(('response.refresh', dict(observation,
-                        decision='async_dispatch' if feature25 == 1 else 'sync_dispatch')))
+                    _record_refresh_event(runtime, 'response.refresh', dict(observation,
+                        decision='async_dispatch' if feature25 == 1 else 'sync_dispatch'))
                     if feature25 == 1:
                         from .primary_worker_tasks import _Function, _enqueue, device_task
                         task = device_task(runtime)
-                        runtime.events.append(('response.refresh_task', dict(task_rva=task-base,
-                            pair_rva=0x6751840)))
+                        _record_refresh_event(runtime, 'response.refresh_task', dict(task_rva=task-base,
+                            pair_rva=0x6751840))
                         _enqueue(runtime, task, _Function(base + 0x6751840))
                     else:
                         _synchronous(runtime)
@@ -236,17 +247,17 @@ def refresh(runtime, now=None):
 
 def signing_value(runtime, cache, fallback, features, now=None):
     if features.get(1, 2) != 1:
-        runtime.events.append(('response.signing_value', dict(decision='feature_off')))
+        _record_refresh_event(runtime, 'response.signing_value', dict(decision='feature_off'))
         _predicate_message(runtime, 0xC2, b'getToken switch is close')
         return fallback
     saved = Snapshot.capture(runtime, cache)
     try:
         if expired(runtime, saved.clone(), now):
-            runtime.events.append(('response.signing_value', dict(decision='expired')))
+            _record_refresh_event(runtime, 'response.signing_value', dict(decision='expired'))
             refresh(runtime, now)
             return fallback
         needed = refresh_needed(runtime, saved.clone(), now)
-        runtime.events.append(('response.signing_value', dict(decision='refresh_needed' if needed else 'none')))
+        _record_refresh_event(runtime, 'response.signing_value', dict(decision='refresh_needed' if needed else 'none'))
         if needed:
             refresh(runtime, now)
         return saved.value.value()

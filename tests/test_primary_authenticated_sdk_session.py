@@ -1324,9 +1324,15 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
             phase._runtime=owner.signer.runtime
             events=phase._runtime.events
             captured=[]
-            phase._capture=SimpleNamespace(available=True,record=lambda label,**fields:captured.append((label,fields)))
+            def record(label, **fields):
+                captured.append((label, fields))
+                return {'event_index': len(captured)}
+            phase._capture=SimpleNamespace(available=True,record=record)
+            phase._bind_refresh_capture(phase._runtime)
             observation=dict(now=123,decision='backoff',claim_acquired=True)
-            events.append(('response.refresh',observation))
+            from qq_nt_replica.primary_response_refresh import _record_refresh_event
+            _record_refresh_event(phase._runtime,'response.refresh',observation)
+            events.clear()
             phase._record('checkpoint')
             phase._record('checkpoint')
             source=[fields for label,fields in captured if label=='fresh_normal.source_refresh']
@@ -1346,7 +1352,8 @@ class FreshNormalPhaseDoubles(unittest.TestCase):
                 capture.dto_types,capture.reader_types=set(),set()
                 path=output/'source-refresh.events.jsonl'
                 phase._capture=capture
-                phase._refresh_event_cursor=0
+                _record_refresh_event(phase._runtime,'response.refresh',observation)
+                events.clear()
                 with path.open('w',encoding='utf-8') as capture._events:
                     phase._record('checkpoint')
                     phase._record('checkpoint')

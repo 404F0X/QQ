@@ -727,7 +727,7 @@ class WindowsSigner:
                     if self._threads is not None:
                         with self._threads.closing_context():
                             with close_call(self._signer, self, self._registrar):
-                                self._registrar.close()
+                                self._registrar.close(host_finalizer=self._threads.finish_private_online_task)
                     else:
                         with close_call(self._signer, self, self._registrar):
                             self._registrar.close()

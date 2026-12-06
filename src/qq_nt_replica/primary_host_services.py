@@ -173,7 +173,9 @@ class GuestExitRegistrar:
     def operation(self, *, token=None):
         return _ExecutionLease(self, token=token)
 
-    def close(self):
+    def close(self, *, host_finalizer=None):
+        if host_finalizer is not None and not callable(host_finalizer):
+            raise InputError('exit host finalizer must be callable')
         with _ExecutionLease(self, closing=True):
             with self._lock:
                 if self._lifecycle == 'closed':
@@ -199,6 +201,8 @@ class GuestExitRegistrar:
                         raise
                     with self._lock:
                         record.status = 'completed'
+                if host_finalizer is not None:
+                    host_finalizer(runtime)
             except BaseException as error:
                 with self._lock:
                     self._failure = error

@@ -606,20 +606,47 @@ class FreshNormalSdkSession:
         with self._capture_lock:
             if self._capture is None:
                 return
-            runtime = getattr(self, '_runtime', None)
-            if runtime is not None:
-                end = len(runtime.events)
-                start = getattr(self, '_refresh_event_cursor', 0)
-                for index, row in enumerate(runtime.events[start:end], start):
-                    if row[0] in ('response.expired', 'response.refresh_needed', 'response.signing_value',
-                                  'response.refresh', 'response.refresh_task', 'response.claim_release',
-                                  'normal.pending_enqueued'):
-                        self._capture.record('fresh_normal.source_refresh', event_name=row[0],
-                            event_index=index, runtime_identity=id(runtime), observation=row[1])
-                self._refresh_event_cursor = end
+            self._flush_refresh_capture()
             self._capture.record('fresh_normal.'+event, **fields)
             if not self._capture.available:
                 raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+
+    def _bind_refresh_capture(self, runtime):
+        if self._capture is None:
+            return
+        from collections import deque
+        from types import SimpleNamespace
+        with self._capture_lock:
+            binding = getattr(self, '_refresh_capture_binding', None)
+            if binding is None:
+                pending = SimpleNamespace(lock=self._capture_lock, pending=deque(), next_index=0)
+                binding = self._refresh_capture_binding = runtime, pending
+            if binding[0] is not runtime:
+                raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_RUNTIME')
+            current = getattr(runtime, '_fresh_refresh_capture', None)
+            if current is not None and current is not binding[1]:
+                raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_ALREADY_BOUND')
+            runtime._fresh_refresh_capture = binding[1]
+
+    def _flush_refresh_capture(self):
+        binding = getattr(self, '_refresh_capture_binding', None)
+        if binding is None:
+            return
+        runtime, pending = binding
+        while pending.pending:
+            index, name, observation = pending.pending[0]
+            receipt = self._capture.record('fresh_normal.source_refresh', event_name=name,
+                event_index=index, event_index_domain='fresh_refresh_observations',
+                runtime_identity=id(runtime), observation=observation)
+            if receipt is None or not self._capture.available:
+                raise AuthenticatedSessionError('FRESH_NORMAL_CAPTURE_UNAVAILABLE')
+            pending.pending.popleft()
+
+    def _unbind_refresh_capture(self):
+        with self._capture_lock:
+            binding = getattr(self, '_refresh_capture_binding', None)
+            if binding is not None and getattr(binding[0], '_fresh_refresh_capture', None) is binding[1]:
+                del binding[0]._fresh_refresh_capture
 
     def _checkpoint(self, event, **fields):
         try:
@@ -696,6 +723,7 @@ class FreshNormalSdkSession:
         def setup(owner):
             self._normal.construction_setup(owner)
             self._runtime = owner.signer.runtime
+            self._bind_refresh_capture(self._runtime)
         return open_windows_qimei_signer(bridge_path=bridge, worker_bridge_path=worker,
             qimei_worker_bridge_path=qimei_worker, storage_root=storage, qimei_root=qroot,
             uin=0, machine_id=self._machine, inputs=inputs, epoch=epoch, current_epoch=current,
@@ -773,6 +801,7 @@ class FreshNormalSdkSession:
             owner=self._owner
             runtime=owner.signer.runtime
             self._runtime=runtime
+            self._bind_refresh_capture(runtime)
             # The bootstrap owner is cold UIN0 with the authenticated machine.
             # Confirming the real UIN before bootstrap would set the gate early.
             configured=_String.read(runtime,runtime.image_base+0x67516B0+0x108).value()
@@ -847,6 +876,8 @@ class FreshNormalSdkSession:
             except BaseException as capture_error:
                 error.fresh_normal_capture_failure=capture_error
                 error.add_note('FreshNormal passive failure capture failed: '+repr(capture_error))
+            finally:
+                self._unbind_refresh_capture()
             raise
 
     def _exchange_pending(self, phase, *, expected=None, progress=None):
@@ -1068,6 +1099,8 @@ class FreshNormalSdkSession:
             raise AuthenticatedSessionError('FRESH_NORMAL_OWNER_THREAD')
         if self._close_failure is not None: raise self._close_failure
         if self._state=='closed': return
+        if self._runtime is not None:
+            self._bind_refresh_capture(self._runtime)
         parts=(('normal',self._normal if self._normal is not None else self._carrier),
                ('owner',self._owner),('qimei_context',self._qimei_observations),
                ('encoder',self._encoder),('inputs',self._inputs))
@@ -1082,6 +1115,18 @@ class FreshNormalSdkSession:
             self._close_failure=error
             error.fresh_normal_phase=self
             raise
+        finally:
+            primary = sys.exception()
+            try:
+                with self._capture_lock:
+                    self._flush_refresh_capture()
+            except BaseException as capture_error:
+                if primary is None:
+                    raise
+                primary.fresh_normal_capture_failure=capture_error
+                primary.add_note('FreshNormal passive close capture failed: '+repr(capture_error))
+            finally:
+                self._unbind_refresh_capture()
         self._normal=self._owner=self._encoder=self._inputs=self._carrier=self._runtime=None
         self._qimei_active=False
         self._qimei_observations=None
